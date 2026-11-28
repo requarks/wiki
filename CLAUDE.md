@@ -69,7 +69,8 @@ before working in an area — and add to it there, not here:
   `distributing-blocks` (the `.wkblock` package), `emails`, `excalidraw`, `analytics`,
   `live-notes`, `audit-log`, `notifications`, `mcp`, `page-lifecycle`, `page-templates`, `glossary`,
   `feedback-boards`, `metrics`, `icons`, `page-paths` (path segments, the ltree encoding),
-  `personal-access-tokens` (`config.scope`, `requestUser(req)`), `image-editor` (the file
+  `personal-access-tokens` (`config.scope`, `requestUser(req)`), `content-fixes` (Check and Fix
+  Content: the fixes, the browser-driven run, one commit per run), `image-editor` (the file
   manager's image editor and resize), `maintenance` (a site's read-only / restricted mode,
   `config.maintenance` on routes), `block-config` (an admin's per-site block defaults and locks)
   `cli` (the management CLI, `backend/cli.ts`), `confluence-import` (Import from Confluence:

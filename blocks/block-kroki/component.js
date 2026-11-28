@@ -12,6 +12,9 @@ const DEFAULT_SERVER = 'https://kroki.io'
  * language has to be named alongside the source — the same text is a valid diagram in more than one
  * of these. `diagramsnet` is the one Kroki documents that is left out: the public server answers 503
  * for it.
+ *
+ * `KROKI_TYPES` in the backend's `helpers/contentFixes.ts` is a copy, for converting 2.x Kroki fences
+ * into this block: a type added here goes there too.
  */
 const TYPES = [
   'actdiag',

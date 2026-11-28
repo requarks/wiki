@@ -1132,7 +1132,7 @@ class Rendering {
 }
 
 /** How a re-render recognises the content it was made from, without carrying the content back. */
-function hashContent(content: string | null): string {
+export function hashContent(content: string | null): string {
   return createHash('sha256')
     .update(content ?? '')
     .digest('hex')

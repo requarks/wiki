@@ -106,6 +106,22 @@
         <w-card-header>{{ t(`admin.utilities.groupMaintenance`) }}</w-card-header>
         <w-list separator>
           <w-item>
+            <blueprint-icon icon="fix" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.checkFixContent`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.checkFixContentHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="openCheckFixContent"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
             <blueprint-icon icon="opened-folder" :hue-rotate="45" />
             <w-item-section>
               <w-item-label>{{ t(`admin.utilities.purgeEmptyFolders`) }}</w-item-label>
@@ -515,6 +531,14 @@ function openXwikiImport() {
  */
 function openPageProblems() {
   adminStore.$patch({ overlay: 'PageProblemsOverlay' })
+}
+
+/**
+ * Check and Fix Content as well: it works through a site's pages in this browser, rendering the ones
+ * it changes, and reports on each as it goes.
+ */
+function openCheckFixContent() {
+  adminStore.$patch({ overlay: 'CheckFixContentOverlay' })
 }
 
 /**

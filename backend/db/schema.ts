@@ -1879,6 +1879,10 @@ export const storageOutbox = pgTable(
     // -> Not a foreign key: a commit made after the account is gone still happened, and falls back to
     //    the target's default author
     actorId: uuid(),
+    // -> The changes one piece of work made together — a run of Check and Fix Content — which the
+    //    sync publishes as ONE commit rather than one per change. Null for an ordinary save. See
+    //    `storage.inBatch`
+    batchId: uuid(),
     createdAt: timestamp().notNull().defaultNow()
   },
   (table) => [

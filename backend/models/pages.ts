@@ -2605,12 +2605,19 @@ class Pages {
 
   /**
    * Update a page. Only the fields present in the patch are touched.
+   *
+   * @param options.renderPermissions What the render may carry, in place of what the actor may put in
+   *   this page. For a save made on the page's behalf rather than as its author's own writing — Check
+   *   and Fix Content rewrites the syntax of somebody else's page and renders it again, and a render
+   *   sanitized against an administrator's permissions would bring back every embed the sanitizer once
+   *   took out of it. See `rendering.inheritedPermissions`.
    */
   async updatePage(
     siteId: string,
     id: string,
     patch: Partial<PageInput>,
-    actor: PageActor
+    actor: PageActor,
+    options: { renderPermissions?: RenderPermissions } = {}
   ): Promise<PageChange | null> {
     const results = await WIKI.db
       .select()
@@ -2710,7 +2717,7 @@ class Pages {
       Against the page as it stands, which is also what the route's own `write:pages` check asks
       about: a save never moves a page, and a retag it carries is its own permission (`write:tags`).
     */
-    const allowed = renderPermissionsFor(actor, existing)
+    const allowed = options.renderPermissions ?? renderPermissionsFor(actor, existing)
 
     // -> A render only means anything next to the content it came from, so the two move together
     let renderHrefs: string[] | undefined

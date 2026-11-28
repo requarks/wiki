@@ -12,6 +12,10 @@ import {
 } from '../db/schema.ts'
 import maintenance from '../core/maintenance.ts'
 import { audit } from '../helpers/audit.ts'
+import { CustomError } from '../helpers/common.ts'
+import { CONTENT_FIXES } from '../helpers/contentFixes.ts'
+import type { ContentFix } from '../helpers/contentFixes.ts'
+import { actorFrom, userRequired } from './pages.ts'
 import { COMMENT_MAX_LENGTH, COMMENT_MIN_LENGTH, HANDLE_PATTERN } from '../models/comments.ts'
 import type { DatedCommentInput } from '../models/comments.ts'
 import { SAMPLE_ACCOUNT_DOMAIN } from '../models/users.ts'
@@ -20,6 +24,14 @@ import { purgeTimeframes } from '../models/pageHistory.ts'
 import { FALLBACK_DICTIONARY } from '../models/search.ts'
 import type { PurgeTimeframe } from '../models/pageHistory.ts'
 import type { FastifyInstance } from 'fastify'
+
+/** The fixes a Check and Fix Content run may be asked for — see `helpers/contentFixes.ts`. */
+const CONTENT_FIXES_SCHEMA = {
+  type: 'array',
+  items: { type: 'string', enum: [...CONTENT_FIXES] },
+  minItems: 1,
+  uniqueItems: true
+}
 
 /**
  * The tag the admin area's Generate Sample Content puts on every page it writes, and the only thing
@@ -2251,6 +2263,235 @@ async function routes(app: FastifyInstance) {
           return reply.badRequest('Pages of this editor cannot be rendered.')
       }
       return { ok: true }
+    }
+  )
+
+  /**
+   * CHECK AND FIX CONTENT
+   *
+   * A site's pages brought up to date: tags in kebab-case, and three things Wiki.js 2.x wrote with a
+   * class turned into the syntax 3.x writes them with. Driven by the admin's browser a batch at a time,
+   * as Rerender All Pages is — a fix to the source changes the render, and the renderer is in the
+   * frontend. This starts a run and lists the pages; `preview` says what the fixes would do to a batch
+   * of them, new source included; and each page is saved through the PUT, which works the fixes out
+   * again for itself and takes nothing from the browser but the render. See `models/contentFixes.ts`.
+   *
+   * The run is recorded in the audit log once, here. Every page it changes gets a version of its own,
+   * attributed to whoever ran it, so the pages need no audit entry each.
+   */
+  app.post<{ Body: { siteId: string; fixes: ContentFix[] } }>(
+    '/content-fixes',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Start checking and fixing the content of a site',
+        description:
+          'Lists every page on the site that one of the selected fixes could apply to — every page for `tags`, the markdown and visual pages for the rest — and hands out the id of the run, which every save of it sends back so that a git storage target publishes the run as one commit. With `tags` selected, also lists the page rules naming a tag that normalizing would rename, which would stop matching the pages they were written for.',
+        tags: ['System'],
+        body: {
+          type: 'object',
+          required: ['siteId', 'fixes'],
+          properties: {
+            siteId: { type: 'string', format: 'uuid' },
+            fixes: CONTENT_FIXES_SCHEMA
+          }
+        },
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              runId: { type: 'string', format: 'uuid' },
+              pages: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    locale: { type: 'string' },
+                    path: { type: 'string' },
+                    title: { type: 'string' },
+                    editor: { type: 'string' }
+                  }
+                }
+              },
+              tagRuleConflicts: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    group: { type: 'string' },
+                    rule: { type: 'string' },
+                    tag: { type: 'string' },
+                    normalized: { type: 'string' }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const { siteId, fixes } = req.body
+      if (!WIKI.sites[siteId]) {
+        return reply.badRequest('This site does not exist.')
+      }
+      const pages = await WIKI.models.contentFixes.pagesFor(siteId, fixes)
+      const tagRuleConflicts = fixes.includes('tags')
+        ? await WIKI.models.contentFixes.tagRuleConflicts(siteId)
+        : []
+      await audit(req, 'admin', 'fixContent', { siteId, fixes, pages: pages.length })
+      return { ok: true, runId: crypto.randomUUID(), pages, tagRuleConflicts }
+    }
+  )
+
+  app.post<{ Body: { siteId: string; ids: string[]; fixes: ContentFix[] } }>(
+    '/content-fixes/preview',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Work out what the fixes would change in a batch of pages',
+        description:
+          'Answers only for the pages a fix would change. Each comes with the fixes that apply to it, its tags as they would be, and — when a fix changes the source — the new source with the site’s config for its editor and its page extensions, for the browser to render. `contentHash` is to be sent back with the save.',
+        tags: ['System'],
+        body: {
+          type: 'object',
+          required: ['siteId', 'ids', 'fixes'],
+          properties: {
+            siteId: { type: 'string', format: 'uuid' },
+            ids: {
+              type: 'array',
+              items: { type: 'string', format: 'uuid' },
+              maxItems: 50
+            },
+            fixes: CONTENT_FIXES_SCHEMA
+          }
+        },
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              pages: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    locale: { type: 'string' },
+                    path: { type: 'string' },
+                    title: { type: 'string' },
+                    editor: { type: 'string' },
+                    url: { type: 'string' },
+                    applied: { type: 'array', items: { type: 'string' } },
+                    isEditLocked: { type: 'boolean' },
+                    content: { type: 'string' },
+                    contentHash: { type: 'string' },
+                    tags: { type: 'array', items: { type: 'string' } },
+                    config: { type: 'object', additionalProperties: true },
+                    pageExtensions: { type: 'array', items: { type: 'string' } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req) => ({
+      ok: true,
+      pages: await WIKI.models.contentFixes.previewBatch(
+        req.body.siteId,
+        req.body.ids,
+        req.body.fixes
+      )
+    })
+  )
+
+  app.put<{
+    Params: { pageId: string }
+    Body: {
+      siteId: string
+      runId: string
+      fixes: ContentFix[]
+      contentHash: string
+      render?: string
+    }
+  }>(
+    '/content-fixes/:pageId',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Apply the fixes to a page and save it',
+        description:
+          'The fixes are applied again to the page as it stands, and the page saved like any edit: a version in its history, attributed to the caller, with the fixes it got as the reason for change. `render` is the browser’s render of the source `preview` gave, required when a fix changes the source, and sanitized against what the page’s current render shows it was allowed to carry — not against the caller’s permissions. Answers 409 when the source has changed since the preview, and 423 for a page locked against edits. Every save of one run must send the same `runId`.',
+        tags: ['System'],
+        params: {
+          type: 'object',
+          required: ['pageId'],
+          properties: {
+            pageId: { type: 'string', format: 'uuid' }
+          }
+        },
+        body: {
+          type: 'object',
+          required: ['siteId', 'runId', 'fixes', 'contentHash'],
+          properties: {
+            siteId: { type: 'string', format: 'uuid' },
+            runId: { type: 'string', format: 'uuid' },
+            fixes: CONTENT_FIXES_SCHEMA,
+            contentHash: { type: 'string' },
+            render: { type: 'string' }
+          }
+        },
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              changed: {
+                type: 'boolean',
+                description: 'False when the page no longer needed any of the fixes.'
+              },
+              applied: { type: 'array', items: { type: 'string' } },
+              versionId: { type: ['string', 'null'], format: 'uuid' }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const actor = actorFrom(req)
+      if (!actor) {
+        return reply.forbidden(userRequired(req, 'Fixing content'))
+      }
+      const { siteId, runId, fixes, contentHash, render } = req.body
+      const outcome = await WIKI.models.contentFixes.fixPage(
+        siteId,
+        req.params.pageId,
+        { fixes, contentHash, render, batchId: runId },
+        actor
+      )
+      switch (outcome.status) {
+        case 'missing':
+          return reply.notFound('This page no longer exists.')
+        case 'changed':
+          return reply.conflict('The page was changed while it was being fixed.')
+        case 'locked':
+          throw new CustomError('pageEditLocked', 'This page is locked and cannot be edited.', 423)
+        case 'renderMissing':
+          return reply.badRequest('A fix changes the source of this page, so a render is required.')
+        case 'unchanged':
+          return { ok: true, changed: false, applied: [], versionId: null }
+      }
+      return { ok: true, changed: true, applied: outcome.applied, versionId: outcome.versionId }
     }
   )
 

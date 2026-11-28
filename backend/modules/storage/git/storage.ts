@@ -51,6 +51,13 @@ const MAX_MOVE_HOPS = 100
 const MAX_COMMIT_MESSAGE_LENGTH = 4096
 
 /**
+ * How long a batch has to go without a new change before a sync takes it to be finished and publishes
+ * it. See `settledChanges`. Long enough to cover a page that is slow to render in the middle of a
+ * run, short enough that a run abandoned halfway does not hold the queue up for long.
+ */
+const BATCH_SETTLE_MS = 2 * 60 * 1000
+
+/**
  * This instance's working copy, as this module keeps it between operations.
  *
  * Cached against the configuration it was set up from, so that changing a setting in the admin area
@@ -415,8 +422,24 @@ async function checkoutAt(repo: Repo, branch: string, commit: string | null): Pr
   await repo.git.raw(['clean', '-ffdx'])
 }
 
+/** One change in a batch, as the batch's commit message lists it. */
+interface BatchEntry {
+  kind: 'page' | 'asset'
+  label: string
+  message: string
+}
+
+/** The changes of a batch replayed so far, staged and waiting to be committed as one. */
+interface OpenBatch {
+  id: string
+  paths: Set<string>
+  entries: BatchEntry[]
+  by: { actorId: string | null; date: Date }
+}
+
 /**
- * Commit the changes queued for this target, one commit each, in the order they were made.
+ * Commit the changes queued for this target, in the order they were made — one commit each, except
+ * that the changes of a batch (`storage.inBatch`) are committed together, as one.
  *
  * Each is replayed as it was recorded: the file as it was written, by whoever wrote it, dated when
  * they did. What the replay adds is only what can be read off the working copy at that point —
@@ -425,6 +448,13 @@ async function checkoutAt(repo: Repo, branch: string, commit: string | null): Pr
  * A change that leaves the tree as it was — a page saved without a change to its stored form, a file
  * under one of the repository's own ignore rules, a move of something the repository never had —
  * commits nothing, and still counts as published: there is nothing left of it to send.
+ *
+ * **A batch is staged, not committed, until it is over.** Its files are written and added as its
+ * changes come up, and the commit is made when a change from another batch comes along, or the queue
+ * ends. Somebody else's save that falls in between is committed on its own with only its own paths
+ * (`commitPaths` names them, which leaves everything else staged where it is) — unless it touches a
+ * file the open batch has already staged, in which case the batch is committed first, so that the
+ * history never shows the later save's version of a file under the earlier change.
  *
  * @returns The ids of the changes replayed, which the caller drops from the queue once they have
  *   reached the remote
@@ -436,8 +466,16 @@ async function replay(
 ): Promise<number[]> {
   const replayed: number[] = []
   const inRepo = existsUnder(repo.root)
+  let batch: OpenBatch | null = null
+
+  const closeBatch = async () => {
+    if (batch) {
+      await commitPaths(repo, target, [...batch.paths], batchMessageOf(batch.entries), batch.by)
+      batch = null
+    }
+  }
+
   for (const change of changes) {
-    const by = { actorId: change.actorId, date: change.createdAt }
     // -> A home page filed as a README goes under the name the repository already has for it, which
     //    only the working copy can say: the change was queued on the request path, without looking
     const relPath =
@@ -446,52 +484,149 @@ async function replay(
       change.kind === 'page'
         ? await matchStoredReadme(target, change.previousPath ?? null, inRepo)
         : change.previousPath
-    if (change.op === 'put') {
-      const data = await WIKI.models.storage.queuedData(change.id)
-      const filePath = absPathIn(repo.root, relPath)
-      // -> Which of the two verbs a page's commit gets. Read before the write, since afterwards every
-      //    page looks like one that was already there.
-      const existed = await fs.access(filePath).then(
-        () => true,
-        () => false
-      )
-      if (data && !(await isIgnored(repo, relPath))) {
-        await fs.mkdir(path.dirname(filePath), { recursive: true })
-        await fs.writeFile(filePath, data)
-        await repo.git.raw(['add', '--', relPath])
-        await commitPaths(
-          repo,
-          target,
-          [relPath],
-          commitMessageOf(change.message) ||
-            (change.kind === 'page'
-              ? `docs: ${existed ? 'update' : 'create'} ${change.label}`
-              : `docs: upload ${change.label}`),
-          by
-        )
+
+    const open = batch as OpenBatch | null
+    if (open && open.id !== change.batchId) {
+      if (change.batchId || [relPath, previousPath].some((p) => p && open.paths.has(p))) {
+        await closeBatch()
       }
-    } else if (change.op === 'delete') {
-      await fs.rm(absPathIn(repo.root, relPath), { force: true })
-      // -> From the index rather than `git rm`, which fails on a path git has never heard of — an
-      //    ordinary situation here, for a file deleted before this target was enabled
-      await repo.git.raw(['rm', '--cached', '--ignore-unmatch', '--quiet', '--', relPath])
-      await commitPaths(repo, target, [relPath], `docs: delete ${change.label}`, by)
-    } else if (previousPath && (await moveStored(repo.root, previousPath, relPath)) === 'moved') {
-      const paths = [previousPath, relPath]
-      for (const moved of paths) {
-        await repo.git.add(['-A', '--', moved])
+    }
+
+    const staged = await stageChange(repo, change, relPath, previousPath)
+    if (staged) {
+      if (change.batchId) {
+        batch ??= {
+          id: change.batchId,
+          paths: new Set(),
+          entries: [],
+          by: { actorId: change.actorId, date: change.createdAt }
+        }
+        staged.paths.forEach((p) => batch!.paths.add(p))
+        batch.entries.push({ kind: change.kind, label: change.label, message: staged.message })
+        // -> Dated by the last of its changes, which is when the work it records was finished
+        batch.by.date = change.createdAt
+      } else {
+        await commitPaths(repo, target, staged.paths, staged.message, {
+          actorId: change.actorId,
+          date: change.createdAt
+        })
       }
-      await commitPaths(
-        repo,
-        target,
-        paths,
-        `docs: rename ${change.previousLabel} to ${change.label}`,
-        by
-      )
     }
     replayed.push(change.id)
   }
+  await closeBatch()
   return replayed
+}
+
+/**
+ * Do to the working copy what one queued change did, and stage it — everything but the commit.
+ *
+ * @returns The paths it staged and the message its commit would carry, or null when there was nothing
+ *   to stage: a file under one of the repository's own ignore rules, a move of something it never had
+ */
+async function stageChange(
+  repo: Repo,
+  change: StorageQueuedChange,
+  relPath: string,
+  previousPath: string | null | undefined
+): Promise<{ paths: string[]; message: string } | null> {
+  if (change.op === 'put') {
+    const data = await WIKI.models.storage.queuedData(change.id)
+    const filePath = absPathIn(repo.root, relPath)
+    // -> Which of the two verbs a page's commit gets. Read before the write, since afterwards every
+    //    page looks like one that was already there.
+    const existed = await fs.access(filePath).then(
+      () => true,
+      () => false
+    )
+    if (!data || (await isIgnored(repo, relPath))) {
+      return null
+    }
+    await fs.mkdir(path.dirname(filePath), { recursive: true })
+    await fs.writeFile(filePath, data)
+    await repo.git.raw(['add', '--', relPath])
+    return {
+      paths: [relPath],
+      message:
+        commitMessageOf(change.message) ||
+        (change.kind === 'page'
+          ? `docs: ${existed ? 'update' : 'create'} ${change.label}`
+          : `docs: upload ${change.label}`)
+    }
+  }
+  if (change.op === 'delete') {
+    await fs.rm(absPathIn(repo.root, relPath), { force: true })
+    // -> From the index rather than `git rm`, which fails on a path git has never heard of — an
+    //    ordinary situation here, for a file deleted before this target was enabled
+    await repo.git.raw(['rm', '--cached', '--ignore-unmatch', '--quiet', '--', relPath])
+    return { paths: [relPath], message: `docs: delete ${change.label}` }
+  }
+  if (previousPath && (await moveStored(repo.root, previousPath, relPath)) === 'moved') {
+    const paths = [previousPath, relPath]
+    for (const moved of paths) {
+      await repo.git.add(['-A', '--', moved])
+    }
+    return { paths, message: `docs: rename ${change.previousLabel} to ${change.label}` }
+  }
+  return null
+}
+
+/**
+ * The message a batch is committed with.
+ *
+ * The subject is the one message every change in it was given when they all agree — a run that only
+ * retagged pages says so once — and otherwise how many files it touched. The body lists the files,
+ * each with its own message when they differ, cut short of `MAX_COMMIT_MESSAGE_LENGTH` with a count of
+ * what was left out, since a batch can be thousands of pages long.
+ */
+function batchMessageOf(entries: BatchEntry[]): string {
+  const first = entries[0]?.message ?? ''
+  if (entries.length === 1) {
+    return first
+  }
+  const shared = entries.every((entry) => entry.message === first)
+  const noun = entries.every((entry) => entry.kind === 'page') ? 'pages' : 'files'
+  const subject = shared ? first : `docs: update ${entries.length} ${noun}`
+  const lines: string[] = []
+  let length = subject.length + 2
+  for (const [idx, entry] of entries.entries()) {
+    const line = shared ? `- ${entry.label}` : `- ${entry.label}: ${entry.message.split('\n')[0]}`
+    // -> Room kept for the closing line that says how many more there were
+    if (length + line.length + 1 > MAX_COMMIT_MESSAGE_LENGTH - 40) {
+      lines.push(`- … and ${entries.length - idx} more`)
+      break
+    }
+    lines.push(line)
+    length += line.length + 1
+  }
+  return `${subject}\n\n${lines.join('\n')}`
+}
+
+/**
+ * The queued changes a sync may publish now: all of them, up to the first change of a batch that is
+ * still being written.
+ *
+ * A batch is a run of work spread over many requests, and nothing marks its end — so it counts as
+ * over once `BATCH_SETTLE_MS` has gone by without another change joining it. Publishing one before
+ * then would split it into a commit per sync it straddled, which is what the batch is there to avoid.
+ * Everything queued after its first change waits with it, the wiki's other saves included, since a
+ * later save may be to a file the batch is still going to write and the order of the two matters.
+ * The cost is that publishing pauses for as long as the run lasts; a run abandoned halfway lets go of
+ * the queue by itself, the same few minutes later.
+ */
+function settledChanges(queue: StorageQueuedChange[]): StorageQueuedChange[] {
+  const latest = new Map<string, number>()
+  for (const change of queue) {
+    if (change.batchId) {
+      const at = change.createdAt.getTime()
+      latest.set(change.batchId, Math.max(latest.get(change.batchId) ?? 0, at))
+    }
+  }
+  const now = Temporal.Now.instant().epochMilliseconds
+  const open = queue.findIndex(
+    (change) => change.batchId && now - latest.get(change.batchId)! < BATCH_SETTLE_MS
+  )
+  return open < 0 ? queue : queue.slice(0, open)
 }
 
 /**
@@ -1316,8 +1451,14 @@ async function publish(
   const remote = target.config.repoUrl || ''
   const known = await syncedCommit(target)
   const queue = await WIKI.models.storage.queuedChanges(target)
-  const toReplay = acceptsWrites(target) ? queue : []
+  const toReplay = acceptsWrites(target) ? settledChanges(queue) : []
   const parts: string[] = []
+  // -> Pushed rather than unshifted, so it follows whichever summary the sync opens with below
+  if (acceptsWrites(target) && toReplay.length < queue.length) {
+    parts.push(
+      `${queue.length - toReplay.length} queued change(s) were left for a later sync, behind a batch of changes that is still being made, so that the batch is published as one commit.`
+    )
+  }
 
   if (!remote) {
     const base =

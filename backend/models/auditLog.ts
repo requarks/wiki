@@ -162,6 +162,7 @@ export const AUDIT_ACTIONS = {
     'rebuildPageLinks',
     'rebuildPageRatings',
     'rerenderPages',
+    'fixContent',
     'installExtension',
     'startImport',
     'finishImport',
