@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import { chunk } from 'es-toolkit/array'
+import { escape } from 'es-toolkit/string'
 import { getIconData, iconToHTML, iconToSVG, replaceIDs } from '@iconify/utils'
 import { icons as iconsTable, iconSets as iconSetsTable } from '../db/schema.ts'
 import type { IconifyIconCustomisations } from '@iconify/utils'
@@ -77,6 +78,22 @@ const UPSTREAM_NAMES_PER_REQUEST = 100
 
 /** How long a name that upstream does not know stays remembered as missing. */
 const NOT_FOUND_TTL_MS = 60 * 60 * 1000
+
+/**
+ * `iconToHTML`, with the attribute values escaped.
+ *
+ * Iconify joins them into the tag as they are ("Make sure they are escaped before calling function"),
+ * and `width` / `height` reach them from an author's `<iconify-icon>` on a page — markup built after
+ * the page was sanitized, so a quote in either would close the attribute and open elements of its own.
+ */
+function svgMarkup(body: string, attributes: Record<string, string>): string {
+  return iconToHTML(
+    body,
+    Object.fromEntries(
+      Object.entries(attributes).map(([name, value]) => [name, escape(`${value}`)])
+    )
+  )
+}
 
 /**
  * Reject anything that could execute when an icon is opened directly rather than drawn into a page.
@@ -657,7 +674,7 @@ class Icons {
       width: `${icon.width ?? 16}`,
       height: `${icon.height ?? 16}`
     })
-    return iconToHTML(rendered.body, rendered.attributes)
+    return svgMarkup(rendered.body, rendered.attributes)
   }
 
   /**
@@ -673,7 +690,7 @@ class Icons {
    */
   renderInlineSvg(icon: IconifyIcon, customisations: IconifyIconCustomisations = {}): string {
     const rendered = iconToSVG(icon, customisations)
-    return iconToHTML(replaceIDs(rendered.body), rendered.attributes)
+    return svgMarkup(replaceIDs(rendered.body), rendered.attributes)
   }
 
   // == CACHE ==========================
