@@ -9,10 +9,10 @@
       way from the form being read — a login that quietly does nothing is how a wrong password looks
       when the only thing that said so has already gone.
     -->
-    <w-banner v-if="state.errorMessage" class="auth-error" role="alert">
+    <w-banner v-if="error.message" class="auth-error" role="alert">
       <template #avatar><w-icon name="mdi:alert" size="24px" /></template>
-      <div class="auth-error-message">{{ state.errorMessage }}</div>
-      <div class="auth-error-caption" v-if="state.errorCaption">{{ state.errorCaption }}</div>
+      <div class="auth-error-message">{{ error.message }}</div>
+      <div class="auth-error-caption" v-if="error.caption">{{ error.caption }}</div>
     </w-banner>
     <!--
       Nothing until the strategies are known.
@@ -609,6 +609,8 @@ const state = reactive({
   /** What the error box above the panel says, if anything. Set by `showError()`. */
   errorMessage: '',
   errorCaption: '',
+  /** The code from `?error=`, when a provider login failed elsewhere. Set by `reportRedirectLoginError()`. */
+  redirectErrorCode: '',
   /*
     Whether a request that could carry the flow forward is already out.
 
@@ -820,13 +822,32 @@ function switchTo(screen) {
 function showError(message, caption = '') {
   state.errorMessage = message
   state.errorCaption = caption
+  state.redirectErrorCode = ''
 }
 
 /** Take the error box away. Called as each action starts, so nothing answers for the previous one. */
 function clearError() {
   state.errorMessage = ''
   state.errorCaption = ''
+  state.redirectErrorCode = ''
 }
+
+/*
+  What the error box says. A failed provider login is kept as its code and translated here rather
+  than when it is read: it is read in `onMounted`, and on the fresh page load the provider's redirect
+  always is, the locale strings are still being fetched (`App.vue` -> `applyLocale`) — a `t()` called
+  then answers with the key itself, and stored as a string it stays that way for the life of the
+  page. Inside a computed it re-evaluates when `setLocaleMessage` fills the strings in. Every other
+  error follows something the reader did, by which time the strings are long since there.
+*/
+const error = computed(() =>
+  state.redirectErrorCode
+    ? {
+        message: t('auth.errors.loginError'),
+        caption: localizeError(state.redirectErrorCode, t)
+      }
+    : { message: state.errorMessage, caption: state.errorCaption }
+)
 
 /**
  * End a flow on the success screen.
@@ -1444,7 +1465,7 @@ function autoLogin() {
   if (
     !siteStore.auth.autoLogin ||
     state.screen !== 'login' ||
-    state.errorMessage ||
+    error.value.message ||
     showsAllStrategies()
   ) {
     return
@@ -1469,7 +1490,8 @@ function reportRedirectLoginError() {
   if (!code) {
     return
   }
-  showError(t('auth.errors.loginError'), localizeError(code, t))
+  clearError()
+  state.redirectErrorCode = code
   clearQueryParams(['error'])
 }
 
