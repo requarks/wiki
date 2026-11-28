@@ -213,7 +213,7 @@ const uploadAsset: McpTool<{
   name: 'upload_asset',
   title: 'Upload a file',
   description:
-    'Uploads a file for a page to use — a screenshot, an attachment — into the folder of the page that will link it. Send the bytes as `base64`, or `text` for a text file. At most 3 MB. The answer gives the `link` to put in the page (the stored name may differ from the one sent). A diagram is better written in the page as a ```mermaid code block, which stays text a person can review, than uploaded as a picture.',
+    'Uploads a file for a page to use — a screenshot, an attachment — into the folder of the page that will link it. Send the bytes as `base64`, or `text` for a text file. At most 3 MB. The answer gives the `link` to put in the page (the stored name may differ from the one sent). A diagram is better written in the page as Mermaid, which stays text a person can review, than uploaded as a picture: a ```mermaid fence on lines between `::block-diagram` and `::` (a bare fence shows as source).',
   group: 'assets',
   category: 'assets',
   readOnly: false,

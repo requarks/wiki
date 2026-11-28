@@ -217,7 +217,7 @@ const createPage: McpTool<{
   name: 'create_page',
   title: 'Create a page',
   description:
-    'Creates a new wiki page in markdown, to record something the wiki does not have yet — for the next person, and the next assistant. Search first (search_pages) and update an existing page instead whenever one covers the topic; use browse_tree to see where the page belongs and how pages there are named. Refused if a page already exists at the path, with that page, so you can update it instead. Link to other wiki pages by their path, e.g. [Setup](/guides/setup). A diagram is better as a ```mermaid code block than as an image. The answer lists any links that reach no page.',
+    'Creates a new wiki page in markdown, to record something the wiki does not have yet — for the next person, and the next assistant. Search first (search_pages) and update an existing page instead whenever one covers the topic; use browse_tree to see where the page belongs and how pages there are named. Refused if a page already exists at the path, with that page, so you can update it instead. Link to other wiki pages by their path, e.g. [Setup](/guides/setup). A diagram is better as Mermaid than as an image: a ```mermaid fence on lines between `::block-diagram` and `::` (a bare fence shows as source). The answer lists any links that reach no page.',
   group: 'edit',
   category: 'pages',
   readOnly: false,

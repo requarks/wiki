@@ -766,9 +766,12 @@ refusal comes back as the tool's error, in the route's words.
   site's sanitizing and conflict rules may have changed. The bytes come as `base64`, or as `text` for
   a text file, at most 3 MB decoded, well inside the endpoint's body limit. Through the upload route
   in-process (`callApi` sends raw bodies), which is where `write:assets` at the destination, the
-  reserved page extensions and the conflict behaviour are decided. A diagram is better written as a
-  `mermaid` or `kroki` code block, which stays text a person can review — the tool's description says
-  so, and `create_page`'s.
+  reserved page extensions and the conflict behaviour are decided. A diagram is better written as
+  Mermaid, which stays text a person can review — the tool's description says so, and
+  `create_page`'s. Both spell out the `::block-diagram` container around the ```` ```mermaid ````
+  fence, since the renderer leaves a bare fence as source (`codeBlock` in `renderers/shared.js`).
+  Mermaid only: it is drawn in the reader's browser, where `block-kroki` and `block-plantuml` send
+  the source to a server that defaults to the public kroki.io / plantuml.com.
 - **`get_navigation` / `update_navigation`** (`navigation`) read and set the sidebar a page shows, as
   Edit Nav does from the page: its navigation mode, and the items of the menu that mode resolves to.
   Never the admin area's Navigation screen, which edits every menu of a site under `manage:sites` —
