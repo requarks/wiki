@@ -1204,6 +1204,7 @@ async function routes(app: FastifyInstance) {
         WIKI.models.approvals.pageViewerState(req, req.params.siteId, {
           id: page.id,
           path: page.path,
+          locale: page.locale,
           tags: page.tags ?? [],
           allowContributions: page.allowContributions
         }),

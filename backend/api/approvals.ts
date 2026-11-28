@@ -12,8 +12,7 @@ import {
 import type {
   ApprovalPageRef,
   ApprovalRulePatch,
-  ReviewableSubmissionDetail,
-  ReviewerScope
+  ReviewableSubmissionDetail
 } from '../models/approvals.ts'
 import type { HookEvent } from '../models/hooks.ts'
 import type { Page } from '../models/pages.ts'
@@ -95,53 +94,6 @@ async function loadSuggestablePage(req: FastifyRequest, siteId: string, pageId: 
 }
 
 /**
- * Who is reviewing, as the approval rules see them: the groups on their session, plus whether they
- * review everything regardless of which groups a rule names.
- *
- * Two different kinds of rule meet here. An APPROVAL rule says which pages take suggestions and who
- * reviews them; a group's PAGE rules say what a member may do to a page, `review:pages` among them.
- * Holding that permission is the second way of being a reviewer, because reviewing is the entire
- * content of it — a group granted it and named in no approval rule could otherwise review nothing.
- *
- * Page permissions are per page, so `reviewsAll` is answered for a page when there is one. Without
- * one — the site-wide queue in the inbox — it is answered at the site root, which is the only thing
- * a queue spanning every page could ask about.
- *
- * Either way this says only who REVIEWS, never who may READ. An approval rule says which pages take
- * suggestions and which groups answer them, not that a member may see a page their own group rules
- * deny them, one that is not live, or one whose password they have not entered. Each entry is held
- * to those separately: by `mayKnowOfPage` in the queue, and by `loadReviewTarget` for one opened.
- *
- * Nobody reviews anything without an account. A guest is treated as a member of the guests group,
- * which is right for SUBMITTING — anonymous suggestions are a feature — but a review is an act with
- * an author: accepting one writes the page and records who accepted it. So a rule that named the
- * guests group among its reviewers, or a page rule granting them `review:pages`, would otherwise hand
- * the queue to the public. An empty scope reviews nothing, whatever the rules say.
- */
-function reviewerFor(
-  req: FastifyRequest<{ Params: { siteId: string } }>,
-  page?: { path: string; locale?: string; tags?: string[] }
-): ReviewerScope {
-  if (!isReviewerSession(req)) {
-    return { groupIds: [], reviewsAll: false }
-  }
-  const actor = WIKI.models.groups.actorForRequest(req)
-  return {
-    groupIds: WIKI.models.approvals.getActorGroupIds(req),
-    reviewsAll:
-      actor.permissions.includes('manage:system') ||
-      // -> The site root stands in for "the queue spanning every page", as above. The site itself is
-      //    never stood in for: a rule limited to other sites has nothing to say about this queue
-      WIKI.models.groups.checkAccess(actor, 'review:pages', {
-        siteId: req.params.siteId,
-        path: page?.path ?? '',
-        locale: page?.locale,
-        tags: page?.tags
-      })
-  }
-}
-
-/**
  * A suggestion this caller reviews, together with its page as they may read it.
  *
  * Reviewing a suggestion shows the page's current source and writes the page, so the page is loaded
@@ -163,7 +115,7 @@ async function loadReviewTarget(
   const submission = await WIKI.models.approvals.getSubmissionForReview(
     req.params.siteId,
     req.params.submissionId,
-    reviewerFor(req),
+    WIKI.models.approvals.reviewerScope(req, req.params.siteId),
     (page) => mayKnowOfPage(req, page)
   )
   if (!submission) {
@@ -550,7 +502,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'List the edit suggestions waiting for the caller to review',
         description:
-          'Scoped by the approval rules: a suggestion appears here when an enabled rule covers its page and names a group the caller is in, and the caller may read that page — `read:pages` on it, and live unless they may see it while it is not. Being a reviewer never opens a page the caller could not otherwise read. Oldest first, which is the order a queue is worked through. `manage:system` sees the whole site’s queue.',
+          'Scoped by the approval rules: a suggestion appears here when an enabled rule covers its page and either names a group the caller is in or the caller holds `review:pages` on that page, and the caller may read that page — `read:pages` on it, and live unless they may see it while it is not. Being a reviewer never opens a page the caller could not otherwise read. Oldest first, which is the order a queue is worked through. `manage:system` sees the whole site’s queue.',
         tags: ['Approvals'],
         params: {
           type: 'object',
@@ -570,9 +522,15 @@ async function routes(app: FastifyInstance) {
     },
     async (req, reply) => {
       reply.preventCache()
-      return WIKI.models.approvals.getReviewableSubmissions(req.params.siteId, reviewerFor(req), {
-        visible: (page) => mayKnowOfPage(req, page)
-      })
+      // -> Settled from the session alone: a guest reviews nothing, so nothing is read to say so
+      if (!isReviewerSession(req)) {
+        return []
+      }
+      return WIKI.models.approvals.getReviewableSubmissions(
+        req.params.siteId,
+        WIKI.models.approvals.reviewerScope(req, req.params.siteId),
+        { visible: (page) => mayKnowOfPage(req, page) }
+      )
     }
   )
 
@@ -846,14 +804,10 @@ async function routes(app: FastifyInstance) {
         return reply.notFound('This page does not exist.')
       }
 
-      const scope = reviewerFor(req, {
-        path: page.path,
-        locale: page.locale,
-        tags: page.tags ?? []
-      })
+      const scope = WIKI.models.approvals.reviewerScope(req, req.params.siteId)
       const canReview = await WIKI.models.approvals.canReviewPage(
         req.params.siteId,
-        { path: page.path, tags: page.tags ?? [] },
+        { path: page.path, locale: page.locale, tags: page.tags ?? [] },
         scope
       )
       if (!canReview) {

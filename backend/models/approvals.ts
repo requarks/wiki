@@ -46,17 +46,26 @@ export interface ApprovalPageRef extends ApprovalPageMatch {
   allowContributions: boolean
 }
 
+/** A page as the reviewer question is asked about it: where it is, in which locale, and its tags. */
+export interface ReviewPageRef extends ApprovalPageMatch {
+  locale: string
+}
+
 /**
- * Who is reviewing, as the rules see them.
+ * Who is reviewing, as the rules see them. Built by `reviewerScope`.
  *
- * `reviewsAll` covers the two ways of being a reviewer without a rule naming your group: the
+ * `reviewsPage` covers the two ways of being a reviewer without a rule naming your group: the
  * `manage:system` permission, which sees everything everywhere, and `review:pages`, which is granted
  * to review pages and would be worth nothing if it could not. Neither widens WHICH pages take
  * suggestions -- a page still needs a rule -- only who may answer them.
+ *
+ * It is a question about ONE page, never a flag for the whole queue: `review:pages` is a page
+ * permission, so a group may hold it everywhere but a folder, or in a folder and nowhere else, and
+ * every suggestion is answered for its own page.
  */
 export interface ReviewerScope {
   groupIds: string[]
-  reviewsAll?: boolean
+  reviewsPage: (page: ReviewPageRef) => boolean
 }
 
 /**
@@ -407,21 +416,70 @@ class Approvals {
    * reviewer. A page no rule covers takes no suggestions, so nobody reviews it -- not even an
    * administrator, who would only be offered a button that could never have anything behind it.
    */
-  async canReviewPage(
-    siteId: string,
-    page: ApprovalPageMatch,
-    { groupIds, reviewsAll = false }: ReviewerScope
-  ): Promise<boolean> {
-    if (!reviewsAll && groupIds.length < 1) {
+  async canReviewPage(siteId: string, page: ReviewPageRef, scope: ReviewerScope): Promise<boolean> {
+    const rules = await this.getRules(siteId)
+    return this.reviewsUnder(rules, page, scope)
+  }
+
+  /**
+   * Whether an enabled rule covers the page and this reviewer answers it: the rule names one of
+   * their groups, or they hold `review:pages` on the page itself.
+   *
+   * The one definition both the review button and the queue are drawn from. The permission is asked
+   * last and only once, since a rule naming their group settles it without a page rule being resolved.
+   */
+  reviewsUnder(rules: ApprovalRule[], page: ReviewPageRef, scope: ReviewerScope): boolean {
+    const covering = rules.filter((rule) => rule.isEnabled && this.matchesPage(rule, page))
+    if (covering.length < 1) {
       return false
     }
-    const rules = await this.getRules(siteId)
-    return rules.some(
-      (rule) =>
-        rule.isEnabled &&
-        (reviewsAll || rule.reviewerGroups.some((id) => groupIds.includes(id))) &&
-        this.matchesPage(rule, page)
+    return (
+      covering.some((rule) => rule.reviewerGroups.some((id) => scope.groupIds.includes(id))) ||
+      scope.reviewsPage(page)
     )
+  }
+
+  /**
+   * Who is reviewing, as the approval rules see them: the groups on their session, plus whether they
+   * review a given page regardless of which groups a rule names.
+   *
+   * Two different kinds of rule meet here. An APPROVAL rule says which pages take suggestions and who
+   * reviews them; a group's PAGE rules say what a member may do to a page, `review:pages` among them.
+   * Holding that permission is the second way of being a reviewer, because reviewing is the entire
+   * content of it — a group granted it and named in no approval rule could otherwise review nothing.
+   *
+   * That second way is asked of each page, with its path, locale and tags, and never of the site root
+   * on behalf of a queue: a DENY on a folder has to keep its suggestions out of the inbox and away
+   * from approve and reject, and a grant on a folder alone has to let them in.
+   *
+   * Either way this says only who REVIEWS, never who may READ. An approval rule says which pages take
+   * suggestions and which groups answer them, not that a member may see a page their own group rules
+   * deny them, one that is not live, or one whose password they have not entered. Each entry is held
+   * to those separately: by `mayKnowOfPage` in the queue, and by `loadReviewTarget` for one opened
+   * (both in `api/approvals.ts`).
+   *
+   * Nobody reviews anything without an account. A guest is treated as a member of the guests group,
+   * which is right for SUBMITTING — anonymous suggestions are a feature — but a review is an act with
+   * an author: accepting one writes the page and records who accepted it. So a rule that named the
+   * guests group among its reviewers, or a page rule granting them `review:pages`, would otherwise hand
+   * the queue to the public. An empty scope reviews nothing, regardless of what the rules say.
+   */
+  reviewerScope(req: any, siteId: string): ReviewerScope {
+    if (!this.isReviewerSession(req)) {
+      return { groupIds: [], reviewsPage: () => false }
+    }
+    const actor = WIKI.models.groups.actorForRequest(req)
+    return {
+      groupIds: this.getActorGroupIds(req),
+      // -> `checkAccess` answers `manage:system` itself, above every rule
+      reviewsPage: (page) =>
+        WIKI.models.groups.checkAccess(actor, 'review:pages', {
+          siteId,
+          path: page.path,
+          locale: page.locale,
+          tags: page.tags
+        })
+    }
   }
 
   /**
@@ -448,7 +506,7 @@ class Approvals {
   async pageViewerState(
     req: any,
     siteId: string,
-    page: ApprovalPageRef
+    page: ApprovalPageRef & { locale: string }
   ): Promise<{
     canSuggestEdits: boolean
     hasOpenSuggestion: boolean
@@ -468,22 +526,7 @@ class Approvals {
       submitRule && actorId && (await this.getOwnSubmission(page.id, actorId))
     )
 
-    const reviewerScope = this.isReviewerSession(req)
-      ? {
-          groupIds,
-          reviewsAll:
-            (req.apiKey?.permissions ?? req.session?.permissions ?? []).includes('manage:system') ||
-            WIKI.models.groups.checkAccess(
-              WIKI.models.groups.actorForRequest(req),
-              'review:pages',
-              {
-                siteId,
-                path: page.path,
-                tags: page.tags
-              }
-            )
-        }
-      : { groupIds: [], reviewsAll: false }
+    const reviewerScope = this.reviewerScope(req, siteId)
     const canReview = await this.canReviewPage(siteId, page, reviewerScope)
 
     return {
@@ -608,25 +651,19 @@ class Approvals {
   /**
    * Every suggestion waiting on this reviewer, oldest first.
    *
-   * A suggestion is theirs to review when an enabled rule covers its page and names a group they are
-   * in — the same rules that let it be submitted, read from the other side — AND `visible` lets them
-   * know of its page. Someone holding `manage:system` sees the site's whole queue, as they do
-   * everywhere else.
+   * A suggestion is theirs to review when an enabled rule covers its page and either names a group
+   * they are in — the same rules that let it be submitted, read from the other side — or they hold
+   * `review:pages` on that page (`reviewsUnder`), AND `visible` lets them know of its page. Someone
+   * holding `manage:system` sees the site's whole queue, as they do everywhere else.
    *
    * Ordered oldest first because a queue is worked through in the order things arrived.
    */
   async getReviewableSubmissions(
     siteId: string,
-    { groupIds, reviewsAll = false }: ReviewerScope,
+    scope: ReviewerScope,
     { pageId, visible }: { pageId?: string; visible: SubmissionPageFilter }
   ): Promise<ReviewableSubmission[]> {
-    if (!reviewsAll && groupIds.length < 1) {
-      return []
-    }
-    const rules = (await this.getRules(siteId)).filter(
-      (rule) =>
-        rule.isEnabled && (reviewsAll || rule.reviewerGroups.some((id) => groupIds.includes(id)))
-    )
+    const rules = (await this.getRules(siteId)).filter((rule) => rule.isEnabled)
     if (rules.length < 1) {
       return []
     }
@@ -678,8 +715,12 @@ class Approvals {
             tags: row.pageTags ?? [],
             isLive: row.pageIsLive
           }) &&
-          rules.some((rule) =>
-            this.matchesPage(rule, { path: row.pagePath, tags: row.pageTags ?? [] })
+          // -> Per row, with the row's own page: `review:pages` held at the site root says nothing
+          //    about a folder that denies it, nor its absence there about a folder that grants it
+          this.reviewsUnder(
+            rules,
+            { path: row.pagePath, locale: row.pageLocale, tags: row.pageTags ?? [] },
+            scope
           )
       )
       .map((row: any) => this.toReviewable(row))
