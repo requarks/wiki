@@ -9,6 +9,7 @@ import {
   pages as pagesTable
 } from '../db/schema.ts'
 import { CustomError } from '../helpers/common.ts'
+import { selfOrigin } from '../helpers/network.ts'
 import { hrefsFrom } from '../helpers/pageLinks.ts'
 import { sanitizeRender } from '../helpers/sanitizeRender.ts'
 import type { IconifyIcon } from '@iconify/types'
@@ -1061,8 +1062,9 @@ class Rendering {
     try {
       const page = await browser.newPage()
       // -> A shell page whose only job is to load the frontend's renderer bundle. It is served by this
-      //    instance, so the bundle it loads is the one this instance's editor uses.
-      await page.goto(`http://127.0.0.1:${WIKI.config.port}/_render`, {
+      //    instance, so the bundle it loads is the one this instance's editor uses. Addressed the way
+      //    the server is bound, since one bound to a single interface does not answer on 127.0.0.1.
+      await page.goto(`${selfOrigin(WIKI.config.bindIP, WIKI.config.port)}/_render`, {
         waitUntil: 'networkidle0'
       })
       await page.waitForFunction('window.__wikiRenderReady === true', {

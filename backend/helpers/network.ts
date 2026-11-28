@@ -225,3 +225,27 @@ export function matchesIpRanges(
   }
   return compile(entries).check(ip, family)
 }
+
+/**
+ * The origin this instance can reach itself on, for a client running on the same machine — the
+ * headless browser that renders pages, which has to load `/_render` from this server.
+ *
+ * It follows `bindIP` rather than assuming loopback, because a server bound to one interface or one
+ * loopback address (a shared host that gives each tenant its own) does not answer on `127.0.0.1`.
+ * The wildcard addresses are where that stops: they are what the server listens on, not somewhere
+ * to connect to, and Chrome refuses to navigate to `0.0.0.0` outright, so they map to the loopback
+ * of the same family. An empty value is Fastify's own default, `localhost`.
+ */
+export function selfOrigin(bindIP: string | null | undefined, port: number): string {
+  const host = bindIP?.trim()
+  if (!host || host === '0.0.0.0') {
+    return `http://127.0.0.1:${port}`
+  }
+  if (host === '::' || host === '[::]') {
+    return `http://[::1]:${port}`
+  }
+  if (net.isIPv6(host)) {
+    return `http://[${host}]:${port}`
+  }
+  return `http://${host}:${port}`
+}
