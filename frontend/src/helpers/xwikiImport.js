@@ -1,4 +1,4 @@
-import { LONG_REQUEST, postBatch } from './wkbackupImport'
+import { LONG_REQUEST, importWrite, postBatch } from './wkbackupImport'
 import {
   STOCK_SPACES,
   commentsOf,
@@ -417,7 +417,7 @@ export async function runXwikiImport({
             continue
           }
           const { digest } = await API_CLIENT.post(`import/sessions/${session.id}/uploads`, {
-            ...LONG_REQUEST,
+            ...importWrite(log),
             body: bytes,
             headers: { 'content-type': 'application/octet-stream' }
           }).json()

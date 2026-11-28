@@ -21,6 +21,23 @@ const BATCH_SIZE = 500
  */
 const PAGES_BATCH_SIZE = 250
 
+/*
+  Records per request for assets, and the bytes of the files they bring with them.
+
+  An asset record is a few hundred bytes of metadata, so neither limit above ever splits the stream:
+  a wiki's every asset was one batch (#8348). That is wrong twice over. Every blob in it is uploaded
+  before the batch is posted, so a failure anywhere in the uploads lands no asset at all, and running
+  the import again starts them from the top and stops in the same place. And the one request that
+  follows makes a thumbnail of and writes to every storage target every file in the wiki, which is the
+  reverse-proxy timeout `PAGES_BATCH_SIZE` exists for. The other importers send theirs fifty at a time
+  for the same reason.
+
+  Bounded by bytes as well as count, from each record's `fileSize`, because a batch of 25 photos and
+  a batch of 25 icons are very different requests.
+*/
+const ASSETS_BATCH_SIZE = 25
+const ASSETS_BATCH_FILE_BYTES = 50 * 1024 * 1024
+
 /**
  * What a batch aims to weigh, in UTF-16 code units of JSON.
  *
@@ -33,13 +50,81 @@ const BATCH_BYTES = 4 * 1024 * 1024
 
 /*
   What every request that does the import's actual work is sent with: a batch of records, a blob, and
-  `finish`, which rewrites the links of every page the import wrote. ky gives up on a request after ten
+  `finish`, which rewrites the links of every page the import wrote (the writes get it by way of
+  `importWrite`, below). ky gives up on a request after ten
   seconds by default, and five hundred users or pages against a database across a network, a blob of
   a few hundred megabytes, or a relink over a whole wiki is routinely longer than that. Giving up does
   not stop the server either — it carries on writing the batch while this side abandons the session
   under it. Nothing on this side gives up on one, since the server does not.
 */
 export const LONG_REQUEST = { timeout: false }
+
+/**
+ * How long to wait before each further attempt at an import write the wiki was not there to answer,
+ * in milliseconds. A minute and a half in all: long enough for a container that was killed to be
+ * restarted and for the wiki in it to boot again behind its proxy.
+ */
+const RETRY_DELAYS = [2000, 5000, 10000, 20000, 30000, 30000]
+
+/** Statuses a gateway answers with when there was nothing behind it to take the request. */
+const UPSTREAM_DOWN_STATUSES = new Set([502, 503])
+
+/**
+ * What every write that makes up an import is sent with: a batch of records, a blob, an upload.
+ *
+ * `LONG_REQUEST`, plus another attempt when the wiki was not there to answer. Every one of these is
+ * safe to send twice: a blob is named by its own digest and written beside and renamed, and a record
+ * is keyed by the package and the target site, so a batch that lands twice is an upsert. The API
+ * client cannot assume that about a POST in general, which is why it is opted into here rather than
+ * there. Without it, an import of hours stops for good on one proxy hiccup or one restart of the
+ * process (#8348), and starting it again begins the upload from the top.
+ *
+ * What counts as "not there": a connection that failed, or a 502 / 503 the wiki did not write itself
+ * — a proxy's error page, never the JSON the wiki answers with. A 503 from the wiki is a decision
+ * (maintenance mode, say) and asking again gets the same answer. A 504 is not retried either: it
+ * means the proxy stopped waiting, not that the wiki stopped working, so the first attempt is very
+ * likely still writing and a second would write the same batch alongside it.
+ *
+ * Not for `finish`, which closes the session: a second one after a first that did land is refused.
+ *
+ * @param log `(level, message)`, told about each retry so a long wait is not a silent one
+ */
+export function importWrite(log) {
+  return {
+    ...LONG_REQUEST,
+    retry: {
+      limit: RETRY_DELAYS.length,
+      methods: ['post'],
+      delay: (attempt) => RETRY_DELAYS[attempt - 1] ?? RETRY_DELAYS.at(-1),
+      /*
+        A boolean for every response, because `undefined` hands the decision to ky's status list —
+        and per-request lists are appended to the client's, which retries 500 and 504. Left undefined
+        only for a request that got no response at all, which ky retries when it is a network error
+        and not otherwise.
+      */
+      shouldRetry: ({ error }) => {
+        if (!error.response) {
+          return undefined
+        }
+        const fromWiki = typeof error.data === 'object' && error.data !== null
+        return UPSTREAM_DOWN_STATUSES.has(error.response.status) && !fromWiki
+      }
+    },
+    hooks: {
+      beforeRetry: [
+        ({ error, retryCount }) => {
+          const reason = error.response
+            ? `it answered ${error.response.status}`
+            : 'the connection failed'
+          log(
+            'warn',
+            `The server could not be reached (${reason}). Trying again (${retryCount} of ${RETRY_DELAYS.length})...`
+          )
+        }
+      ]
+    }
+  }
+}
 
 /** What a blob is named by — the route's own pattern, since a record's digest is interpolated into its URL. */
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/
@@ -66,7 +151,12 @@ const SITE_STREAMS = [
   { name: 'tree', requires: null },
   { name: 'pages', requires: 'pages', batchSize: PAGES_BATCH_SIZE },
   { name: 'page-history', requires: 'history' },
-  { name: 'assets', requires: 'assets' },
+  {
+    name: 'assets',
+    requires: 'assets',
+    batchSize: ASSETS_BATCH_SIZE,
+    maxFileBytes: ASSETS_BATCH_FILE_BYTES
+  },
   { name: 'comments', requires: 'comments' }
 ]
 
@@ -198,7 +288,12 @@ async function writeSteps({ pkg, plan, session, siteId, log, advance }) {
         readRecords(pkg.entry(step.path), {
           onMalformed: () => log('warn', `${label}: a record could not be read and was skipped.`)
         }),
-        { maxRecords: step.batchSize ?? BATCH_SIZE, maxBytes: BATCH_BYTES }
+        {
+          maxRecords: step.batchSize ?? BATCH_SIZE,
+          maxBytes: BATCH_BYTES,
+          maxFileBytes: step.maxFileBytes,
+          fileBytesOf: (record) => record?.fileSize
+        }
       )) {
         read += batch.length
         await stageBlobsFor({ pkg, session, batch, staged, log })
@@ -287,7 +382,7 @@ function buildPlan({ manifest, packageSite, includes, log }) {
     })
   }
 
-  for (const { name, requires, batchSize } of SITE_STREAMS) {
+  for (const { name, requires, batchSize, maxFileBytes } of SITE_STREAMS) {
     const declared = packageSite.streams?.[name]
     if (!declared?.path || (requires && !includes.includes(requires))) {
       continue
@@ -298,6 +393,7 @@ function buildPlan({ manifest, packageSite, includes, log }) {
       path: declared.path,
       count: declared.count ?? null,
       batchSize,
+      maxFileBytes,
       url: (session, siteId) => `import/sessions/${session.id}/sites/${siteId}/streams/${name}`
     })
   }
@@ -403,7 +499,7 @@ async function stageBlobsFor({ pkg, session, batch, staged, log }) {
     //    `crypto.subtle` exists only in a secure context, so a wiki served over plain HTTP could not
     try {
       await API_CLIENT.post(`import/sessions/${session.id}/blobs/${digest}`, {
-        ...LONG_REQUEST,
+        ...importWrite(log),
         body: await readBytes(entry),
         headers: { 'content-type': 'application/octet-stream' }
       })
@@ -434,7 +530,7 @@ async function stageBlobsFor({ pkg, session, batch, staged, log }) {
  */
 export async function postBatch(url, records, label, log) {
   try {
-    return await API_CLIENT.post(url, { ...LONG_REQUEST, json: { records } }).json()
+    return await API_CLIENT.post(url, { ...importWrite(log), json: { records } }).json()
   } catch (err) {
     if (err.response?.status !== 413) {
       throw err

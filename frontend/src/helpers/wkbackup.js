@@ -156,19 +156,34 @@ function parseLine(line, onMalformed) {
  * server will take, and why the caller also halves a batch that comes back 413 rather than trusting
  * this. An item bigger than the budget on its own is yielded alone: a record cannot be split, and one
  * enormous page is the server's business to accept or refuse.
+ *
+ * `maxFileBytes` is an optional third bound, for a stream whose records are small but each bring a
+ * file along: `fileBytesOf(item)` says how big that file is, and anything that is not a positive
+ * number counts as nothing. The same rule applies to an item over the budget on its own.
  */
-export async function* inBatches(iterable, { maxRecords, maxBytes }) {
+export async function* inBatches(
+  iterable,
+  { maxRecords, maxBytes, maxFileBytes = Infinity, fileBytesOf = () => 0 }
+) {
   let batch = []
   let bytes = 0
+  let fileBytes = 0
   for await (const item of iterable) {
     const size = JSON.stringify(item).length
-    if (batch.length > 0 && (batch.length >= maxRecords || bytes + size > maxBytes)) {
+    const declared = Number(fileBytesOf(item))
+    const fileSize = Number.isFinite(declared) && declared > 0 ? declared : 0
+    if (
+      batch.length > 0 &&
+      (batch.length >= maxRecords || bytes + size > maxBytes || fileBytes + fileSize > maxFileBytes)
+    ) {
       yield batch
       batch = []
       bytes = 0
+      fileBytes = 0
     }
     batch.push(item)
     bytes += size
+    fileBytes += fileSize
   }
   if (batch.length > 0) {
     yield batch

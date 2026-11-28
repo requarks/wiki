@@ -1,5 +1,5 @@
 import { inBatches } from './wkbackup'
-import { LONG_REQUEST, postBatch } from './wkbackupImport'
+import { LONG_REQUEST, importWrite, postBatch } from './wkbackupImport'
 import { attachmentEntry, readAttachment, readBodies } from './confluenceBackup'
 import { isPagePath, normalizeNewPagePath, pathSegmentFromTitle, prefixError } from './pagePaths'
 
@@ -689,7 +689,7 @@ async function importAttachments({ backup, plan, session, url, log, advance }) {
       continue
     }
     const { digest } = await API_CLIENT.post(`import/sessions/${session.id}/uploads`, {
-      ...LONG_REQUEST,
+      ...importWrite(log),
       body: bytes,
       headers: { 'content-type': 'application/octet-stream' }
     }).json()
