@@ -576,6 +576,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
             description:
               'Cross-fade between pages, and between the views of a page, where the browser supports view transitions.'
           },
+          underlineLinks: {
+            type: 'boolean',
+            description:
+              "Underline every link in page content for every reader of the site, regardless of what each reader's own Underline Links setting says."
+          },
           baseFont: {
             type: 'string'
           },

@@ -267,14 +267,30 @@
       </w-item-section>
     </w-item>
     <w-separator inset spaced="sm" />
+    <!-- -> Shown on and locked while the site's theme underlines links for every reader: the stored
+         preference is left as it is, and is what applies again once the site turns it off -->
     <w-item tag="label">
       <blueprint-icon icon="underline" />
       <w-item-section>
         <w-item-label>{{ t(`profile.underlineLinks`) }}</w-item-label>
-        <w-item-label caption>{{ t(`profile.underlineLinksHint`) }}</w-item-label>
+        <w-item-label caption>{{
+          t(
+            siteStore.theme.underlineLinks
+              ? `profile.underlineLinksSiteHint`
+              : `profile.underlineLinksHint`
+          )
+        }}</w-item-label>
       </w-item-section>
       <w-item-section avatar>
-        <w-toggle v-model="state.config.underlineLinks" :aria-label="t(`profile.underlineLinks`)" />
+        <w-toggle
+          v-if="siteStore.theme.underlineLinks"
+          :model-value="true"
+          disable
+          :aria-label="t(`profile.underlineLinks`)" />
+        <w-toggle
+          v-else
+          v-model="state.config.underlineLinks"
+          :aria-label="t(`profile.underlineLinks`)" />
       </w-item-section>
     </w-item>
     <!-- -> Always: the preferences and accessibility settings below are savable whether or not the

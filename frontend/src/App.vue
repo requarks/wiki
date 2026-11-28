@@ -138,7 +138,12 @@ watch(isAdminArea, () => {
 })
 
 watch(
-  () => [userStore.reduceMotion, userStore.underlineLinks, userStore.contentTextSize],
+  () => [
+    userStore.reduceMotion,
+    userStore.underlineLinks,
+    siteStore.theme.underlineLinks,
+    userStore.contentTextSize
+  ],
   applyAccessibility,
   { immediate: true }
 )
@@ -172,13 +177,18 @@ async function applyLocale(locale) {
 /*
   The reader's own accessibility settings (Profile -> Info), as classes on <body> -- the same element
   `body--dark` is on, and for the same reason: it is above everything, teleported dialogs and menus
-  included. What each class does is next to the styles it changes: `css/_animation.scss` for motion,
-  `css/_page-contents.scss` for links and text size.
+  included. Underlined links can also be turned on for every reader by the site's theme (Admin ->
+  Theme), which the reader's own setting cannot turn back off. What each class does is next to the
+  styles it changes: `css/_animation.scss` for motion, `css/_page-contents.scss` for links and text
+  size.
 */
 function applyAccessibility() {
   const classes = document.body.classList
   classes.toggle('body--reduce-motion', userStore.reduceMotion)
-  classes.toggle('body--underline-links', userStore.underlineLinks)
+  classes.toggle(
+    'body--underline-links',
+    userStore.underlineLinks || siteStore.theme.underlineLinks
+  )
   classes.toggle('body--text-large', userStore.contentTextSize === 'large')
   classes.toggle('body--text-larger', userStore.contentTextSize === 'larger')
 }

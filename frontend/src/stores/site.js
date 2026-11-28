@@ -261,7 +261,8 @@ export const useSiteStore = defineStore('site', {
       invertPositionsForRtl: true,
       showPrintBtn: true,
       showPageProgress: true,
-      pageTransitions: true
+      pageTransitions: true,
+      underlineLinks: false
     },
     sideDialogShown: false,
     sideDialogComponent: '',

@@ -194,6 +194,24 @@
             </w-item-section>
           </w-item>
         </w-card>
+        <!-- ----------------------- -->
+        <!-- Accessibility -->
+        <!-- ----------------------- -->
+        <w-card class="mt-4 pb-2">
+          <w-card-header>{{ t('admin.theme.accessibility') }}</w-card-header>
+          <w-item tag="label">
+            <blueprint-icon icon="underline" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.theme.underlineLinks`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.theme.underlineLinksHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.underlineLinks"
+                :aria-label="t(`admin.theme.underlineLinks`)" />
+            </w-item-section>
+          </w-item>
+        </w-card>
       </div>
       <div class="col-span-12 lg:col-span-6">
         <!-- ----------------------- -->
@@ -452,6 +470,7 @@ function defaultConfig() {
     showPrintBtn: true,
     showPageProgress: true,
     pageTransitions: true,
+    underlineLinks: false,
     baseFont: 'roboto',
     contentFont: 'roboto'
   }
@@ -878,6 +897,7 @@ async function save() {
       showPrintBtn: state.config.showPrintBtn,
       showPageProgress: state.config.showPageProgress,
       pageTransitions: state.config.pageTransitions,
+      underlineLinks: state.config.underlineLinks,
       baseFont: state.config.baseFont,
       contentFont: state.config.contentFont
     }

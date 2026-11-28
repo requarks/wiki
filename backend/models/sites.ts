@@ -322,6 +322,7 @@ class Sites {
           showPrintBtn: true,
           showPageProgress: true,
           pageTransitions: true,
+          underlineLinks: false,
           baseFont: 'roboto',
           contentFont: 'roboto'
         },
@@ -876,6 +877,7 @@ class Sites {
           showPrintBtn: true,
           showPageProgress: true,
           pageTransitions: true,
+          underlineLinks: false,
           baseFont: 'roboto',
           contentFont: 'roboto'
         },
