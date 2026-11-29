@@ -165,11 +165,15 @@ export interface ContentRange {
 }
 
 /**
- * What part of a file to read: a range, null for all of it, or false for none — a range that does not
- * fit the file, which is answered without reading anything.
+ * What part of a file to send: a range, null for all of it, or false for none — a range that does not
+ * fit the file, which is answered with no body at all.
  */
 export type ContentRangeSelection = ContentRange | null | false
 
+/**
+ * Decides what part of a file to send, given its size — which is not known until the file has been
+ * found, in the disk cache or in storage.
+ */
 export type ContentRangeSelector = (size: number) => ContentRangeSelection
 
 /**
@@ -1507,7 +1511,9 @@ class Assets {
    *
    * @param selectRange Picks the part of the file to send once its size is known, for a reader that
    *   asked for one (an HTTP `Range` request). Its answer comes back as `range`, and `body` then holds
-   *   only those bytes — read off the cached file at that offset rather than all of it.
+   *   only those bytes. Only the disk cache reads just those: storage hands back whole files, so a
+   *   range of one the cache does not hold — larger than the whole cache, or with the cache turned
+   *   off — reads all of it and sends the part asked for.
    * @returns A stream when the cache holds the file, the buffer when it had to be read, and null when
    *   there is no such asset, i.e. when a cached path resolution has outlived the row behind it
    */
