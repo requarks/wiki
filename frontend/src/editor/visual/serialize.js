@@ -364,6 +364,7 @@ const nodes = {
       state.write(line)
       state.ensureNewLine()
     }
+    writeTableAttrs(state, node)
     state.closeBlock(node)
   },
 
@@ -608,6 +609,27 @@ function writeListAttrs(state, node) {
   if (suffix) {
     state.write(suffix)
     state.closeBlock(node)
+  }
+}
+
+/**
+ * The same, for a table, which also wears them on a line of its own underneath.
+ *
+ * Where that line goes depends on how the site reads tables. With `multimdTable` on it goes directly
+ * under the last row, which is where the Markdown editor's table editor writes it and the only place
+ * that editor finds it. With it off tables are GFM, where a line directly under is one more row, so it
+ * goes after a blank line instead: `markdown-it-attrs` hands a paragraph holding nothing but braces to
+ * the table before it either way. `closeBlock` writes that blank line so it carries the prefix of a
+ * quote or list around the table, as every other line does.
+ */
+function writeTableAttrs(state, node) {
+  const suffix = writeMdAttrs(node.attrs.mdAttrs)
+  if (suffix) {
+    if (!state.options.site.multimdTable) {
+      state.closeBlock(node)
+    }
+    state.write(suffix)
+    state.ensureNewLine()
   }
 }
 

@@ -354,6 +354,14 @@ export const schema = new Schema({
 
     ...tables,
 
+    // -> With the `{#id .class}` line under it, which is how a table is given the classes the content
+    //    stylesheet styles it by
+    table: {
+      ...tables.table,
+      attrs: { ...mdAttrs },
+      toDOM: (node) => ['table', domAttrs(node), ['tbody', 0]]
+    },
+
     /**
      * An MDC block component that holds page content: `::block-tabs`, `::block-tab`, `::block-steps`.
      *

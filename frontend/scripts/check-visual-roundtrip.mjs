@@ -160,6 +160,10 @@ const CONSTRUCTS = {
   'horizontal rule': 'above\n\n---\n\nbelow',
   table: '| A | B |\n|:--|--:|\n| 1 | 2 |',
   'table with escaped pipes': '| A | B |\n| --- | --- |\n| `a\\|b` | c |',
+  'table with attributes after a blank line': '| A | B |\n| --- | --- |\n| 1 | 2 |\n\n{#t .dense}',
+  'table with attributes in a quote': '> | A | B |\n> | --- | --- |\n> | 1 | 2 |\n>\n> {.dense}',
+  'table with attributes in a list':
+    '- item\n\n  | A | B |\n  | --- | --- |\n  | 1 | 2 |\n\n  {.dense}',
   'html block': '<div class="raw">HTML block</div>',
   'html inline': 'Press <kbd>Ctrl</kbd> now.',
   'emoji and icon': 'Emoji :smile: and icon :mdi:home: here.',
@@ -203,6 +207,14 @@ const WIKILINK_CONSTRUCTS = {
   'wikilink with formatted text': 'See [[Some Page|**bold** and *italic*]] here.',
   'wikilink with escapes': 'See [[Star\\* Page]] here.',
   'wikilink opening a new tab': 'See [[Some Page]]{target="_blank"} here.'
+}
+
+/**
+ * Only under a config that turns `multimdTable` on. With it off tables are GFM, where a line directly
+ * under the last row is one more row of the table, so the same source is a different table there.
+ */
+const MULTIMD_CONSTRUCTS = {
+  'table with attributes': '| A | B |\n| --- | --- |\n| 1 | 2 |\n{.dense}'
 }
 
 /**
@@ -339,6 +351,9 @@ for (const [configName, config] of Object.entries(CONFIGS)) {
   const cases = Object.entries(CONSTRUCTS)
   if (config.wikiLinks) {
     cases.push(...Object.entries(WIKILINK_CONSTRUCTS))
+  }
+  if (config.multimdTable) {
+    cases.push(...Object.entries(MULTIMD_CONSTRUCTS))
   }
   for (const page of SAMPLE_PAGES) {
     if (page.content?.trim()) {
