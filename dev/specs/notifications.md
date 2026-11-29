@@ -252,7 +252,7 @@ the categories that changed.
 ```ts
 WIKI.models.notifications.emit('page:edit', {
   siteId, actorId, pageId,
-  snapshot: { title, path, locale, tags, publishState, ... },
+  snapshot: { title, path, locale, tags, isLive, ... },
   variant: 'edited'
 })
 ```
@@ -354,6 +354,14 @@ What it answers is what `checkAccess` would answer, from the same rows.
 
 Access is checked **when the fan-out runs**, not when the event happened: someone whose access was
 removed in between is not told.
+
+A page that was **not live** when the event was written is told only to whoever may see it while it
+is not — `write:pages` or `manage:pages` on it, as everywhere a reader is shown a page
+(`helpers/publishing.ts`) — on top of the category's own permission. Without that, a watcher who may
+only read would learn the new title and path of a page taken back to draft, from the very edit that
+took it back. Liveness is the exception to checking at fan-out time: `emit` reads it from the page
+row in the same INSERT, as `isLive` on the snapshot, because a deletion's row is gone by the time the
+worker runs and a comment's caller does not have the page's publish window to hand.
 
 ### 7.3 Candidates, in batches
 
@@ -530,7 +538,9 @@ unread entries marked, each entry's text produced **in the browser** from
 language the interface is drawn in. Each entry links to its target:
 
 - a page, or the page's Talk tab with the comment anchored;
-- `/_inbox/review/:submissionId` for a review;
+- `/_inbox/review/:submissionId?pageId=…` for a review. Approving or declining deletes the
+  suggestion, so once it has been decided the review screen opens `/i/<pageId>` instead of the
+  queue. The email links the same way;
 - for a deleted page, the snapshot's path, which leads to the page-not-found screen and its restore
   offer where the reader may restore.
 
