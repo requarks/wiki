@@ -93,11 +93,10 @@ async function loadSites(): Promise<Map<string, SiteInfo>> {
 /** Where an entry leads, from the site the mail is about. */
 function urlOf(baseUrl: string, row: DueRow): string {
   if (row.category === 'reviewRequested' && row.data.submissionId) {
-    const reviewUrl = new URL(`${baseUrl}/_inbox/review/${row.data.submissionId}`)
-    if (row.pageId) {
-      reviewUrl.searchParams.set('pageId', row.pageId)
-    }
-    return reviewUrl.href
+    // -> The page goes along so that the review screen can open it instead once the suggestion has
+    //    been decided, which deletes it
+    const reviewUrl = `${baseUrl}/_inbox/review/${row.data.submissionId}`
+    return row.pageId ? `${reviewUrl}?pageId=${row.pageId}` : reviewUrl
   }
   if (!row.pageId) {
     // -> The page has gone: the inbox still says what it was
