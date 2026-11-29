@@ -538,7 +538,9 @@ unread entries marked, each entry's text produced **in the browser** from
 language the interface is drawn in. Each entry links to its target:
 
 - a page, or the page's Talk tab with the comment anchored;
-- `/_inbox/review/:submissionId` for a review;
+- `/_inbox/review/:submissionId?pageId=…` for a review. Approving or declining deletes the
+  suggestion, so once it has been decided the review screen opens `/i/<pageId>` instead of the
+  queue. The email links the same way;
 - for a deleted page, the snapshot's path, which leads to the page-not-found screen and its restore
   offer where the reader may restore.
 

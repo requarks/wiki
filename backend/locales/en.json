@@ -4121,6 +4121,7 @@
   "inbox.reviewDiffHint": "The page as it stands is on the left. The suggestion is on the right, and you can edit it before approving.",
   "inbox.reviewGuest": "Guest",
   "inbox.reviewLoadFailed": "Failed to load the review queue.",
+  "inbox.reviewNoLongerOpen": "This suggestion is no longer open for review.",
   "inbox.reviewNone": "Nothing is waiting for your review.",
   "inbox.reviewStale": "Page changed",
   "inbox.reviewStaleHint": "The page has changed since this was suggested. Check the differences below and adjust the result before approving.",
