@@ -88,6 +88,18 @@ export interface BlockDefinition {
    * Absent means a block on its own line, which is every block that does not say otherwise.
    */
   inline?: boolean
+  /**
+   * A block whose body is page content -- paragraphs, lists, other blocks -- edited in place, rather
+   * than a source the block reads: a tab, a spoiler, a list of steps.
+   *
+   * The Visual editor needs to be told, because the body cannot always say: an empty one, or one that
+   * is nothing but a code block, looks exactly like the body of a block that carries a source. Without
+   * this, an emptied tab came back from a save as an atom with nowhere to type.
+   *
+   * Absent leaves the editor to infer it from the body, which is right for a block whose body may be
+   * either kind -- a gallery holds a list of images or one fenced source.
+   */
+  container?: boolean
   /** Body the editor writes between the opening and closing lines when inserting the block. */
   template?: string
   /**
@@ -173,6 +185,8 @@ export interface SiteBlock {
   isChild: boolean
   /** Whether this block sits in a line of text rather than on its own line — see the definition. */
   inline: boolean
+  /** Whether this block's body is always page content, edited in place — see the definition. */
+  container: boolean
 }
 
 /**
@@ -562,7 +576,8 @@ class Blocks {
         asciidocTemplate: definition?.asciidocTemplate ?? '',
         contentEditor: definition?.contentEditor ?? '',
         isChild: false,
-        inline: definition?.inline === true
+        inline: definition?.inline === true,
+        container: definition?.container === true
       }
     })
 
@@ -596,6 +611,7 @@ class Blocks {
         contentEditor: definition.contentEditor ?? '',
         isChild: true,
         inline: definition.inline === true,
+        container: definition.container === true,
         version: definition.version
       }))
 

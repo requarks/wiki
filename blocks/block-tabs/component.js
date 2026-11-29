@@ -41,6 +41,7 @@ export class BlockTabsElement extends LitElement {
     name: 'Tabs',
     description: 'Groups content into tabbed panels.',
     icon: 'resume-template',
+    container: true,
     template: `::block-tab{label="First tab"}
 Content of the first tab.
 ::

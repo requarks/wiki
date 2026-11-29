@@ -25,6 +25,7 @@ export class BlockSpoilerElement extends LitElement {
     name: 'Spoiler',
     description: 'Hides content behind a cover until it is clicked.',
     icon: 'visualy-impaired',
+    container: true,
     template: 'The content to hide.',
     props: [
       {

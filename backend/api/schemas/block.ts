@@ -80,6 +80,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           "True for a block that sits in a line of text rather than on a line of its own — `:block-color[#ff6600]{…}` in markdown, `block-color:[#ff6600, …]` in AsciiDoc. What goes between the brackets is its value, kept as the element's text so a reader without the component still sees it; `template` is the value an editor starts it with."
       },
+      container: {
+        type: 'boolean',
+        description:
+          'True for a block whose body is always page content, edited in place — a tab, a spoiler, a list of steps — rather than a source the block reads. What an editor goes by when the body itself cannot say: an empty body, or one that is a single code block, reads the same as a source. False leaves the body to decide.'
+      },
       config: { $ref: 'BlockConfig#' },
       template: {
         type: 'string',

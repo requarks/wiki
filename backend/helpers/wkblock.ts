@@ -172,6 +172,9 @@ function readDefinition(raw: any, block: string): BlockDefinition {
   if (raw.inline === true) {
     definition.inline = true
   }
+  if (raw.container === true) {
+    definition.container = true
+  }
   if (raw.template) {
     definition.template = text(raw.template, 'template', 8192)
   }

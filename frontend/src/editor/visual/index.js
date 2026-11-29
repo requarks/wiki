@@ -35,6 +35,8 @@ export { schema, serialize }
  * @param {string} options.content The page source to open on.
  * @param {object} options.config The site's markdown editor config — the same one the preview uses,
  *        because the parse and the render have to be the same parse and the same render.
+ * @param {object[]} [options.blocks] The site's blocks, for which ones hold page content — see
+ *        `createParser`.
  * @param {object} options.context What the node views need from the app; see `createNodeViews`.
  * @param {() => void} options.onChange Called after every change to the document. Deliberately given
  *        nothing: the source and the render are what `getMarkdown` and `getRender` produce, and
@@ -45,12 +47,13 @@ export function createVisualEditor({
   mount,
   content,
   config,
+  blocks,
   context,
   onChange,
   onSelectionChange
 }) {
   const renderer = new MarkdownRenderer(config)
-  const parser = createParser(renderer, config)
+  const parser = createParser(renderer, config, blocks)
 
   const render = (markdown) =>
     renderer.render(markdown, {

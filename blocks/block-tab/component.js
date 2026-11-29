@@ -30,6 +30,7 @@ export class BlockTabElement extends HTMLElement {
     name: 'Tab',
     description: 'One panel of a set of tabs.',
     icon: 'subtitles',
+    container: true,
     isChild: true,
     props: [
       {

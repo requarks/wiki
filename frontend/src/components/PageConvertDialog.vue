@@ -183,10 +183,12 @@ async function selectTarget(target) {
       await editorStore.fetchConfigs()
     }
     const source = await pageSource()
+    // -> Which blocks hold page content: the Visual editor parses with the same list
+    const blocks = (await API_CLIENT.get(`sites/${siteStore.id}/blocks`).json()) ?? []
     const config = editorStore.editors.markdown ?? {}
     const renderer = new MarkdownRenderer(config)
     const result = normalizeForVisual(source, {
-      parser: createParser(renderer, config),
+      parser: createParser(renderer, config, blocks),
       serialize: (doc) => serialize(doc, config),
       renderer,
       pagePath: pageStore.path,

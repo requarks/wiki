@@ -21,6 +21,13 @@ of range — so their appearance lives in `frontend/src/css/_page-contents.scss`
 content typography, and the component itself is a plain `HTMLElement` carrying the definition. Don't
 copy that shape for a block that draws its own furniture; a shadow root is still the default.
 
+**A block whose body is always page content declares `container: true`** — `block-tabs`,
+`block-tab`, `block-steps`, `block-spoiler`. The Visual editor otherwise infers it from the body
+(`bodyIsContent` in `frontend/src/editor/visual/parse.js`), and a body that is empty or a single code
+block reads as a source the block carries: an emptied tab came back from a save as an atom with
+nowhere to type. Leave it off a block whose body may be either kind — `block-gallery` takes a list of
+images or one fenced source, and the editor treats the two differently.
+
 **A prop is text, and never reaches anything that parses HTML.** A block's code is trusted (built-in,
 or uploaded by an administrator), but its props are written by whoever wrote the page — and the
 server sanitizer passes a declared prop's value through as it is: it drops `on*` attribute names and

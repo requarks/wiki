@@ -156,6 +156,7 @@ tag — an unknown key would travel all of that way meaning nothing.
 | `icon` | String, ≤ 255. Defaults to `''`. |
 | `props` | Array, ≤ 64 entries. |
 | `inline` | Kept only when exactly `true`. A block written in a line of text (`:block-xyz[value]{…}`) rather than on a line of its own. |
+| `container` | Kept only when exactly `true`. A block whose body is always page content, edited in place in the Visual editor, even when it is empty or a single code block. |
 | `template` | Optional string, ≤ 8192. For an inline block, the value between the brackets an editor starts it with. |
 | `asciidocTemplate` | Optional string, ≤ 8192. |
 | `contentEditor` | Optional string, ≤ 64. |

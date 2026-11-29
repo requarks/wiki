@@ -109,6 +109,11 @@ function retype(tok, fields) {
  * hold in the light DOM precisely because it is the article's content and has to be drawn by the
  * article's stylesheet.
  *
+ * The rule only decides for a block that does not say. One whose definition declares `container` is
+ * a container regardless of what its body is, because the body cannot always tell: an emptied tab
+ * writes nothing between its fences, and a spoiler holding just a code block is one fenced source.
+ * Judged here, both came back from a save as atoms with nowhere to type.
+ *
  * @param {object[]} body The tokens between the opening and closing fences.
  */
 function bodyIsContent(body) {
@@ -254,8 +259,10 @@ function normalizeInline(children, config) {
  * blocks all arrive as `mdc_block_open`, whatever component they name), a token that has to be
  * dropped because the schema models it as an attribute, or content that has to be recovered from the
  * source because the tokens no longer hold it.
+ *
+ * @param {Set<string>} containers The blocks that declare their body page content — see `bodyIsContent`.
  */
-function normalize(tokens, source, config) {
+function normalize(tokens, source, config, containers) {
   const lines = source.split('\n')
   const out = []
 
@@ -284,15 +291,9 @@ function normalize(tokens, source, config) {
         }
         const name = tok.tag.replace(/^block-/, '')
         const blockAttrs = attrObject(tok.attrs)
-        /*
-          A tab is a container even when it is empty, which is the one thing its body cannot say. An
-          empty tab is what the strip's `+` makes and what serialises to nothing between its fences,
-          and read back as an atom it was no panel at all: the tabset drew it as an uneditable block
-          among its panels, and typing over it replaced the tab.
-        */
-        if (name === 'tab' || bodyIsContent(tokens.slice(i + 1, end))) {
+        if (containers.has(name) || bodyIsContent(tokens.slice(i + 1, end))) {
           out.push(token('mdc_container_open', { meta: { name, blockAttrs } }))
-          out.push(...normalize(tokens.slice(i + 1, end), source, config))
+          out.push(...normalize(tokens.slice(i + 1, end), source, config, containers))
           out.push(token('mdc_container_close'))
         } else {
           out.push(
@@ -679,8 +680,11 @@ function cellAttrs(tok) {
  *        with. Its markdown-it instance is the tokenizer, which is the whole point.
  * @param {object} config The site's markdown editor config, for the handful of settings that change
  *        what a token MEANS rather than how it is drawn — `underline` being the one that matters.
+ * @param {object[]} [blocks] The site's blocks, as `sites/:siteId/blocks` lists them, for which of them
+ *        declare `container` — see `bodyIsContent`. Without them every block is judged by its body.
  */
-export function createParser(renderer, config = {}) {
+export function createParser(renderer, config = {}, blocks = []) {
+  const containers = new Set(blocks.filter((block) => block.container).map((block) => block.block))
   const md = renderer.md
 
   /*
@@ -693,7 +697,7 @@ export function createParser(renderer, config = {}) {
       const tokens = md.parse(text, env)
       const lines = text.split('\n')
       markAlertCloses(tokens, lines)
-      const normalized = normalize(tokens, text, config)
+      const normalized = normalize(tokens, text, config, containers)
       /*
         The abbreviation definitions, appended as nodes of their own. They are recovered from the
         source because the plugin leaves no token behind — see the note at the top of this file — and
