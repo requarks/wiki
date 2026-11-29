@@ -87,3 +87,34 @@ export function assetUrl(folderPath, fileName) {
 export function assetContentUrl(siteId, assetId) {
   return `/_api/sites/${siteId}/assets/${assetId}/content`
 }
+
+/**
+ * Whether a file is one a `file` block prop's `accept` list lets an author pick.
+ *
+ * The list is written as HTML's `accept` attribute is: comma-separated MIME types
+ * (`application/pdf`), whole kinds (`image/*`) and extensions (`.cast`). An extension is matched
+ * against the file's name rather than its type, which is what it is for -- a format with no registered
+ * MIME type is stored as whatever the uploading browser called it. An empty or absent list takes
+ * any file.
+ *
+ * @param {?string} accept The prop's `accept`.
+ * @param {{ mimeType?: string, fileName?: string }} file An asset as the file manager lists it.
+ * @returns {boolean}
+ */
+export function fileAccepted(accept, { mimeType, fileName }) {
+  const tokens = String(accept ?? '')
+    .split(',')
+    .map((token) => token.trim().toLowerCase())
+    .filter(Boolean)
+  if (tokens.length < 1) {
+    return true
+  }
+  const type = String(mimeType ?? '').toLowerCase()
+  const name = String(fileName ?? '').toLowerCase()
+  return tokens.some((token) => {
+    if (token.startsWith('.')) {
+      return name.endsWith(token)
+    }
+    return token.endsWith('/*') ? type.startsWith(token.slice(0, -1)) : type === token
+  })
+}

@@ -23,8 +23,14 @@ const CACHE_ENTRY = /^block-([a-z0-9][a-z0-9-]*)(?:\.checksum|\.[0-9a-f]{12})?$/
 /** One authorable attribute of a block, as its `static definition` describes it. */
 export interface BlockProp {
   name: string
-  /** `icon` is a string holding an Iconify reference, offered with the app's icon picker. */
-  type: 'string' | 'number' | 'boolean' | 'select' | 'icon'
+  /**
+   * `icon` is a string holding an Iconify reference, offered with the app's icon picker.
+   *
+   * `file` is a string holding the address of a file -- one of the wiki's own, picked with the file
+   * manager and written as its `/_files/` URL, or a web address typed in. It is an address regardless
+   * of what else the prop says, so it is scheme-checked as `url` is (`isUrlProp`).
+   */
+  type: 'string' | 'number' | 'boolean' | 'select' | 'icon' | 'file'
   label?: string
   hint?: string
   required?: boolean
@@ -49,8 +55,49 @@ export interface BlockProp {
    * a block turns into a frame or a link is one a `javascript:` URL would run from
    * (`helpers/sanitizeRender.ts`). Not a substitute for the block checking it too: a render stored
    * before the flag was set still carries whatever was written.
+   *
+   * Implied by `type: 'file'`, which is always an address. Ask `isUrlProp` rather than reading this.
    */
   url?: boolean
+  /**
+   * The files a `file` prop may be picked from, as HTML's `accept` attribute writes them: a
+   * comma-separated list of MIME types (`application/pdf`), whole kinds (`image/*`) and extensions
+   * (`.cast`, for a format no MIME type is registered for). Absent takes any file.
+   *
+   * Asked by the file manager when an author picks a file, and nowhere else: a typed address is not
+   * held to it, since a web address need not name a file by extension, and a block still checks what
+   * it loads.
+   */
+  accept?: string
+}
+
+/** Whether a prop holds an address, which the sanitizer scheme-checks — see `BlockProp.url`. */
+export function isUrlProp(prop: BlockProp): boolean {
+  return prop.url === true || prop.type === 'file'
+}
+
+/**
+ * Whether a `file` prop's value is an address a block could load: a path from the site root with no
+ * empty, `.` or `..` segment, or an `http(s)` URL with a host. Nothing an address may not carry
+ * unescaped -- whitespace, a control character, any of `<>"`{}|\^` and the backtick -- and every `%`
+ * the start of an escape.
+ *
+ * The rule the editor's form applies (`fileAddressProblem` in `frontend/src/helpers/blocks.js`),
+ * asked again here because an administrator's default is stored and handed to every author after.
+ */
+function isFileAddress(value: string): boolean {
+  if (/[\s\p{Cc}<>"`{}|\\^]/u.test(value) || /%(?![0-9a-f]{2})/i.test(value)) {
+    return false
+  }
+  if (value.startsWith('/') && !value.startsWith('//')) {
+    return !value
+      .split(/[?#]/)[0]
+      .slice(1)
+      .split('/')
+      .some((segment) => segment === '' || segment === '.' || segment === '..')
+  }
+  const url = URL.parse(value)
+  return Boolean(url && (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname)
 }
 
 /** A block as declared by its component's `static definition`. */
@@ -287,8 +334,9 @@ function normalizeConfig(block: SiteBlock, config: BlockConfig): BlockConfig {
           (prop.type === 'number'
             ? typeof value === 'number' && Number.isFinite(value)
             : typeof value === 'string' &&
-              (prop.type !== 'select' ||
-                (prop.options ?? []).some((o) => optionValue(o) === value)))
+              (prop.type === 'select'
+                ? (prop.options ?? []).some((o) => optionValue(o) === value)
+                : prop.type !== 'file' || isFileAddress(value)))
     if (!valid) {
       throw new CustomError(
         'blockConfigInvalid',
@@ -569,9 +617,7 @@ class Blocks {
         version: definition?.version ?? '',
         props: authorableProps(definition?.props),
         attributes: (definition?.props ?? []).map((prop) => prop.name),
-        urlAttributes: (definition?.props ?? [])
-          .filter((prop) => prop.url)
-          .map((prop) => prop.name),
+        urlAttributes: (definition?.props ?? []).filter(isUrlProp).map((prop) => prop.name),
         template: definition?.template ?? '',
         asciidocTemplate: definition?.asciidocTemplate ?? '',
         contentEditor: definition?.contentEditor ?? '',
@@ -605,7 +651,7 @@ class Blocks {
         config: {},
         props: authorableProps(definition.props),
         attributes: (definition.props ?? []).map((prop) => prop.name),
-        urlAttributes: (definition.props ?? []).filter((prop) => prop.url).map((prop) => prop.name),
+        urlAttributes: (definition.props ?? []).filter(isUrlProp).map((prop) => prop.name),
         template: definition.template ?? '',
         asciidocTemplate: definition.asciidocTemplate ?? '',
         contentEditor: definition.contentEditor ?? '',

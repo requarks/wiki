@@ -116,8 +116,8 @@ export class BlockPdfElement extends LitElement {
     props: [
       {
         name: 'src',
-        type: 'string',
-        url: true,
+        type: 'file',
+        accept: 'application/pdf',
         label: 'Document URL',
         hint: 'Path or URL of the PDF file to display.',
         required: true

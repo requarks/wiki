@@ -301,19 +301,75 @@ export function inlineAsciidocValue(value) {
 }
 
 /**
- * Whether every prop the block insists on has been given something.
+ * Whether every prop the block insists on has been given something, and every file address in the
+ * form is one a block could load.
  *
- * Asked by both the picker's Insert button and the parameters dialog's Apply: a required prop left
- * empty is a block that cannot draw anything.
+ * Asked by the picker's Insert button, the parameters dialog's Apply and the administrator's OK: a
+ * required prop left empty is a block that cannot draw anything, and so is a document at `docs/a b.pdf`.
  *
  * @param {{ props?: Array }} block A block as the API describes it.
  * @param {Record<string, unknown>} values What the author filled in, by prop name.
  * @returns {boolean}
  */
-export function blockPropsFilled(block, values) {
-  return (block.props ?? [])
-    .filter((prop) => prop.required)
-    .every((prop) => String(values[prop.name] ?? '').length > 0)
+export function blockPropsValid(block, values) {
+  return (block.props ?? []).every((prop) => {
+    const value = String(values[prop.name] ?? '')
+    if (prop.required && value.length < 1) {
+      return false
+    }
+    return prop.type !== 'file' || fileAddressProblem(value) === null
+  })
+}
+
+/** What an address may not carry unescaped: whitespace, control characters, and `<>"`{}|\^`. */
+const FILE_ADDRESS_FORBIDDEN = /[\s\p{Cc}<>"`{}|\\^]/u
+
+/**
+ * What is wrong with the value of a `file` prop, or null for nothing -- an empty one included, which
+ * is `required`'s question rather than this one's.
+ *
+ * Two shapes are an address a block can load: a path from the site root (`/_files/docs/a.pdf`, what
+ * the File Manager button writes), or an `http(s)` URL with a host. A path relative to the page is
+ * refused rather than resolved: nothing rewrites a block prop the way the renderer rewrites an image
+ * in markdown, so `docs/a.pdf` would load from beside whichever URL the page happened to be read at.
+ * So is a protocol-relative `//host/a.pdf`, which is a web address written without saying which one.
+ *
+ * Non-ASCII letters are fine -- a wiki file name may be in any script, and a browser encodes them on
+ * the way out. A space is not: it has to be written `%20`, and a `%` has to start an escape.
+ *
+ * The backend asks the same thing of an administrator's default (`isFileAddress` in
+ * `backend/models/blocks.ts`); the two are separate workspaces, so a change here is a change there.
+ *
+ * @param {unknown} value
+ * @returns {'chars'|'escape'|'path'|'relative'|'url'|null} The `editor.blockPicker.fileAddress.*`
+ *          message that says what is wrong.
+ */
+export function fileAddressProblem(value) {
+  const text = String(value ?? '')
+  if (text === '') {
+    return null
+  }
+  if (FILE_ADDRESS_FORBIDDEN.test(text)) {
+    return 'chars'
+  }
+  if (/%(?![0-9a-f]{2})/i.test(text)) {
+    return 'escape'
+  }
+  if (text.startsWith('//')) {
+    return 'url'
+  }
+  if (text.startsWith('/')) {
+    // -> An empty segment is `//` mid-path, or a trailing slash: a folder, not a file
+    const segments = text.split(/[?#]/)[0].slice(1).split('/')
+    return segments.some((segment) => segment === '' || segment === '.' || segment === '..')
+      ? 'path'
+      : null
+  }
+  const url = URL.parse(text)
+  if (!url) {
+    return /^[a-z][a-z\d+.-]*:/i.test(text) ? 'url' : 'relative'
+  }
+  return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname ? null : 'url'
 }
 
 /**

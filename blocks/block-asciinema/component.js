@@ -36,8 +36,8 @@ export class BlockAsciinemaElement extends LitElement {
     props: [
       {
         name: 'src',
-        type: 'string',
-        url: true,
+        type: 'file',
+        accept: '.cast',
         label: 'Recording URL',
         hint: 'Path or URL of the .cast file to play.',
         required: true

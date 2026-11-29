@@ -236,6 +236,7 @@
                 <w-separator class="my-4" />
                 <w-btn
                   class="w-full"
+                  :disable="!currentFile || !canPick(currentFile)"
                   @click="insertItem()"
                   :label="t(`common.actions.insert`)"
                   color="primary"
@@ -460,6 +461,7 @@
             -->
               <w-btn
                 v-if="insertMode && !detailsPaneShown && state.currentFileId"
+                :disable="!currentFile || !canPick(currentFile)"
                 class="ml-2"
                 flat
                 dense
@@ -566,7 +568,8 @@
                     :active="item.id === state.currentFileId"
                     :class="{
                       'is-drop-target': item.id === state.dropFolderId,
-                      'is-dragging': item.id === state.dragItem?.id
+                      'is-dragging': item.id === state.dragItem?.id,
+                      'is-unpickable': picker && item.type !== `folder` && !canPick(item)
                     }"
                     draggable="true"
                     @click="selectItem(item)"
@@ -604,7 +607,7 @@
                         <w-list dense style="min-width: 150px">
                           <w-item
                             clickable
-                            v-if="insertMode && item.type !== `folder`"
+                            v-if="insertMode && canPick(item)"
                             @click="insertItem(item)">
                             <w-item-section side>
                               <w-icon name="la:plus-circle" color="primary" />
@@ -840,7 +843,7 @@ import Fuse from 'fuse.js/basic'
 import NewMenu from './PageNewMenu.vue'
 import Tree from './TreeNav.vue'
 import { apiErrorMessage } from '@/helpers/apiError'
-import { assetUrl } from '@/helpers/assets'
+import { assetUrl, fileAccepted } from '@/helpers/assets'
 import fileTypes from '@/helpers/fileTypes'
 import { folderIconStyle } from '@/helpers/folderColors'
 import { notifyRelinked } from '@/helpers/pageRelink'
@@ -853,6 +856,40 @@ import LocaleSelectorMenu from '@/components/LocaleSelectorMenu.vue'
 // -> d3 and everything else the graph draws with is fetched the first time it is opened, not with the
 //    file manager
 const PageGraph = defineAsyncComponent(() => import('@/components/PageGraph.vue'))
+
+// PROPS
+
+/*
+  Two ways to be mounted. As THE overlay (`siteStore.openFileManager`), the manager reads what it was
+  asked for from `overlayOpts`, hands a pick to the editor over `EVENT_BUS` and closes the overlay.
+
+  As a PICKER, inside `FilePickerDialog`, it is a dialog stacked over whatever asked -- which may be
+  the overlay itself: the block picker is one, and opening the manager the usual way would replace it
+  and everything filled in on it. So a picker takes its folder as a prop, answers with `pick`, and
+  closes with `close`, and never reads or writes the overlay state, which belongs to whatever is under
+  it.
+
+  A picker answers with a file and nothing else -- never a page, which the editors' insert takes as a
+  link -- and only one its `accept` takes (`canPick`).
+*/
+const props = defineProps({
+  picker: {
+    type: Boolean,
+    default: false
+  },
+  /** A picker's starting folder, as `openFileManager`'s `folderPath` -- null for the default. */
+  startFolder: {
+    type: String,
+    default: null
+  },
+  /** A picker's `accept` list, as a `file` block prop declares one -- see `fileAccepted`. */
+  accept: {
+    type: String,
+    default: null
+  }
+})
+
+const emit = defineEmits(['pick', 'close'])
 
 // COMPOSABLES
 
@@ -1016,7 +1053,12 @@ const treeComp = ref(null)
 
 // COMPUTED
 
-const insertMode = computed(() => siteStore.overlayOpts?.insertMode ?? false)
+const insertMode = computed(() => props.picker || (siteStore.overlayOpts?.insertMode ?? false))
+
+/** The folder whoever opened the manager asked for, null when they did not ask. */
+const askedFolder = computed(() =>
+  props.picker ? props.startFolder : (siteStore.overlayOpts?.folderPath ?? null)
+)
 
 /**
  * Whether the folder tree is a panel over the list rather than a column beside it.
@@ -1309,7 +1351,11 @@ function dismissTreeOverlay(ev) {
 }
 
 function close() {
-  siteStore.overlay = null
+  if (props.picker) {
+    emit('close')
+  } else {
+    siteStore.overlay = null
+  }
 }
 
 /**
@@ -1392,13 +1438,47 @@ function formatDateTime(value) {
   return userStore.formatDateTime(t, value)
 }
 
+/** The selected file, page or asset -- what the Insert buttons act on. */
+const currentFile = computed(() => state.fileList.find((f) => f.id === state.currentFileId) ?? null)
+
+/**
+ * Whether an item may be handed back from insert mode. Never a folder. A picker answers with a file
+ * its `accept` takes; the editors' insert takes a page too, as a link.
+ */
+function canPick(item) {
+  if (props.picker) {
+    return item.type === 'asset' && fileAccepted(props.accept, item)
+  }
+  return item.type !== 'folder'
+}
+
 function insertItem(item) {
   if (!item) {
-    item = state.fileList.find((f) => f.id === state.currentFileId)
+    item = currentFile.value
+  }
+  /*
+    -> Refused with the manager left open, so the author can pick again: a double-click reaches here
+       for any row, and closing on a wrong pick would send them back through the folders
+  */
+  if (!item || !canPick(item)) {
+    if (item && props.picker) {
+      notify({
+        type: 'warning',
+        message:
+          item.type === 'asset'
+            ? t('fileman.pickNotAccepted', { accept: props.accept.split(',').join(', ') })
+            : t('fileman.pickNotFile')
+      })
+    }
+    return
   }
   // -> The item's own folder rather than the one selected: a search lists matches from anywhere
   editorStore.lastInsertFolder = { folderPath: item.folderPath ?? '', locale: state.locale }
-  EVENT_BUS.emit('insertAsset', toRaw(item))
+  if (props.picker) {
+    emit('pick', toRaw(item))
+  } else {
+    EVENT_BUS.emit('insertAsset', toRaw(item))
+  }
   close()
 }
 
@@ -2204,7 +2284,8 @@ function selectItem(item) {
 }
 
 function doubleClickItem(item) {
-  if (insertMode.value) {
+  // -> Never a folder: its first click has already opened it, and a folder is nothing to insert
+  if (insertMode.value && item.type !== 'folder') {
     insertItem(item)
   } else {
     openItem(item)
@@ -2686,16 +2767,12 @@ onMounted(async () => {
     since gone needs no check: no node is found for it and the manager stays at the root.
   */
   const lastInsert =
-    insertMode.value && siteStore.overlayOpts?.folderPath == null
-      ? editorStore.lastInsertFolder
-      : null
+    insertMode.value && askedFolder.value === null ? editorStore.lastInsertFolder : null
   if (lastInsert) {
     state.locale = lastInsert.locale
   }
   const startPath =
-    siteStore.overlayOpts?.folderPath ??
-    lastInsert?.folderPath ??
-    pageStore.path.split('/').slice(0, -1).join('/')
+    askedFolder.value ?? lastInsert?.folderPath ?? pageStore.path.split('/').slice(0, -1).join('/')
   const startParts = startPath ? startPath.split('/') : []
 
   await loadTree({
@@ -3087,6 +3164,11 @@ $fileman-bottom-row-height: 45px;
       // -> The row being dragged, faded in place while the chip stands in for it
       &.is-dragging {
         opacity: 0.4;
+      }
+
+      // -> A file a picker will not answer with: still listed, so the folder reads as it is
+      &.is-unpickable {
+        opacity: 0.45;
       }
     }
 

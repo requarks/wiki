@@ -31,7 +31,7 @@ images or one fenced source, and the editor treats the two differently.
 **A prop is text, and never reaches anything that parses HTML.** A block's code is trusted (built-in,
 or uploaded by an administrator), but its props are written by whoever wrote the page — and the
 server sanitizer passes a declared prop's value through as it is: it drops `on*` attribute names and
-scheme-checks a `url: true` prop, and that is all. So show a prop's value only through Lit's
+scheme-checks a `url: true` or `type: 'file'` prop, and that is all. So show a prop's value only through Lit's
 `${…}` interpolation, which escapes it, or as a text node / `textContent`. Never hand one to
 `unsafeHTML`, `unsafeSVG`, `innerHTML`, `insertAdjacentHTML`, or a **library call that takes a
 string as markup** — the hard case, since nothing at the call site says so. Leaflet's `bindPopup` and
@@ -40,6 +40,20 @@ stored XSS reachable by any account through a feedback idea, until it was handed
 `document.createTextNode`. Before passing a prop to a library, check what the library does with a
 string. A block whose whole point is markup an author wrote (`block-include`, the math blocks) renders
 something the server sanitized or a library produced from a non-HTML input, never a prop's raw value.
+
+**A prop that addresses a file is `type: 'file'`**, not a `string` flagged `url: true` —
+`block-pdf`, `block-media-player` and `block-asciinema`'s `src`, `block-infobox`'s `image`. The form
+puts a File Manager button on the end of the field, which writes the picked file's `/_files/` URL, and
+refuses anything that is not a path from the site root or an `http(s)` URL (`fileAddressProblem` in
+`frontend/src/helpers/blocks.js`, and `isFileAddress` in `backend/models/blocks.ts` for an
+administrator's default). The type implies `url: true`, so it is scheme-checked without saying so.
+Give one an `accept` — HTML's syntax: `application/pdf`, `image/*`, or an extension such as `.cast`
+for a format with no registered MIME type — and the picker dims every other file and refuses it.
+Only a pick is held to it; a typed web address need not name a file by extension.
+A prop that is an address but never one of the wiki's files — a draw.io, PlantUML or Kroki `server`,
+a YouTube link — stays a `string` with `url: true`, since a file picker there offers nothing that
+could work. Nothing resolves a block prop the way the renderer resolves an image in markdown, which
+is why the picker writes `/_files/…` rather than the bare path the editors insert.
 
 **Dark mode goes through `blocks/shared/theme.js`, never `:host-context()`.** The app's source of
 truth is the `body--dark` class on `<body>`, which CSS in a shadow root cannot see; `:host-context()`

@@ -110,7 +110,7 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       urlAttributes: {
         type: 'array',
         description:
-          'Those of `attributes` that hold an address. A sanitizer refuses one whose scheme a link may not have, as it does for `href` and `src`.',
+          'Those of `attributes` that hold an address — every `file` prop, and any other the block flags. A sanitizer refuses one whose scheme a link may not have, as it does for `href` and `src`.',
         items: { type: 'string' }
       },
       props: {
@@ -126,8 +126,9 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
             },
             type: {
               type: 'string',
-              enum: ['string', 'number', 'boolean', 'select', 'icon'],
-              description: 'What kind of field to offer for it.'
+              enum: ['string', 'number', 'boolean', 'select', 'icon', 'file'],
+              description:
+                'What kind of field to offer for it. `file` is the address of a file, offered with the file manager; it is always one of `urlAttributes`.'
             },
             label: {
               type: 'string'
@@ -137,6 +138,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
             },
             required: {
               type: 'boolean'
+            },
+            accept: {
+              type: 'string',
+              description:
+                "A `file` prop only: what the file manager lets an author pick, as HTML's `accept` attribute writes it — MIME types, whole kinds (`image/*`) and extensions (`.cast`), comma-separated. Absent takes any file. A typed address is not held to it."
             },
             options: {
               type: 'array',

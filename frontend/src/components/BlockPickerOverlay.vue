@@ -131,7 +131,7 @@ import { notify } from '@/composables/notify'
 import {
   blockAsciidoc,
   blockMarkdown,
-  blockPropsFilled,
+  blockPropsValid,
   initialValues,
   lockedValues
 } from '@/helpers/blocks'
@@ -218,9 +218,10 @@ const source = computed(() => {
     : blockMarkdown(state.selected, state.values)
 })
 
-// -> A required prop with nothing in it would insert a block that cannot draw anything
+// -> A required prop with nothing in it, or a file address no block could load, would insert a block
+//    that cannot draw anything
 const canInsert = computed(
-  () => Boolean(state.selected) && blockPropsFilled(state.selected, state.values)
+  () => Boolean(state.selected) && blockPropsValid(state.selected, state.values)
 )
 
 // WATCHERS

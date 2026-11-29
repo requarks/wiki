@@ -158,8 +158,8 @@ Website: https://montreal.ca
       },
       {
         name: 'image',
-        type: 'string',
-        url: true,
+        type: 'file',
+        accept: 'image/*',
         label: 'Image URL',
         hint: 'Path or URL of a picture to show under the heading.'
       },

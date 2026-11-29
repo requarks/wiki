@@ -12,7 +12,11 @@
         {{ t('admin.blocks.configHint') }}
       </w-card-section>
       <w-card-section>
-        <block-props-form :fields="block.props" :values="state.values" :locks="state.locks" />
+        <block-props-form
+          :fields="block.props"
+          :values="state.values"
+          :locks="state.locks"
+          :browse="false" />
       </w-card-section>
       <w-card-actions class="card-actions">
         <w-btn
@@ -37,6 +41,7 @@
           :label="t(`common.actions.ok`)"
           color="primary"
           padding="xs md"
+          :disabled="!canSave"
           @click="done" />
       </w-card-actions>
     </w-card>
@@ -44,11 +49,11 @@
 </template>
 
 <script setup>
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
-import { initialValues } from '@/helpers/blocks'
+import { fileAddressProblem, initialValues } from '@/helpers/blocks'
 
 import BlockPropsForm from '@/components/BlockPropsForm.vue'
 
@@ -96,6 +101,18 @@ const state = reactive({
     props.block.props.map((prop) => [prop.name, Boolean(props.block.config[prop.name]?.locked)])
   )
 })
+
+// COMPUTED
+
+/*
+  -> Every file address one a block could load, which the server checks too. Not `blockPropsValid`:
+     a required prop left empty here is the block's own default, not a block that cannot draw
+*/
+const canSave = computed(() =>
+  props.block.props.every(
+    (prop) => prop.type !== 'file' || fileAddressProblem(state.values[prop.name]) === null
+  )
+)
 
 // METHODS
 

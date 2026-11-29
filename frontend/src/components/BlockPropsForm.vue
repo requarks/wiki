@@ -65,6 +65,32 @@
             </w-field-cap>
           </template>
         </w-input>
+        <!--
+          The address of a file. The button on the end picks one of the wiki's own with the file
+          manager and writes its `/_files/` URL, which is the step an author otherwise took through
+          Copy URL; a web address can still be typed or pasted. Checked as it is typed, since a path
+          with a space in it is a block that silently loads nothing.
+        -->
+        <w-input
+          v-else-if="field.type === `file`"
+          v-model="values[field.name]"
+          dense
+          spellcheck="false"
+          :disable="isLocked(field)"
+          :label="field.label ?? field.name"
+          :aria-label="field.label ?? field.name"
+          :required="field.required"
+          :hint="field.hint"
+          :rules="fileRules">
+          <template v-if="browse && !isLocked(field)" #append>
+            <w-field-cap
+              icon="la:folder-open"
+              :aria-label="t(`editor.blockPicker.browseFiles`)"
+              @click="browseFile(field)">
+              <w-tooltip>{{ t('editor.blockPicker.browseFiles') }}</w-tooltip>
+            </w-field-cap>
+          </template>
+        </w-input>
         <w-input
           v-else
           v-model="values[field.name]"
@@ -119,9 +145,25 @@
 </template>
 
 <script setup>
+import { defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { dialog } from '@/composables/dialog'
+import { FILES_PREFIX, assetUrl } from '@/helpers/assets'
+import { fileAddressProblem } from '@/helpers/blocks'
+
 import IconPickerDialog from '@/components/IconPickerDialog.vue'
+
+const FilePickerDialog = defineAsyncComponent(() => import('@/components/FilePickerDialog.vue'))
+
+/** What `fileAddressProblem` answers, as the message under the field. */
+const FILE_ADDRESS_MESSAGES = {
+  chars: 'editor.blockPicker.fileAddress.chars',
+  escape: 'editor.blockPicker.fileAddress.escape',
+  path: 'editor.blockPicker.fileAddress.path',
+  relative: 'editor.blockPicker.fileAddress.relative',
+  url: 'editor.blockPicker.fileAddress.url'
+}
 
 /**
  * The form a block's props make: one field per prop, in the order the block declares them.
@@ -170,6 +212,15 @@ const props = defineProps({
   locks: {
     type: Object,
     default: null
+  },
+  /**
+   * Whether a `file` field offers the file manager. Off in the administrator's form, which is about a
+   * site that need not be the one being browsed -- the manager lists the site in front of the reader,
+   * and a default picked from another site's files points at nothing.
+   */
+  browse: {
+    type: Boolean,
+    default: true
   }
 })
 
@@ -180,6 +231,52 @@ const { t } = useI18n()
 /** Whether this field's choices are `{ label, value }` objects rather than plain strings. */
 function hasValueOptions(field) {
   return (field.options ?? []).some((option) => option !== null && typeof option === 'object')
+}
+
+/** A `file` field's check: `fileAddressProblem`, said in words. */
+const fileRules = [
+  (value) => {
+    const problem = fileAddressProblem(value)
+    return problem ? t(FILE_ADDRESS_MESSAGES[problem]) : true
+  }
+]
+
+/**
+ * The folder a `file` field's value points into, for the file manager to open on -- beside the file
+ * being replaced. Null for anything that is not one of this wiki's files, which leaves the manager on
+ * its own default (the folder last inserted from, or the page's).
+ */
+function folderOf(value) {
+  const text = String(value ?? '').trim()
+  if (!text.startsWith(FILES_PREFIX)) {
+    return null
+  }
+  try {
+    return decodeURIComponent(text.slice(FILES_PREFIX.length).split(/[?#]/)[0])
+      .split('/')
+      .slice(0, -1)
+      .join('/')
+  } catch {
+    // -> A stray `%` that is not an escape: not a path this can say anything about
+    return null
+  }
+}
+
+/**
+ * The file manager, stacked over this form, and its answer written into the field.
+ *
+ * A stacked dialog (`FilePickerDialog`) rather than the overlay the editors open: the block picker is
+ * that overlay, and replacing it would lose the block and everything filled in on it. What comes back
+ * is always a file the prop's `accept` takes: the picker refuses a page, or a file of another kind,
+ * before it closes.
+ */
+function browseFile(field) {
+  dialog({
+    component: FilePickerDialog,
+    componentProps: { folderPath: folderOf(props.values[field.name]), accept: field.accept ?? null }
+  }).onOk((item) => {
+    props.values[field.name] = assetUrl(item.folderPath, item.fileName)
+  })
 }
 
 /** Whether an author may not change this field, which is never the case in the administrator's form. */

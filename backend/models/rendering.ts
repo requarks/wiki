@@ -12,6 +12,7 @@ import { CustomError } from '../helpers/common.ts'
 import { selfOrigin } from '../helpers/network.ts'
 import { hrefsFrom } from '../helpers/pageLinks.ts'
 import { sanitizeRender } from '../helpers/sanitizeRender.ts'
+import { isUrlProp } from './blocks.ts'
 import type { IconifyIcon } from '@iconify/types'
 import type { RenderableBlocks } from './blocks.ts'
 import type { RenderPermissions, SanitizableBlock } from '../helpers/sanitizeRender.ts'
@@ -298,7 +299,7 @@ class Rendering {
       .map((definition) => ({
         block: definition.block,
         attributes: (definition.props ?? []).map((prop) => prop.name),
-        urlAttributes: (definition.props ?? []).filter((prop) => prop.url).map((prop) => prop.name),
+        urlAttributes: (definition.props ?? []).filter(isUrlProp).map((prop) => prop.name),
         config: siteBlocks.config.get(definition.block) ?? {}
       }))
   }

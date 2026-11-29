@@ -68,7 +68,7 @@ const PROP_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
 const VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 
-const PROP_TYPES = new Set(['string', 'number', 'boolean', 'select', 'icon'])
+const PROP_TYPES = new Set(['string', 'number', 'boolean', 'select', 'icon', 'file'])
 
 interface PackageFileEntry {
   path: string
@@ -187,6 +187,24 @@ function readDefinition(raw: any, block: string): BlockDefinition {
   return definition
 }
 
+/** One entry of a `file` prop's `accept`: a MIME type, a whole kind (`image/*`), or an extension. */
+const ACCEPT_TOKEN =
+  /^(?:\.[\p{L}\p{N}][\p{L}\p{N}.-]*|[a-z0-9][a-z0-9!#$&^_.+-]*\/(?:\*|[a-z0-9][a-z0-9!#$&^_.+-]*))$/u
+
+/**
+ * A `file` prop's `accept`, trimmed and lowercased entry by entry, with anything that is not one of
+ * the three shapes dropped -- or empty when nothing is left, which the caller leaves off, so a list
+ * with nothing usable in it takes any file rather than none.
+ */
+function acceptList(raw: string): string {
+  return raw
+    .slice(0, 255)
+    .split(',')
+    .map((token) => token.trim().toLowerCase())
+    .filter((token) => ACCEPT_TOKEN.test(token))
+    .join(',')
+}
+
 function readProps(raw: any): BlockProp[] {
   if (raw === undefined || raw === null) {
     return []
@@ -215,6 +233,12 @@ function readProps(raw: any): BlockProp[] {
     }
     if (prop.url === true) {
       checked.url = true
+    }
+    if (prop.type === 'file' && typeof prop.accept === 'string') {
+      const accept = acceptList(prop.accept)
+      if (accept) {
+        checked.accept = accept
+      }
     }
     if (['string', 'number', 'boolean'].includes(typeof prop.default)) {
       checked.default = prop.default

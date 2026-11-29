@@ -53,7 +53,7 @@ import { computed, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
-import { blockPropsFilled, lockedValues } from '@/helpers/blocks'
+import { blockPropsValid, lockedValues } from '@/helpers/blocks'
 
 import BlockPropsForm from '@/components/BlockPropsForm.vue'
 
@@ -119,10 +119,11 @@ const state = reactive({
 
 // COMPUTED
 
-// -> A required prop emptied out would leave a block that cannot draw anything; so would no value
+// -> A required prop emptied out, or a file address no block could load, would leave a block that
+//    cannot draw anything; so would no value
 const canApply = computed(
   () =>
-    blockPropsFilled(props.definition, state.values) &&
+    blockPropsValid(props.definition, state.values) &&
     (props.content === null || state.content.trim().length > 0)
 )
 
