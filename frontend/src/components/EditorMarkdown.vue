@@ -1976,11 +1976,13 @@ function reloadEditorContent({ replacements = [] } = {}) {
  * the binding is in place, since a source put in before it would be overwritten by the room's.
  */
 /**
- * A level-one heading line, split into what introduces it and its text. An empty one -- `#` alone,
- * which markdown reads as a heading with no text -- matches too, since that is what a title cleared
- * mid-edit leaves behind.
+ * A level-one heading line, capturing what introduces it. An empty one -- `#` alone, which markdown
+ * reads as a heading with no text -- matches too, since that is what a title cleared mid-edit leaves
+ * behind. Nothing past the `#` is split up, so there is one way to match: a pattern that also told
+ * the text from its trailing spaces backtracks quadratically on a long run of them ending in a
+ * character `.` does not match, and the line is one a collaborator wrote.
  */
-const H1_LINE = /^( {0,3}#)(?:[ \t]+(.*?))?[ \t]*$/
+const H1_LINE = /^( {0,3}#)(?:[ \t].*)?$/
 
 /**
  * A live note's title, typed into the bar above the editor, written into the note itself: the H1 that

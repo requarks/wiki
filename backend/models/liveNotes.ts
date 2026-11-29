@@ -164,7 +164,8 @@ export interface PersistResult {
  */
 export function titleOf(content: string): string {
   let fence: string | null = null
-  for (const line of content.split('\n')) {
+  // -> The line endings markdown-it reads, a lone `\r` included
+  for (const line of content.split(/\r\n?|\n/)) {
     const fenceMatch = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
     if (fenceMatch) {
       if (fence === null) {
@@ -177,12 +178,40 @@ export function titleOf(content: string): string {
     if (fence !== null) {
       continue
     }
-    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)
+    // -> Only a pattern with one way to match: the trailing spaces and closing `#`s are taken off
+    //    by trimEnd and headingText, since a regex that also has to decide where they begin
+    //    backtracks polynomially on a long run of spaces ending in a character `.` does not match
+    //    (U+2028, say).
+    const heading = /^\s{0,3}#{1,6}\s+(\S.*)$/.exec(line.trimEnd())
     if (heading) {
-      return heading[1].slice(0, 255)
+      const text = headingText(heading[1])
+      if (text) {
+        return text.slice(0, 255)
+      }
     }
   }
   return ''
+}
+
+/**
+ * An ATX heading's text with its trailing whitespace and closing sequence removed. The closing `#`s
+ * count only after whitespace, or as the whole of it, so `C#` keeps its `#`. Linear on purpose: this
+ * runs on text any note writer controls. Mirrored by `headingText` in the frontend's
+ * `stores/liveNote.js`.
+ */
+function headingText(raw: string): string {
+  const text = raw.trimEnd()
+  let end = text.length
+  while (end > 0 && text[end - 1] === '#') {
+    end--
+  }
+  if (end === 0) {
+    return ''
+  }
+  if (end < text.length && /\s/.test(text[end - 1])) {
+    return text.slice(0, end).trimEnd()
+  }
+  return text
 }
 
 /**

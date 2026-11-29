@@ -12,7 +12,7 @@ import { useUserStore } from './user'
  */
 export function noteTitleOf(content) {
   let fence = null
-  for (const line of (content ?? '').split('\n')) {
+  for (const line of (content ?? '').split(/\r\n?|\n/)) {
     const fenceMatch = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
     if (fenceMatch) {
       if (fence === null) {
@@ -25,12 +25,36 @@ export function noteTitleOf(content) {
     if (fence !== null) {
       continue
     }
-    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)
+    // -> Only a pattern with one way to match: see `titleOf` in the backend's models/liveNotes.ts
+    const heading = /^\s{0,3}#{1,6}\s+(\S.*)$/.exec(line.trimEnd())
     if (heading) {
-      return heading[1]
+      const text = headingText(heading[1])
+      if (text) {
+        return text
+      }
     }
   }
   return ''
+}
+
+/**
+ * An ATX heading's text with its trailing whitespace and closing sequence removed, the closing `#`s
+ * counting only after whitespace or as the whole of it. Linear on purpose. Mirrors `headingText` in
+ * the backend's `models/liveNotes.ts`.
+ */
+function headingText(raw) {
+  const text = raw.trimEnd()
+  let end = text.length
+  while (end > 0 && text[end - 1] === '#') {
+    end--
+  }
+  if (end === 0) {
+    return ''
+  }
+  if (end < text.length && /\s/.test(text[end - 1])) {
+    return text.slice(0, end).trimEnd()
+  }
+  return text
 }
 
 /**
