@@ -283,14 +283,22 @@ async function loadSubmission(id) {
       return
     }
     state.selected = null
-    // A reviewer may have decided the suggestion since this notification was sent. The page ID
-    // survives a move, and the page route still checks the reader's access.
+    /*
+      Reviewed by somebody else already, or never this reviewer's to see -- the API answers 404 for
+      both, so that an ID cannot be probed for. Either way `replace`, so the dead address does not
+      sit in the history for the back button to return to.
+
+      A link from a notification carries the page as well, and goes there instead of the queue: the
+      suggestion is gone once decided, and the page is what it was about. By ID, since the page may
+      have moved since, and the page route checks the reader's access on its own.
+    */
     const pageId = route.query.pageId
     if (
       err?.response?.status === 404 &&
       typeof pageId === 'string' &&
       /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pageId)
     ) {
+      notify({ type: 'info', message: t('inbox.reviewNoLongerOpen') })
       router.replace(`/i/${pageId}`)
     } else {
       notify({
