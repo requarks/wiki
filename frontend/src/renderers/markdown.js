@@ -13,6 +13,7 @@ import mdMultiTable from 'markdown-it-multimd-table'
 import mdFootnote from 'markdown-it-footnote'
 import mdMdc from 'markdown-it-mdc'
 import mdUnderline from './modules/markdown-it-underline'
+import mdCjkFriendly from './modules/markdown-it-cjk-friendly'
 import mdImsize from './modules/markdown-it-imsize'
 import mdGithubAlerts from './modules/github-alerts'
 import mdBlockquoteAuthor from './modules/blockquote-author'
@@ -413,6 +414,11 @@ export class MarkdownRenderer {
 
     if (config.underline) {
       this.md.use(mdUnderline)
+    }
+
+    // -> Emphasis that can end on CJK punctuation, `**漢字：**漢字` -- see the module
+    if (config.cjkFriendly) {
+      this.md.use(mdCjkFriendly)
     }
 
     // -> MediaWiki's `[[Page Name]]` / `[[Page Name|text]]` -- see the module for where they point

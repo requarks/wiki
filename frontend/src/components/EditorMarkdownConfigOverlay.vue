@@ -51,6 +51,9 @@
         <w-card class="shadow-1 pb-2">
           <w-card-section>
             <div class="text-subtitle1">{{ t('admin.editors.markdown.general') }}</div>
+            <div class="text-caption text-grey-7">
+              {{ t('admin.editors.markdown.appliesToVisual') }}
+            </div>
           </w-card-section>
           <w-item tag="label">
             <blueprint-icon icon="html" />
@@ -225,6 +228,22 @@
           </w-item>
           <w-separator class="my-2" inset />
           <w-item tag="label">
+            <blueprint-icon icon="translation" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.editors.markdown.cjkFriendly`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.editors.markdown.cjkFriendlyHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.cjkFriendly"
+                color="primary"
+                checked-icon="la:check"
+                unchecked-icon="la:times"
+                :aria-label="t(`admin.editors.markdown.cjkFriendly`)" />
+            </w-item-section>
+          </w-item>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
             <blueprint-icon icon="tree-structure" />
             <w-item-section>
               <w-item-label>{{ t(`admin.editors.markdown.wikiLinks`) }}</w-item-label>
@@ -284,6 +303,9 @@ function defaultConfig() {
     typographer: false,
     quotes: 'english',
     underline: true,
+    // -> On for a new site, but a site created before the option existed has no value, which the
+    //    renderer reads as off -- so off is what the toggle has to show for it
+    cjkFriendly: false,
     tabWidth: 2,
     minimap: false,
     multimdTable: true,

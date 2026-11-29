@@ -367,6 +367,7 @@ class Sites {
             isActive: true,
             config: {
               allowHTML: true,
+              cjkFriendly: true,
               lineBreaks: true,
               linkify: true,
               multimdTable: true,
@@ -827,6 +828,7 @@ class Sites {
             isActive: true,
             config: {
               allowHTML: true,
+              cjkFriendly: true,
               lineBreaks: true,
               linkify: true,
               multimdTable: true,
