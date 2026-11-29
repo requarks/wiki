@@ -362,7 +362,19 @@
         <!-- Defaults -->
         <!-- ----------------------- -->
         <w-card class="pb-2 mt-4" v-if="state.config.defaults">
-          <w-card-header>{{ t('admin.general.defaults') }}</w-card-header>
+          <w-card-header>
+            {{ t('admin.general.defaults') }}
+            <template #action>
+              <w-btn
+                class="acrylic-btn"
+                icon="la:clone"
+                :label="t(`admin.general.overrideAllPages`)"
+                flat
+                size="sm"
+                color="pink"
+                @click="overrideAllPages" />
+            </template>
+          </w-card-header>
           <w-item>
             <blueprint-icon icon="depth" />
             <w-item-section>
@@ -801,6 +813,7 @@ import { computed, onMounted, reactive, watch } from 'vue'
 import { useMeta } from '@/composables/meta'
 import { notify } from '@/composables/notify'
 import { loading } from '@/composables/loading'
+import { confirm } from '@/composables/dialog'
 import { apiErrorMessage, apiFailureMessage } from '@/helpers/apiError'
 
 import { useAdminStore } from '@/stores/admin'
@@ -1011,6 +1024,46 @@ function parsePageExtensions(value) {
   return [
     ...new Set(extensions.map((ext) => ext.trim().toLowerCase()).filter((ext) => ext.length > 0))
   ]
+}
+
+/**
+ * Apply the ToC depth shown in Site Defaults to every existing page of the site, after confirming.
+ * The value on screen is sent, saved or not, so what is applied is what the confirmation named.
+ */
+function overrideAllPages() {
+  const { min, max } = state.config.defaults.tocDepth
+  confirm({
+    title: t('admin.general.overrideAllPages'),
+    icon: 'img:/_assets/icons/ultraviolet-depth.svg',
+    message: t('admin.general.overrideAllPagesConfirm', { min, max }),
+    cancel: true,
+    persistent: true,
+    color: 'pink'
+  }).onOk(async () => {
+    state.loading++
+    try {
+      const resp = await API_CLIENT.post(
+        `sites/${adminStore.currentSiteId}/defaults/toc-depth/apply`,
+        { json: { min, max } }
+      ).json()
+      notify({
+        type: 'positive',
+        message: t('admin.general.overrideAllPagesSuccess', resp.updated)
+      })
+      if (resp.skippedLocked > 0) {
+        notify({
+          type: 'warning',
+          message: t('admin.general.overrideAllPagesSkippedLocked', resp.skippedLocked)
+        })
+      }
+    } catch (err) {
+      notify({
+        type: 'negative',
+        message: apiErrorMessage(err)
+      })
+    }
+    state.loading--
+  })
 }
 
 async function save() {

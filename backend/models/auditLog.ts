@@ -148,6 +148,7 @@ export const AUDIT_ACTIONS = {
     'createSite',
     'updateSite',
     'updateSiteTheme',
+    'applySiteTocDepth',
     'deleteSite',
     'updateSiteImage',
     'deleteSiteImage',

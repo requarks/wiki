@@ -712,6 +712,76 @@ async function routes(app: FastifyInstance) {
   )
 
   /**
+   * APPLY TOC DEPTH TO ALL PAGES
+   *
+   * The site default only reaches pages created after it is set, so this is how an administrator
+   * brings the existing ones in line. The depth is taken from the body rather than read from the
+   * stored default, so what is applied is what the confirmation showed, saved or not.
+   */
+  app.post<{ Params: { siteId: string }; Body: { min: number; max: number } }>(
+    '/:siteId/defaults/toc-depth/apply',
+    {
+      config: {
+        permissions: ['manage:sites']
+      },
+      schema: {
+        summary: 'Apply a ToC depth to every page of a site',
+        description:
+          "Sets the table of contents depth of every page in the site, overriding what each page had. Not a save: no version is recorded and no page's last-updated date moves. Edit-locked pages are left unchanged and counted in `skippedLocked`.",
+        tags: ['Sites'],
+        params: {
+          type: 'object',
+          properties: {
+            siteId: {
+              type: 'string',
+              format: 'uuid'
+            }
+          },
+          required: ['siteId']
+        },
+        body: {
+          type: 'object',
+          properties: {
+            min: { type: 'integer', minimum: 1, maximum: 6 },
+            max: { type: 'integer', minimum: 1, maximum: 6 }
+          },
+          required: ['min', 'max'],
+          additionalProperties: false
+        },
+        response: {
+          200: {
+            description: 'ToC depth applied',
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              updated: { type: 'integer' },
+              skippedLocked: { type: 'integer' }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const { min, max } = req.body
+      if (min > max) {
+        return reply.badRequest('The minimum depth cannot be greater than the maximum.')
+      }
+      const site = await WIKI.models.sites.getSiteById({ id: req.params.siteId })
+      if (!site) {
+        return reply.notFound('Site does not exist.')
+      }
+      const result = await WIKI.models.pages.applyTocDepth(req.params.siteId, { min, max })
+
+      await audit(req, 'admin', 'applySiteTocDepth', {
+        siteId: req.params.siteId,
+        updated: result.updated
+      })
+
+      return { ok: true, ...result }
+    }
+  )
+
+  /**
    * UPLOAD SITE IMAGE
    */
   app.put<{ Params: { siteId: string; kind: SiteAssetKind } }>(
