@@ -1091,7 +1091,16 @@ const showSidebar = computed(() => {
     // -> Nor of one nobody stays on: a redirection has no headings to list and is gone in a moment
     !isRedirect.value &&
     // -> A blog keeps the column but fills it with its own thing, and only where it asked for one
-    (!isBlog.value || blogWantsSidebar.value)
+    (!isBlog.value || blogWantsSidebar.value) &&
+    // -> And only with something to put in it: an empty strip beside a short page takes room from
+    //    the article, and below 750px it was a corner button opening a scrim with no panel on it
+    (isBlog.value ||
+      isFeedbackBoard.value ||
+      activeView.value === 'talk' ||
+      showToc.value ||
+      showTags.value ||
+      showRatings.value ||
+      showLastEditedBy.value)
   )
 })
 
@@ -1179,9 +1188,6 @@ watch(
   },
   { flush: 'post' }
 )
-
-// -> The one change that moves the body without resizing it: the contents column changing sides
-watch(articleEdgeIsLeft, () => nextTick(measureHeaderBounds))
 
 onBeforeUnmount(() => headerBoundsObserver?.disconnect())
 
@@ -1380,6 +1386,14 @@ const activeView = computed(() => {
   }
   return 'article'
 })
+
+/*
+  -> The one change that moves the body without resizing it: the contents column changing sides.
+  Down here rather than beside the header measurement it serves because a watch reads its source at
+  once, and `articleEdgeIsLeft` goes through `showSidebar` to the section switches and `activeView`,
+  none of which exist until just above.
+*/
+watch(articleEdgeIsLeft, () => nextTick(measureHeaderBounds))
 
 /*
   -> Collapsing chrome
