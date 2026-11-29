@@ -84,6 +84,14 @@ questions with two separate answers, and conflating them is the way to get this 
   longer. The redirect is cached for **half** the link's life, so a cached redirect can never outlive
   the URL in it.
 
+  **Ranges.** Streamed, `controllers/files.ts` honours a single `Range` (206 / 416, `If-Range`
+  against the ETag) for audio, video and PDF only (`RANGE_TYPE`), which is what lets a reader seek
+  in a video or open a long PDF at a page. Only those because they are never compressed: a range
+  counts the stored bytes, and a 200 that went out gzipped would not match a 206 cut from the
+  original. Only the disk cache reads just the bytes asked for. Storage modules hand back whole
+  files, so a range of a file the cache does not hold (larger than `files.cacheMaxSize`, or with the
+  cache turned off) reads all of it first.
+
   **A signed link carries none of the wiki's page rules** — it works for whoever holds it until it
   expires. That is what makes the store able to serve without asking the wiki, and it is why the
   expiry defaults to `5m`. When signing fails, the site's `storage.directAccessFallback` decides:

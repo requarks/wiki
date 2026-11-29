@@ -1,6 +1,6 @@
 import { mayReadAsset } from '../helpers/assetAccess.ts'
 import { attachmentDisposition } from '../helpers/common.ts'
-import { deliveryOf } from '../models/assets.ts'
+import { deliveryOf, type ContentRangeSelection } from '../models/assets.ts'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -22,6 +22,50 @@ const FILE_CACHE = 'private, max-age=600, must-revalidate'
  */
 function directAccessCacheSeconds(expiresInSeconds: number): number {
   return Math.max(1, Math.min(600, Math.floor(expiresInSeconds / 2)))
+}
+
+/**
+ * The types a `Range` request is honoured for: audio and video, which a browser seeks in, and PDF,
+ * which a browser's viewer reads a page at a time rather than waiting for the whole document.
+ *
+ * All of them are types the compression plugin leaves alone, so the full file and any range of it
+ * count the same bytes. A structured-syntax suffix (`video/lottie+json`) is data rather than media,
+ * and gets compressed.
+ */
+const RANGE_TYPE = /^(?:(?:audio|video)\/[^+;]+|application\/pdf)$/i
+
+/**
+ * The part of a file a `Range` header asks for (RFC 9110, section 14.1.2).
+ *
+ * Only a single range of bytes is honoured. Anything else — another unit, several ranges, a header
+ * that does not parse — is answered with the whole file, which the RFC allows a server to do with
+ * any range it chooses to ignore, and which is what every browser can take.
+ *
+ * @returns The range, clamped to the file; null to send all of it; false when the range starts past
+ *   the end of the file, which is answered 416
+ */
+function parseRange(header: string, size: number): ContentRangeSelection {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!match || (!match[1] && !match[2])) {
+    return null
+  }
+  if (!match[1]) {
+    // -> A suffix: the last N bytes of the file, or all of it when it is shorter than that
+    const length = Number(match[2])
+    if (length === 0 || size === 0) {
+      return false
+    }
+    return { start: Math.max(0, size - length), end: size - 1 }
+  }
+  const start = Number(match[1])
+  const end = match[2] ? Number(match[2]) : Infinity
+  if (end < start) {
+    return null
+  }
+  if (start >= size) {
+    return false
+  }
+  return { start, end: Math.min(end, size - 1) }
 }
 
 /**
@@ -96,19 +140,53 @@ async function routes(app: FastifyInstance) {
       return reply.code(304).send()
     }
 
-    const content = await WIKI.models.assets.readContent(asset)
+    /*
+      Ranges are what let a browser seek in a video or an audio file, and open a long PDF at the page
+      it wants: without them it can only start at the beginning, and jumping ahead means waiting for
+      everything before that point to download. Only offered for those types (`RANGE_TYPE`), which
+      are where they matter and which are never compressed — a range counts the bytes as stored, and
+      cannot be cut from a compressed copy of a file.
+    */
+    const rangeable = RANGE_TYPE.test(asset.mimeType)
+    if (rangeable) {
+      reply.header('Accept-Ranges', 'bytes')
+    }
+    // -> An `If-Range` that no longer names this version of the file asks for the whole of it
+    //    instead, so that a resumed read cannot stitch two different files together
+    const ifRange = req.headers['if-range']
+    const rangeHeader = rangeable && (!ifRange || ifRange === etag) ? req.headers.range : undefined
+
+    const content = await WIKI.models.assets.readContent(
+      asset,
+      rangeHeader ? (size) => parseRange(rangeHeader, size) : undefined
+    )
     if (!content) {
       // -> The path resolved to a row that is no longer there, so the resolution was a stale one
       WIKI.models.assets.forgetPath(site.id, asset.folderPath, asset.fileName)
       return reply.notFound('File not found')
     }
 
+    if (content.range === false) {
+      reply.header('Content-Range', `bytes */${content.size}`)
+      return reply.code(416).send()
+    }
+
     if (download) {
       reply.header('Content-Disposition', attachmentDisposition(asset.fileName))
     }
+    if (content.range) {
+      reply.code(206)
+      reply.header(
+        'Content-Range',
+        `bytes ${content.range.start}-${content.range.end}/${content.size}`
+      )
+    }
     // -> Set by hand because the body may be a stream, which Fastify would otherwise send chunked —
     //    and a download with no length is a download with no progress bar
-    reply.header('Content-Length', content.size)
+    reply.header(
+      'Content-Length',
+      content.range ? content.range.end - content.range.start + 1 : content.size
+    )
     return reply.type(asset.mimeType).send(content.body)
   })
 }
