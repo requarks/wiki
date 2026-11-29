@@ -166,12 +166,13 @@ Each prop:
 | Key | Rule |
 | --- | --- |
 | `name` | `/^[A-Za-z][A-Za-z0-9-]{0,63}$/`. **This becomes an attribute on the block's tag**, so a name that is not a valid attribute name would either be dropped silently or widen the sanitiser's allow list in a way nobody wrote down. |
-| `type` | One of `string`, `number`, `boolean`, `select`, `icon`, `file`. A `file` prop holds the address of a file — offered with the wiki's file manager, which writes the picked file's `/_files/` URL — and is scheme-checked as `url` is regardless of whether it says `url`. |
+| `type` | One of `string`, `number`, `boolean`, `select`, `icon`, `file`, `page`, `folder`. A `page` prop holds the path of a page on this wiki without a leading slash (`guides/setup`), and a `folder` prop the path of a folder (empty for the site root); both are offered with the file manager. A `file` prop holds the address of a file — offered with the wiki's file manager, which writes the picked file's `/_files/` URL — and is scheme-checked as `url` is regardless of whether it says `url`. |
 | `label`, `hint` | Optional strings, truncated to 1024 rather than refused. |
 | `required` | Kept only when exactly `true`. |
 | `internal` | Kept only when exactly `true`. An attribute the wiki writes rather than an author: allowed through the sanitiser like any other prop, never offered in a form. |
 | `url` | Kept only when exactly `true`, and implied by `type: 'file'`. The value is an address: the sanitiser refuses it unless its scheme is one a link may have (`http`, `https`, `mailto`, `tel`, `ftp`) or it has none, the same check `href` and `src` get. A block still checks the address itself before loading it — this is the second line, not the first. |
 | `accept` | Optional string, ≤ 255, kept only on a `file` prop. What the file manager lets an author pick, written as HTML's `accept` attribute is: comma-separated MIME types (`application/pdf`), whole kinds (`image/*`) and extensions (`.cast`). Each entry is trimmed and lowercased, one that is none of the three is dropped, and a list left empty is dropped with it — so it takes any file rather than none. A typed address is not held to it. |
+| `localeProp` | Optional, kept only on a `page` or `folder` prop and only when it matches the prop name pattern and names ANOTHER prop of the same block. The prop that says which locale the page or folder is in: a pick writes its locale there, or empties it for one in the editing page's own locale. |
 | `default` | Kept only when a string, number or boolean. |
 | `options` | Optional array, first 128 kept. A string, or coerced to `{ label, value }` with both stringified. |
 

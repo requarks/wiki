@@ -89,7 +89,7 @@ export class BlockIndexElement extends LitElement {
     props: [
       {
         name: 'path',
-        type: 'string',
+        type: 'folder',
         label: 'Path',
         hint: 'Folder to list pages from, without a leading slash. Empty means the site root.'
       },

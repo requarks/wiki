@@ -50,6 +50,14 @@ administrator's default). The type implies `url: true`, so it is scheme-checked 
 Give one an `accept` — HTML's syntax: `application/pdf`, `image/*`, or an extension such as `.cast`
 for a format with no registered MIME type — and the picker dims every other file and refuses it.
 Only a pick is held to it; a typed web address need not name a file by extension.
+
+**A prop that names a page is `type: 'page'`** — `block-include`'s `path`. Its value is the page's
+path without a leading slash (`guides/setup`); the same button opens the File Manager to pick a page,
+and a typed value is checked as a page path. A block that also takes the page's locale names that prop
+in `localeProp`: a pick fills it with the locale the page was picked in, or empties it for a page in
+the editing page's own locale, which is what the block falls back to. **`type: 'folder'`** is the same
+for a folder — `block-index`'s `path` — with empty meaning the site root; the File Manager picks the
+folder it has open, through its Select This Folder button.
 A prop that is an address but never one of the wiki's files — a draw.io, PlantUML or Kroki `server`,
 a YouTube link — stays a `string` with `url: true`, since a file picker there offers nothing that
 could work. Nothing resolves a block prop the way the renderer resolves an image in markdown, which

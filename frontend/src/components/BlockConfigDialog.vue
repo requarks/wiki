@@ -53,7 +53,7 @@ import { computed, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
-import { fileAddressProblem, initialValues } from '@/helpers/blocks'
+import { initialValues, propValueProblem } from '@/helpers/blocks'
 
 import BlockPropsForm from '@/components/BlockPropsForm.vue'
 
@@ -105,13 +105,12 @@ const state = reactive({
 // COMPUTED
 
 /*
-  -> Every file address one a block could load, which the server checks too. Not `blockPropsValid`:
-     a required prop left empty here is the block's own default, not a block that cannot draw
+  -> Every file address and page path one a block could use, which the server checks too. Not
+     `blockPropsValid`: a required prop left empty here is the block's own default, not a block that
+     cannot draw
 */
 const canSave = computed(() =>
-  props.block.props.every(
-    (prop) => prop.type !== 'file' || fileAddressProblem(state.values[prop.name]) === null
-  )
+  props.block.props.every((prop) => propValueProblem(prop, state.values[prop.name]) === null)
 )
 
 // METHODS

@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import path from 'node:path'
 import { and, eq, inArray } from 'drizzle-orm'
 import { blocks as blocksTable, sites as sitesTable } from '../db/schema.ts'
-import { CustomError } from '../helpers/common.ts'
+import { CustomError, isValidPathSegment, normalizePagePath } from '../helpers/common.ts'
 import { readBlockPackage } from '../helpers/wkblock.ts'
 
 /** A site's directory in the block cache, which is named for its id and nothing else. */
@@ -29,8 +29,14 @@ export interface BlockProp {
    * `file` is a string holding the address of a file -- one of the wiki's own, picked with the file
    * manager and written as its `/_files/` URL, or a web address typed in. It is an address regardless
    * of what else the prop says, so it is scheme-checked as `url` is (`isUrlProp`).
+   *
+   * `page` is a string holding the path of a page on this wiki, without a leading slash
+   * (`guides/setup`) -- picked with the file manager, or typed. Which LOCALE's page it is, when that is
+   * the block's question too, is another prop's value: see `localeProp`.
+   *
+   * `folder` is the same for a folder (`guides`), and empty is the site root.
    */
-  type: 'string' | 'number' | 'boolean' | 'select' | 'icon' | 'file'
+  type: 'string' | 'number' | 'boolean' | 'select' | 'icon' | 'file' | 'page' | 'folder'
   label?: string
   hint?: string
   required?: boolean
@@ -69,6 +75,14 @@ export interface BlockProp {
    * it loads.
    */
   accept?: string
+  /**
+   * A `page` or `folder` prop's partner: the name of the block's prop that says which locale the page
+   * or folder is in, which
+   * the picker fills in along with the path -- left empty when the page picked is in the locale of the
+   * page being edited, so that the block goes on following its own page's locale. `block-include`'s
+   * `locale` is the case. Absent, a pick sets the path alone.
+   */
+  localeProp?: string
 }
 
 /** Whether a prop holds an address, which the sanitizer scheme-checks — see `BlockProp.url`. */
@@ -98,6 +112,20 @@ function isFileAddress(value: string): boolean {
   }
   const url = URL.parse(value)
   return Boolean(url && (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname)
+}
+
+/**
+ * Whether a `page` or `folder` prop's value is a path: segments that are each a valid path segment once
+ * looked up (`normalizePagePath`), with an underscore let through, since a page written before
+ * underscores became hyphens keeps its own. The editor's form asks the same (`pagePathProblem` in
+ * `frontend/src/helpers/blocks.js`).
+ */
+function isPagePath(value: string): boolean {
+  const path = normalizePagePath(value)
+  return (
+    path.length > 0 &&
+    path.split('/').every((segment) => isValidPathSegment(segment.replaceAll('_', '-')))
+  )
 }
 
 /** A block as declared by its component's `static definition`. */
@@ -336,7 +364,9 @@ function normalizeConfig(block: SiteBlock, config: BlockConfig): BlockConfig {
             : typeof value === 'string' &&
               (prop.type === 'select'
                 ? (prop.options ?? []).some((o) => optionValue(o) === value)
-                : prop.type !== 'file' || isFileAddress(value)))
+                : prop.type === 'file'
+                  ? isFileAddress(value)
+                  : (prop.type !== 'page' && prop.type !== 'folder') || isPagePath(value)))
     if (!valid) {
       throw new CustomError(
         'blockConfigInvalid',

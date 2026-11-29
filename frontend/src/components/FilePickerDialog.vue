@@ -15,6 +15,8 @@
     <file-manager
       picker
       :start-folder="folderPath"
+      :kind="kind"
+      :start-locale="startLocale"
       :accept="accept"
       @pick="onDialogOK"
       @close="onDialogCancel" />
@@ -37,13 +39,25 @@ import LoadingGeneric from '@/components/LoadingGeneric.vue'
  *
  *   dialog({ component: FilePickerDialog, componentProps: { folderPath } }).onOk((item) => ...)
  *
- * The item is always a file (`type: 'asset'`), and one `accept` takes when it is given: the manager
- * refuses anything else with the picker left open, and dims what it would refuse.
+ * The item is always of the `kind` asked for -- a file (`type: 'asset'`), and one `accept` takes when
+ * it is given, a page, or a folder (the site root as one with an empty `fileName`) -- carrying the
+ * `locale` it was picked in: the manager refuses anything else
+ * with the picker left open, and dims what it would refuse.
  */
 
 defineProps({
   /** The folder to open on, slash-separated and empty for the site root. Null for the default. */
   folderPath: {
+    type: String,
+    default: null
+  },
+  /** `asset` for a file, `page` for a page, `folder` for a folder. */
+  kind: {
+    type: String,
+    default: 'asset'
+  },
+  /** The locale to browse, when the caller knows which. Null for the manager's own default. */
+  startLocale: {
     type: String,
     default: null
   },

@@ -30,7 +30,8 @@ export class BlockIncludeElement extends LitElement {
     props: [
       {
         name: 'path',
-        type: 'string',
+        type: 'page',
+        localeProp: 'locale',
         label: 'Page Path',
         hint: 'Path of the page to include, without a leading slash.',
         required: true

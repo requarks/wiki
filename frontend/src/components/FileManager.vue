@@ -59,8 +59,9 @@
       </w-toolbar>
       <!--
         The same chrome the editing overlays close themselves with -- see `NavEditOverlay`: a flat round
-        help button, then the pushed group. One button in the group here, since there is nothing to save;
-        `push` goes on the buttons, which is where `WBtn` reads it, not on the group.
+        help button, then the pushed group. Close alone in the group, since there is nothing to save --
+        unless the manager is picking a folder, whose Select This Folder joins it; `push` goes on the
+        buttons, which is where `WBtn` reads it, not on the group.
 
         -> No right margin on the last control: the toolbar's own 12px is already close to the 9-10px the
            header leaves above and below.
@@ -80,6 +81,21 @@
           <w-tooltip>{{ t(`common.actions.viewDocs`) }}</w-tooltip>
         </w-btn>
         <w-btn-group>
+          <!--
+            -> A folder picker's answer is the folder being listed rather than a row in it, so it sits in
+               the header beside Close -- as Insert does in the block picker -- not over a selection.
+               Nothing to select while the bin is open: it is not a folder.
+          -->
+          <w-btn
+            v-if="picker && kind === `folder`"
+            push
+            color="positive"
+            text-color="white"
+            :label="t(`fileman.pickThisFolder`)"
+            :aria-label="t(`fileman.pickThisFolder`)"
+            icon="la:check"
+            :disabled="state.isRecycleBin"
+            @click="pickListedFolder" />
           <w-btn
             push
             color="white"
@@ -232,7 +248,7 @@
                 </div>
                 <span v-else>{{ item.value }}</span>
               </div>
-              <template v-if="insertMode">
+              <template v-if="insertMode && !(picker && kind === `folder`)">
                 <w-separator class="my-4" />
                 <w-btn
                   class="w-full"
@@ -460,7 +476,12 @@
               same call on the same selection, in the one place that is always on screen.
             -->
               <w-btn
-                v-if="insertMode && !detailsPaneShown && state.currentFileId"
+                v-if="
+                  insertMode &&
+                  !(picker && kind === `folder`) &&
+                  !detailsPaneShown &&
+                  state.currentFileId
+                "
                 :disable="!currentFile || !canPick(currentFile)"
                 class="ml-2"
                 flat
@@ -869,8 +890,11 @@ const PageGraph = defineAsyncComponent(() => import('@/components/PageGraph.vue'
   closes with `close`, and never reads or writes the overlay state, which belongs to whatever is under
   it.
 
-  A picker answers with a file and nothing else -- never a page, which the editors' insert takes as a
-  link -- and only one its `accept` takes (`canPick`).
+  A picker answers with one kind of item: a file, and only one its `accept` takes, a page, or a folder
+  (`canPick`). A folder is picked by opening it and choosing Select This Folder, or from its own
+  right-click menu -- a double-click opens one, as everywhere else -- and the site root is a folder like
+  any other, one with an empty `fileName`. The answer carries the locale it was picked in, which a
+  path alone does not say.
 */
 const props = defineProps({
   picker: {
@@ -879,6 +903,16 @@ const props = defineProps({
   },
   /** A picker's starting folder, as `openFileManager`'s `folderPath` -- null for the default. */
   startFolder: {
+    type: String,
+    default: null
+  },
+  /** What a picker answers with: `asset` for a file, `page` for a page, `folder` for a folder. */
+  kind: {
+    type: String,
+    default: 'asset'
+  },
+  /** The locale a picker opens on, when it is one this site has. Null for the default. */
+  startLocale: {
     type: String,
     default: null
   },
@@ -1442,14 +1476,30 @@ function formatDateTime(value) {
 const currentFile = computed(() => state.fileList.find((f) => f.id === state.currentFileId) ?? null)
 
 /**
- * Whether an item may be handed back from insert mode. Never a folder. A picker answers with a file
- * its `accept` takes; the editors' insert takes a page too, as a link.
+ * Whether an item may be handed back from insert mode. A picker answers with its own `kind` -- a file
+ * its `accept` takes, a page, or a folder; the editors' insert takes a file or a page, a page as a
+ * link, and never a folder.
  */
 function canPick(item) {
   if (props.picker) {
-    return item.type === 'asset' && fileAccepted(props.accept, item)
+    return item.type === props.kind && (item.type !== 'asset' || fileAccepted(props.accept, item))
   }
   return item.type !== 'folder'
+}
+
+/** A folder picker's Select This Folder: the folder being listed, the site root included. */
+function pickListedFolder() {
+  const node = state.currentFolderId ? state.treeNodes[state.currentFolderId] : null
+  // -> A selected folder the tree cache has no path for is not one this can name -- not the root
+  if (state.currentFolderId && !node?.fileName) {
+    return
+  }
+  insertItem({
+    type: 'folder',
+    id: state.currentFolderId,
+    folderPath: node?.folderPath ?? '',
+    fileName: node?.fileName ?? ''
+  })
 }
 
 function insertItem(item) {
@@ -1465,17 +1515,28 @@ function insertItem(item) {
       notify({
         type: 'warning',
         message:
-          item.type === 'asset'
-            ? t('fileman.pickNotAccepted', { accept: props.accept.split(',').join(', ') })
-            : t('fileman.pickNotFile')
+          props.kind === 'folder'
+            ? t('fileman.pickNotFolder')
+            : props.kind === 'page'
+              ? t('fileman.pickNotPage')
+              : item.type === 'asset'
+                ? t('fileman.pickNotAccepted', { accept: props.accept.split(',').join(', ') })
+                : t('fileman.pickNotFile')
       })
     }
     return
   }
-  // -> The item's own folder rather than the one selected: a search lists matches from anywhere
-  editorStore.lastInsertFolder = { folderPath: item.folderPath ?? '', locale: state.locale }
+  // -> The item's own folder rather than the one selected: a search lists matches from anywhere. A
+  //    folder picked is its own.
+  editorStore.lastInsertFolder = {
+    folderPath:
+      item.type === 'folder' && item.fileName
+        ? [item.folderPath, item.fileName].filter(Boolean).join('/')
+        : (item.folderPath ?? ''),
+    locale: state.locale
+  }
   if (props.picker) {
-    emit('pick', toRaw(item))
+    emit('pick', { ...toRaw(item), locale: state.locale })
   } else {
     EVENT_BUS.emit('insertAsset', toRaw(item))
   }
@@ -2770,6 +2831,10 @@ onMounted(async () => {
     insertMode.value && askedFolder.value === null ? editorStore.lastInsertFolder : null
   if (lastInsert) {
     state.locale = lastInsert.locale
+  }
+  // -> A picker told which locale its value is in opens there, if the site still has it
+  if (props.picker && props.startLocale && siteStore.isActiveLocale(props.startLocale)) {
+    state.locale = props.startLocale
   }
   const startPath =
     askedFolder.value ?? lastInsert?.folderPath ?? pageStore.path.split('/').slice(0, -1).join('/')

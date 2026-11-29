@@ -126,9 +126,9 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
             },
             type: {
               type: 'string',
-              enum: ['string', 'number', 'boolean', 'select', 'icon', 'file'],
+              enum: ['string', 'number', 'boolean', 'select', 'icon', 'file', 'page', 'folder'],
               description:
-                'What kind of field to offer for it. `file` is the address of a file, offered with the file manager; it is always one of `urlAttributes`.'
+                'What kind of field to offer for it. `file` is the address of a file, offered with the file manager; it is always one of `urlAttributes`. `page` is the path of a page on this wiki, without a leading slash, offered with the file manager too, and `folder` the path of a folder, empty for the site root.'
             },
             label: {
               type: 'string'
@@ -138,6 +138,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
             },
             required: {
               type: 'boolean'
+            },
+            localeProp: {
+              type: 'string',
+              description:
+                "A `page` or `folder` prop only: the name of the block's prop that says which locale the page or folder is in. A pick fills it in too, left empty for one in the editing page's own locale."
             },
             accept: {
               type: 'string',

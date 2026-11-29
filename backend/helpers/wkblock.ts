@@ -68,7 +68,16 @@ const PROP_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
 const VERSION_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 
-const PROP_TYPES = new Set(['string', 'number', 'boolean', 'select', 'icon', 'file'])
+const PROP_TYPES = new Set([
+  'string',
+  'number',
+  'boolean',
+  'select',
+  'icon',
+  'file',
+  'page',
+  'folder'
+])
 
 interface PackageFileEntry {
   path: string
@@ -212,7 +221,7 @@ function readProps(raw: any): BlockProp[] {
   if (!Array.isArray(raw) || raw.length > 64) {
     refuse('The package\'s definition declares an unusable "props" list.')
   }
-  return raw.map((prop: any) => {
+  const props: BlockProp[] = raw.map((prop: any) => {
     if (!prop || typeof prop !== 'object' || !PROP_NAME_PATTERN.test(prop.name ?? '')) {
       refuse(`"${prop?.name}" is not a usable prop name — it becomes an attribute on the block.`)
     }
@@ -234,6 +243,12 @@ function readProps(raw: any): BlockProp[] {
     if (prop.url === true) {
       checked.url = true
     }
+    if (
+      (prop.type === 'page' || prop.type === 'folder') &&
+      PROP_NAME_PATTERN.test(prop.localeProp ?? '')
+    ) {
+      checked.localeProp = prop.localeProp
+    }
     if (prop.type === 'file' && typeof prop.accept === 'string') {
       const accept = acceptList(prop.accept)
       if (accept) {
@@ -254,6 +269,16 @@ function readProps(raw: any): BlockProp[] {
     }
     return checked
   })
+  // -> A `localeProp` names a prop of the same block that a pick writes into, or it is dropped
+  for (const prop of props) {
+    if (
+      prop.localeProp &&
+      (prop.localeProp === prop.name || !props.some((other) => other.name === prop.localeProp))
+    ) {
+      delete prop.localeProp
+    }
+  }
+  return props
 }
 
 /**

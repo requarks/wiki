@@ -13,6 +13,8 @@
  * around them differs.
  */
 
+import { isValidPathSegment, normalizePagePath } from '@/helpers/pagePaths'
+
 /**
  * A value as MDC has to write it: quoted, with any quote of its own turned into an apostrophe.
  *
@@ -317,8 +319,64 @@ export function blockPropsValid(block, values) {
     if (prop.required && value.length < 1) {
       return false
     }
-    return prop.type !== 'file' || fileAddressProblem(value) === null
+    return propValueProblem(prop, value) === null
   })
+}
+
+/** What `fileAddressProblem` answers, as the message that says it. */
+const FILE_ADDRESS_MESSAGES = {
+  chars: 'editor.blockPicker.fileAddress.chars',
+  escape: 'editor.blockPicker.fileAddress.escape',
+  path: 'editor.blockPicker.fileAddress.path',
+  relative: 'editor.blockPicker.fileAddress.relative',
+  url: 'editor.blockPicker.fileAddress.url'
+}
+
+/**
+ * What is wrong with a prop's value, as the locale key of the message that says so -- or null for
+ * nothing, an empty value included, which is `required`'s question.
+ *
+ * Only the kinds that address something are checked: a `file` prop's address
+ * (`fileAddressProblem`) and a `page` or `folder` prop's path (`isPagePathValue`). Asked by the form under each
+ * field, and by everything that decides whether the form may be applied.
+ *
+ * @param {{ type: string }} prop A prop as the API describes it.
+ * @param {unknown} value
+ * @returns {?string}
+ */
+export function propValueProblem(prop, value) {
+  if (prop.type === 'file') {
+    const problem = fileAddressProblem(value)
+    return problem ? FILE_ADDRESS_MESSAGES[problem] : null
+  }
+  if (prop.type === 'page') {
+    return isPagePathValue(value) ? null : 'editor.blockPicker.pagePath'
+  }
+  if (prop.type === 'folder') {
+    return isPagePathValue(value) ? null : 'editor.blockPicker.folderPath'
+  }
+  return null
+}
+
+/**
+ * Whether a `page` or `folder` prop's value is a path, or empty -- which for a folder is the site
+ * root.
+ *
+ * Asked of the path as it is LOOKED UP (`normalizePagePath`: wrapping slashes dropped, lowercased,
+ * spaces as hyphens), since that is what the block does with it -- so `/Guides/Setup` passes and
+ * `guides/../setup`, `guides//setup` or a whole URL do not. An underscore is let through: a page
+ * written before underscores became hyphens keeps its own, and is still a page to include. The backend
+ * asks the same of an administrator's default (`isPagePath` in `backend/models/blocks.ts`).
+ */
+function isPagePathValue(value) {
+  if (String(value ?? '') === '') {
+    return true
+  }
+  const path = normalizePagePath(String(value))
+  return (
+    path.length > 0 &&
+    path.split('/').every((segment) => isValidPathSegment(segment.replaceAll('_', '-')))
+  )
 }
 
 /** What an address may not carry unescaped: whitespace, control characters, and `<>"`{}|\^`. */
