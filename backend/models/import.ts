@@ -1061,10 +1061,7 @@ class Import {
         })
         const title = stringOf(record?.title).trim()
         if (title && title !== folder.title) {
-          await WIKI.db
-            .update(treeTable)
-            .set({ title, updatedAt: sql`now()` })
-            .where(eq(treeTable.id, folder.id))
+          await WIKI.models.tree.retitleFolder(folder, title)
         }
         imported++
       } catch (err: any) {
@@ -1813,10 +1810,7 @@ class Import {
         })
         const title = stringOf(record?.title).trim()
         if (title && title !== folder.title) {
-          await WIKI.db
-            .update(treeTable)
-            .set({ title, updatedAt: nowish() })
-            .where(eq(treeTable.id, folder.id))
+          await WIKI.models.tree.retitleFolder(folder, title)
         }
         imported++
       } catch (err: any) {

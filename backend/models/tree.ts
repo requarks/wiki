@@ -1189,6 +1189,27 @@ class Tree {
   }
 
   /**
+   * Change a folder's title alone. Nothing moves, so nothing is checked here: the caller has already
+   * validated the title and decided the folder may be retitled.
+   *
+   * Every title change goes through this, so that the menu items opening the folder's menu follow it
+   * (`navigationAutomation.folderRetitled`).
+   */
+  async retitleFolder(folder: TreeRow, title: string): Promise<TreeRow> {
+    const updated = await WIKI.db
+      .update(treeTable)
+      .set({ title, updatedAt: sql`now()` })
+      .where(eq(treeTable.id, folder.id))
+      .returning()
+    await WIKI.models.navigationAutomation.folderRetitled(
+      folder.siteId,
+      automatedFolder(updated[0]!),
+      folder.title
+    )
+    return updated[0] as TreeRow
+  }
+
+  /**
    * Rename a folder, moving everything under it along with it.
    *
    * @param pathName The new path segment, normalized as on the way in. Unchanged from the current
@@ -1227,17 +1248,7 @@ class Tree {
     }
 
     if (name === folder.fileName) {
-      const updated = await WIKI.db
-        .update(treeTable)
-        .set({ title, updatedAt: sql`now()` })
-        .where(eq(treeTable.id, folder.id))
-        .returning()
-      await WIKI.models.navigationAutomation.folderRetitled(
-        folder.siteId,
-        automatedFolder(updated[0]!),
-        folder.title
-      )
-      return updated[0] as TreeRow
+      return this.retitleFolder(folder, title)
     }
 
     // -> Only now: a change of title alone moves nothing, and is allowed over a locked page
