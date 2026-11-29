@@ -1,7 +1,6 @@
 import { mayReadAsset } from '../helpers/assetAccess.ts'
 import { attachmentDisposition } from '../helpers/common.ts'
-import { deliveryOf } from '../models/assets.ts'
-import type { ContentRange } from '../models/assets.ts'
+import { deliveryOf, type ContentRangeSelection } from '../models/assets.ts'
 import type { FastifyInstance } from 'fastify'
 
 /**
@@ -26,10 +25,14 @@ function directAccessCacheSeconds(expiresInSeconds: number): number {
 }
 
 /**
- * The types a `Range` request is honoured for: audio and video, the files a browser seeks in. A
- * structured-syntax suffix (`video/lottie+json`) is data rather than media, and gets compressed.
+ * The types a `Range` request is honoured for: audio and video, which a browser seeks in, and PDF,
+ * which a browser's viewer reads a page at a time rather than waiting for the whole document.
+ *
+ * All of them are types the compression plugin leaves alone, so the full file and any range of it
+ * count the same bytes. A structured-syntax suffix (`video/lottie+json`) is data rather than media,
+ * and gets compressed.
  */
-const SEEKABLE_TYPE = /^(audio|video)\/[^+;]+$/i
+const RANGE_TYPE = /^(?:(?:audio|video)\/[^+;]+|application\/pdf)$/i
 
 /**
  * The part of a file a `Range` header asks for (RFC 9110, section 14.1.2).
@@ -41,7 +44,7 @@ const SEEKABLE_TYPE = /^(audio|video)\/[^+;]+$/i
  * @returns The range, clamped to the file; null to send all of it; false when the range starts past
  *   the end of the file, which is answered 416
  */
-function parseRange(header: string, size: number): ContentRange | null | false {
+function parseRange(header: string, size: number): ContentRangeSelection {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
   if (!match || (!match[1] && !match[2])) {
     return null
@@ -99,10 +102,10 @@ async function routes(app: FastifyInstance) {
     const { download, csp } = deliveryOf(asset)
 
     /*
-    Hand the reader straight to the store where the site has said to, which is the whole point of
-    keeping content in one: the bytes never touch this server. Resolved before the ETag below,
-    because the two are answers to different questions — an ETag says "you already have the bytes",
-    and there are no bytes here to have.
+      Hand the reader straight to the store where the site has said to, which is the whole point of
+      keeping content in one: the bytes never touch this server. Resolved before the ETag below,
+      because the two are answers to different questions — an ETag says "you already have the bytes",
+      and there are no bytes here to have.
     */
     const directUrl = await WIKI.models.storage.directAccessUrlFor(
       { ...asset, siteId: site.id },
@@ -120,8 +123,8 @@ async function routes(app: FastifyInstance) {
     }
 
     /*
-    The ID and the timestamp together, because either one alone lies: a file replaced at the same
-    path is a different asset under the same URL, and one edited in place keeps its ID.
+      The ID and the timestamp together, because either one alone lies: a file replaced at the same
+      path is a different asset under the same URL, and one edited in place keeps its ID.
     */
     const etag = `"${asset.id}-${asset.updatedAt.getTime()}"`
     reply.header('ETag', etag)
@@ -138,18 +141,20 @@ async function routes(app: FastifyInstance) {
     }
 
     /*
-    Ranges are what let a browser seek in a video or an audio file: without them it can only play
-    from the start, and jumping ahead means waiting for everything before that point to download.
-    Only offered for media, which is where they matter and which is never compressed — a range
-    counts the bytes as stored, and cannot be applied to a compressed copy of a file. An `If-Range`
-    that no longer names this file asks for the whole of it instead.
+      Ranges are what let a browser seek in a video or an audio file, and open a long PDF at the page
+      it wants: without them it can only start at the beginning, and jumping ahead means waiting for
+      everything before that point to download. Only offered for those types (`RANGE_TYPE`), which
+      are where they matter and which are never compressed — a range counts the bytes as stored, and
+      cannot be cut from a compressed copy of a file.
     */
-    const seekable = SEEKABLE_TYPE.test(asset.mimeType)
-    if (seekable) {
-    reply.header('Accept-Ranges', 'bytes')
+    const rangeable = RANGE_TYPE.test(asset.mimeType)
+    if (rangeable) {
+      reply.header('Accept-Ranges', 'bytes')
     }
+    // -> An `If-Range` that no longer names this version of the file asks for the whole of it
+    //    instead, so that a resumed read cannot stitch two different files together
     const ifRange = req.headers['if-range']
-    const rangeHeader = seekable && (!ifRange || ifRange === etag) ? req.headers.range : undefined
+    const rangeHeader = rangeable && (!ifRange || ifRange === etag) ? req.headers.range : undefined
 
     const content = await WIKI.models.assets.readContent(
       asset,
