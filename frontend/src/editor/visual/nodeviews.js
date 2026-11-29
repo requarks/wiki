@@ -312,7 +312,15 @@ class TabPanelView {
     this.node = node
     this.dom = document.createElement('div')
     this.dom.className = 'visual-tab-panel'
+    /*
+      The class is not for styling. Chrome's delete command unwraps every `<div>` around the caret that
+      has no attributes and at most one child, so a panel holding nothing but a table lost this wrapper
+      when a Backspace emptied a cell. ProseMirror then found the panel's content outside its node view
+      and drew the panel again from scratch, and with it any tabset inside it, which opened that tabset
+      on its first tab.
+    */
     this.contentDOM = document.createElement('div')
+    this.contentDOM.className = 'visual-tab-panel-body'
     this.dom.append(this.contentDOM)
   }
 
@@ -352,7 +360,7 @@ class TabsetView {
     this.view = view
     this.getPos = getPos
     this.context = context
-    this.active = 0
+    this.active = this.panelAtSelection() ?? 0
 
     this.dom = document.createElement('div')
     this.dom.className = 'visual-tabs'
@@ -366,6 +374,28 @@ class TabsetView {
 
     this.dom.append(this.strip, this.contentDOM)
     this.render()
+  }
+
+  /**
+   * The panel the selection is in, or null when it is not inside this tabset.
+   *
+   * What a view made over an existing document opens on. ProseMirror draws a node again whenever it
+   * cannot update the view it has, and a tabset drawn again with the caret in its third panel would
+   * otherwise show the first, leaving the caret in a hidden panel where the next keystroke went
+   * somewhere the author could not see.
+   */
+  panelAtSelection() {
+    const pos = this.getPos()
+    if (pos === undefined) {
+      return null
+    }
+    const { $from } = this.view.state.selection
+    for (let depth = $from.depth; depth > 0; depth--) {
+      if ($from.before(depth) === pos) {
+        return Math.min($from.index(depth), Math.max(0, this.node.childCount - 1))
+      }
+    }
+    return null
   }
 
   /** What each panel calls itself, falling back to something rather than an empty button. */
