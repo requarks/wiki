@@ -530,6 +530,22 @@ $toc-overlay-max: 749.98px;
   &.is-compact {
     --page-header-icon-compact: var(--page-header-compact-icon);
   }
+
+  /*
+    On a phone the header SNAPS between its two sizes. Animating it means a new layout of the article
+    column on every frame of the transition, which on iOS lands in the middle of a touch scroll and
+    stutters; the site header and the breadcrumbs above it still slide, by their margin.
+  */
+  &[data-chrome-tier='phone'] {
+    &,
+    .page-header-text,
+    .page-header-actions,
+    .page-header-title,
+    .page-header-subtitle,
+    .page-header-icon > * {
+      transition: none;
+    }
+  }
 }
 
 // -> The Reduce Motion profile setting is twinned for transitions once, in `_animation.scss`
@@ -552,6 +568,11 @@ $toc-overlay-max: 749.98px;
 .page-container-scrl {
   display: flex;
   flex-direction: column;
+  /*
+    A drag that reaches either end of the article stops there, rather than carrying on to scroll
+    whatever is behind it -- which on iOS was the whole shell, header included.
+  */
+  overscroll-behavior-y: contain;
 }
 .page-container-body {
   flex: 1 0 auto;

@@ -57,9 +57,14 @@ defineProps({
   column -- the sidebar's own action bar, the page's action rail -- sitting at the end of the article
   rather than at the bottom of the window. Those things belong to the shell, so the shell has to be
   what stays still.
+
+  `dvh`, not `vh`: on iOS Safari `100vh` is the height with the browser's toolbar retracted, so while
+  the toolbar shows the shell was taller than the screen and the document could scroll by the
+  difference -- a drag past either end of the article moved the whole shell, header and all, while
+  Safari animated its toolbar. `100dvh` is the area actually visible, and nothing is left over to scroll.
 */
 .w-layout--page {
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 

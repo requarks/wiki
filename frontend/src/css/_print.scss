@@ -10,7 +10,7 @@
 
   Two problems, and they are different ones.
 
-  The first is that the shell IS a viewport. `WLayout` is `height: 100vh; overflow: hidden`, and the
+  The first is that the shell IS a viewport. `WLayout` is `height: 100dvh; overflow: hidden`, and the
   article scrolls inside `.page-container-scrl` rather than the window -- which is what keeps the
   header, the sidebar and the action rail still while a reader scrolls. On paper that means exactly one
   screenful is printed and the rest of the page is clipped away with nothing to say it happened. So

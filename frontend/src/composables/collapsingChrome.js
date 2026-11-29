@@ -163,6 +163,14 @@ export function trackChromeScroll(getScroller) {
   let travel = 0
   let settleUntil = 0
   let frame = 0
+  /*
+    Whether a finger is on the screen. The chrome does not change while one is: collapsing or bringing
+    it back moves the article by the bars' height, so mid-drag the text under the finger jumped by that
+    much and stopped tracking it -- a reader nudging back a line to re-read it lost the line. Travel
+    still adds up while the finger is down, and is acted on when it lifts (and through any momentum
+    scroll after). A mouse or a trackpad never sets this, and goes on deciding as it scrolls.
+  */
+  let isTouching = false
 
   function set(val) {
     if (wantsCollapsed.value === val) {
@@ -189,16 +197,20 @@ export function trackChromeScroll(getScroller) {
       return
     }
     if (top <= TOP_ZONE) {
-      set(false)
+      if (!isTouching) {
+        set(false)
+      }
       return
     }
-    if (delta === 0) {
+    if (delta !== 0) {
+      if (Math.sign(delta) !== Math.sign(travel)) {
+        travel = 0
+      }
+      travel += delta
+    }
+    if (isTouching) {
       return
     }
-    if (Math.sign(delta) !== Math.sign(travel)) {
-      travel = 0
-    }
-    travel += delta
     if (travel > HIDE_AFTER && max > MIN_OVERFLOW) {
       set(true)
     } else if (travel < -REVEAL_AFTER) {
@@ -212,12 +224,31 @@ export function trackChromeScroll(getScroller) {
     }
   }
 
+  function onTouchStart() {
+    isTouching = true
+  }
+
+  // -> On the window, not the scroller: a touch whose target is re-rendered away mid-drag ends without
+  //    its touchend ever reaching the scroller, and the chrome would stay frozen
+  function onTouchEnd(ev) {
+    if (ev.touches.length > 0 || !isTouching) {
+      return
+    }
+    isTouching = false
+    // -> Decide on what the drag added up to, even when nothing scrolls after the lift
+    onScroll()
+  }
+
   function detach() {
     el?.removeEventListener('scroll', onScroll)
+    el?.removeEventListener('touchstart', onTouchStart)
+    window.removeEventListener('touchend', onTouchEnd)
+    window.removeEventListener('touchcancel', onTouchEnd)
     if (frame) {
       cancelAnimationFrame(frame)
       frame = 0
     }
+    isTouching = false
     el = null
   }
 
@@ -231,6 +262,9 @@ export function trackChromeScroll(getScroller) {
         lastTop = el.scrollTop
         travel = 0
         el.addEventListener('scroll', onScroll, { passive: true })
+        el.addEventListener('touchstart', onTouchStart, { passive: true })
+        window.addEventListener('touchend', onTouchEnd, { passive: true })
+        window.addEventListener('touchcancel', onTouchEnd, { passive: true })
       }
     },
     { immediate: true }
