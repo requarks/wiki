@@ -284,7 +284,13 @@ function normalize(tokens, source, config) {
         }
         const name = tok.tag.replace(/^block-/, '')
         const blockAttrs = attrObject(tok.attrs)
-        if (bodyIsContent(tokens.slice(i + 1, end))) {
+        /*
+          A tab is a container even when it is empty, which is the one thing its body cannot say. An
+          empty tab is what the strip's `+` makes and what serialises to nothing between its fences,
+          and read back as an atom it was no panel at all: the tabset drew it as an uneditable block
+          among its panels, and typing over it replaced the tab.
+        */
+        if (name === 'tab' || bodyIsContent(tokens.slice(i + 1, end))) {
           out.push(token('mdc_container_open', { meta: { name, blockAttrs } }))
           out.push(...normalize(tokens.slice(i + 1, end), source, config))
           out.push(token('mdc_container_close'))
