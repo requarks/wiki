@@ -1,5 +1,13 @@
+import { omit } from 'es-toolkit/object'
 import { audit } from '../helpers/audit.ts'
-import { actorFrom, mayOnPage, unlockedFor, unpublishedFor, userRequired } from './pages.ts'
+import {
+  actorFrom,
+  mayKnowOfPage,
+  mayOnPage,
+  unlockedFor,
+  unpublishedFor,
+  userRequired
+} from './pages.ts'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 
 /**
@@ -172,11 +180,16 @@ async function routes(app: FastifyInstance) {
       config: {
         scope: 'profile'
       },
-      // -> Everything it returns is the caller's own, so being logged in is the whole of the check
+      /*
+        No route-level `permissions`. The rows are the caller's own, but the titles and paths in them
+        are the pages', read as they are NOW: a page the caller may no longer read, or may not see
+        while it is not live, drops out of the list, as it would be refused to them by the watch route.
+        Its row is kept, so the page comes back if access does.
+      */
       schema: {
         summary: 'List the pages the caller is watching',
         description:
-          'The watch list of the caller on this site, most recently watched first. Titles and paths come from the pages themselves, so a page that has been renamed or moved is listed where it is now.',
+          'The watch list of the caller on this site, most recently watched first. Titles and paths come from the pages themselves, so a page that has been renamed or moved is listed where it is now. A page the caller may no longer read, or may not see while it is not live, is left out.',
         tags: ['Pages'],
         params: {
           type: 'object',
@@ -199,7 +212,18 @@ async function routes(app: FastifyInstance) {
       if (!userId) {
         return reply
       }
-      return WIKI.models.pageWatching.listForUser(req.params.siteId, userId)
+      const rows = await WIKI.models.pageWatching.listForUser(req.params.siteId, userId)
+      return rows
+        .filter((row) =>
+          mayKnowOfPage(req, {
+            siteId: req.params.siteId,
+            locale: row.locale,
+            path: row.path,
+            tags: row.tags,
+            isLive: row.isLive
+          })
+        )
+        .map((row) => omit(row, ['tags', 'isLive']))
     }
   )
 }

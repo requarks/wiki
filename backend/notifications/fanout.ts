@@ -10,6 +10,7 @@ import {
 } from '../db/schema.ts'
 import { durationToSeconds } from '../helpers/common.ts'
 import { rulesAllow } from '../helpers/pageRules.ts'
+import { UNPUBLISHED_PERMISSIONS } from '../helpers/publishing.ts'
 import { mail } from '../models/mail.ts'
 import type { GroupRule } from '../models/groups.ts'
 import { categoriesFor, deliveryFor } from './index.ts'
@@ -103,6 +104,10 @@ class RunContext {
   /**
    * Whether a set of groups may do this to the page the event is about — `groups.checkAccess`, asked
    * of the rows this run read rather than of the request process's cache.
+   *
+   * A page that was not live when the event was written also takes what seeing it then takes,
+   * `write:pages` or `manage:pages` (`helpers/publishing.ts`): everybody else is answered as though it
+   * were not there, and an entry naming it — its title, its path — would tell them otherwise.
    */
   mayAccess(event: NotificationEvent, permission: string, groupIds: string[]): boolean {
     const page = rulePageOf(event)
@@ -115,13 +120,12 @@ class RunContext {
       return known
     }
     const pooled = groupIds.map((id) => this.groups.get(id)).filter(Boolean) as GroupAccess[]
+    const rules = pooled.flatMap((group) => group.rules)
     const allowed =
       pooled.some((group) => group.permissions.includes('manage:system')) ||
-      rulesAllow(
-        pooled.flatMap((group) => group.rules),
-        permission,
-        page
-      )
+      (rulesAllow(rules, permission, page) &&
+        (event.data.page!.isLive ||
+          UNPUBLISHED_PERMISSIONS.some((unpublished) => rulesAllow(rules, unpublished, page))))
     this.decisions.set(key, allowed)
     return allowed
   }

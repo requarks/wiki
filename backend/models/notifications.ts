@@ -1,5 +1,18 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL
+} from 'drizzle-orm'
 import {
   notificationEvents as eventsTable,
   notifications as notificationsTable,
@@ -7,6 +20,7 @@ import {
   userNotificationPrefs as prefsTable
 } from '../db/schema.ts'
 import { durationToSeconds } from '../helpers/common.ts'
+import { liveCondition } from '../helpers/publishing.ts'
 import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_KEYS,
@@ -22,13 +36,13 @@ import { enqueueOnce } from '../notifications/queue.ts'
 import { readUnsubscribeToken } from '../notifications/unsubscribe.ts'
 import type { UnsubscribeClaim } from '../notifications/unsubscribe.ts'
 import type {
+  EmittedPageSnapshot,
   EventOrigin,
   NotificationCategory,
   NotificationChannel,
   NotificationEventData,
   NotificationEventKind,
-  NotificationSection,
-  PageSnapshot
+  NotificationSection
 } from '../notifications/types.ts'
 
 /** Fields stored in the `notifications` settings blob that the admin area may change. */
@@ -65,7 +79,6 @@ interface PageLike {
   path: string
   locale: string
   tags?: string[] | null
-  publishState?: string | null
 }
 
 /** One category as Profile → Notifications offers it. */
@@ -137,15 +150,14 @@ class Notifications {
     return !siteId || WIKI.sites[siteId]?.config?.features?.notifications !== false
   }
 
-  /** A page as an event remembers it. */
-  pageSnapshot(page: PageLike): PageSnapshot {
+  /** A page as an event remembers it, but for whether it is live, which `emit` reads itself. */
+  pageSnapshot(page: PageLike): EmittedPageSnapshot {
     return {
       id: page.id,
       title: page.title,
       path: page.path,
       locale: page.locale,
-      tags: page.tags ?? [],
-      publishState: page.publishState ?? 'published'
+      tags: page.tags ?? []
     }
   }
 
@@ -174,7 +186,7 @@ class Notifications {
     }: {
       siteId: string
       actorId: string | null
-      data: NotificationEventData
+      data: Omit<NotificationEventData, 'page'> & { page?: EmittedPageSnapshot }
       watchersOf?: string
     }
   ): Promise<void> {
@@ -212,7 +224,7 @@ class Notifications {
         origin,
         siteId,
         actorId,
-        data,
+        data: data.page ? this.withLiveState(data, data.page.id) : data,
         // -> In the same statement, so the ids never pass through here
         ...(watchersOf && {
           recipients: sql`ARRAY(SELECT "userId" FROM "pageWatching" WHERE "pageId" = ${watchersOf})`
@@ -222,6 +234,24 @@ class Notifications {
     } catch (err: any) {
       WIKI.logger.warn(`Failed to record notification event ${kind}: ${err.message}`)
     }
+  }
+
+  /**
+   * An event's data, with whether its page is live as the page row says it is now.
+   *
+   * A sub-select of the INSERT rather than a query before it, so writing an event stays one statement
+   * — and from the row rather than from the page the caller has in hand, which is not always a whole
+   * page (a comment carries its page's path, not its publish window), so that `liveCondition` stays the
+   * one definition. A page that is not there to read is taken as not live, which tells fewer people.
+   */
+  private withLiveState(data: Omit<NotificationEventData, 'page'>, pageId: string): SQL {
+    const live = liveCondition({
+      publishState: sql`p."publishState"`,
+      publishStartDate: sql`p."publishStartDate"`,
+      publishEndDate: sql`p."publishEndDate"`
+    })
+    return sql`jsonb_set(${JSON.stringify(data)}::jsonb, '{page,isLive}', to_jsonb(coalesce(
+      (SELECT ${live} FROM ${pagesTable} p WHERE p."id" = ${pageId}::uuid), false)))`
   }
 
   /**

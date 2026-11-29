@@ -31,6 +31,11 @@ it is; what follows is what is easy to get wrong.
   deduplication and coalescing are the fan-out's, done once for every category.
 - **Access is checked per group set**, against the rows the worker reads — `rulesAllow` on the pooled
   rules of a set of groups, memoized — which is what makes an audience of every account affordable.
+- **A page that is not live is told only to its editors**, like everywhere else a reader is shown a
+  page: on top of the category's `access`, `write:pages` or `manage:pages` on it. Whether it was live
+  is `page.isLive` on the event, which `emit` reads from the page row in its INSERT with
+  `liveCondition` — not from what the caller hands in, and not by the worker later, since a deletion's
+  row is gone by then.
 - **Origins.** `notifications.withOrigin('bulk' | 'import', work)` marks the events emitted inside it,
   and `storage.importingFrom` counts as `import` on its own. A category's `origins` decides whether it
   fires: `watchedPage` fires for all of them, `pageCreated` / `pageDeleted` only for `user`.

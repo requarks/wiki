@@ -1,5 +1,6 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { pageWatching as watchingTable, pages as pagesTable } from '../db/schema.ts'
+import { liveCondition } from '../helpers/publishing.ts'
 
 /** A watched page, as the inbox lists it. */
 export interface WatchedPage {
@@ -14,6 +15,9 @@ export interface WatchedPage {
   /** When this person started watching, i.e. how long they have been asking to be told. */
   watchedAt: Date
 }
+
+/** A watched page with what deciding whether the caller may still be shown it takes. */
+export type WatchedPageRow = WatchedPage & { tags: string[]; isLive: boolean }
 
 /**
  * Page watching model
@@ -78,8 +82,11 @@ class PageWatching {
    * Joined to the pages rather than storing a copy of the title and the path, so a page that is
    * renamed or moved is listed where it is now — which is the point of watching it. A deleted page
    * takes its rows with it through the foreign key, so nothing here can point at one that is gone.
+   *
+   * Every row the user has, whether or not they may still read its page: the list route decides that
+   * per page (`mayKnowOfPage`), from the tags and the live state answered alongside.
    */
-  async listForUser(siteId: string, userId: string): Promise<WatchedPage[]> {
+  async listForUser(siteId: string, userId: string): Promise<WatchedPageRow[]> {
     const rows = await WIKI.db
       .select({
         pageId: pagesTable.id,
@@ -89,13 +96,15 @@ class PageWatching {
         description: pagesTable.description,
         icon: pagesTable.icon,
         updatedAt: pagesTable.updatedAt,
-        watchedAt: watchingTable.createdAt
+        watchedAt: watchingTable.createdAt,
+        tags: pagesTable.tags,
+        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
       })
       .from(watchingTable)
       .innerJoin(pagesTable, eq(pagesTable.id, watchingTable.pageId))
       .where(and(eq(watchingTable.userId, userId), eq(watchingTable.siteId, siteId)))
       .orderBy(desc(watchingTable.createdAt))
-    return rows as WatchedPage[]
+    return rows as WatchedPageRow[]
   }
 }
 
