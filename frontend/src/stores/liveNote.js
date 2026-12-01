@@ -65,6 +65,13 @@ function headingText(raw) {
 export const NOTE_KEY_PATTERN = /^[A-Za-z0-9-][A-Za-z0-9_-]{0,63}$/
 
 /**
+ * The `notes/_access` request in flight, as `{ key, promise }`, so that a second caller asking for the
+ * same `accessKey` waits for its answer rather than reading the placeholder written before it was sent.
+ * Outside the store's state because a promise is not state.
+ */
+let accessRequest = null
+
+/**
  * The live note that is open, if one is.
  *
  * What the page store is to the page editor: where the Markdown editor puts the source it is holding
@@ -131,6 +138,10 @@ export const useLiveNoteStore = defineStore('liveNote', {
     /**
      * Fetch the access answer, unless it is already the one for `accessKey`. A failure leaves notes
      * unavailable rather than throwing: a missing menu row is the right answer to not knowing.
+     *
+     * Resolves once the answer is in, including for a caller that arrives while somebody else's request
+     * for the same key is still out: the header asks at boot, and a page opened straight at `/n` asks in
+     * the same tick, so returning early there would read the placeholder and refuse a creator.
      */
     async ensureAccess() {
       const siteStore = useSiteStore()
@@ -139,14 +150,28 @@ export const useLiveNoteStore = defineStore('liveNote', {
       }
       const key = this.accessKey
       if (this.siteAccess.loadedFor === key) {
+        if (accessRequest?.key === key) {
+          await accessRequest.promise
+        }
         return
       }
       this.siteAccess = { loadedFor: key, canRead: false, canWrite: false }
       if (!siteStore.features.liveNotes || !siteStore.features.collaborativeEditing) {
         return
       }
+      const promise = this.fetchAccess(siteStore.id, key)
+      accessRequest = { key, promise }
       try {
-        const resp = await API_CLIENT.get(`sites/${siteStore.id}/notes/_access`).json()
+        await promise
+      } finally {
+        if (accessRequest?.promise === promise) {
+          accessRequest = null
+        }
+      }
+    },
+    async fetchAccess(siteId, key) {
+      try {
+        const resp = await API_CLIENT.get(`sites/${siteId}/notes/_access`).json()
         // -> Asked again for somebody else while this was in flight: that answer is the one to keep
         if (this.siteAccess.loadedFor === key) {
           this.siteAccess = {

@@ -4,6 +4,13 @@ import { useSiteStore } from './site'
 import { useUserStore } from './user'
 
 /**
+ * The `glossary/access` request in flight, as `{ key, promise }`, so that a second caller asking for
+ * the same `accessKey` waits for its answer rather than reading what was there before it was sent.
+ * Outside the store's state because a promise is not state.
+ */
+let accessRequest = null
+
+/**
  * What the current session may do with this site's glossary.
  *
  * Asked once per site and session (`glossary/access`) rather than per route, because `read:glossary`
@@ -60,6 +67,10 @@ export const useGlossaryStore = defineStore('glossary', {
      *
      * A failure leaves the glossary unavailable rather than throwing: the menu row is the only thing
      * waiting on it, and a missing row is the right answer to not knowing.
+     *
+     * Resolves once the answer is in, including for a caller that arrives while somebody else's request
+     * for the same key is still out: the page and the Library menu ask at boot, and the overlay opened
+     * straight after would otherwise read the answer from before and call the glossary unavailable.
      */
     async ensureAccess() {
       const siteStore = useSiteStore()
@@ -68,13 +79,27 @@ export const useGlossaryStore = defineStore('glossary', {
       }
       const key = this.accessKey
       if (this.loadedFor === key) {
+        if (accessRequest?.key === key) {
+          await accessRequest.promise
+        }
         return
       }
       this.loadedFor = key
       // -> Somebody else may read other terms, or none
       this.invalidate()
+      const promise = this.fetchAccess(siteStore.id, key)
+      accessRequest = { key, promise }
       try {
-        const access = await API_CLIENT.get(`sites/${siteStore.id}/glossary/access`).json()
+        await promise
+      } finally {
+        if (accessRequest?.promise === promise) {
+          accessRequest = null
+        }
+      }
+    },
+    async fetchAccess(siteId, key) {
+      try {
+        const access = await API_CLIENT.get(`sites/${siteId}/glossary/access`).json()
         // -> Asked again for somebody else while this was in flight: that answer is the one to keep
         if (this.loadedFor !== key) {
           return
