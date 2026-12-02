@@ -24,8 +24,17 @@ import { isPagePath, normalizeNewPagePath, pathSegmentFromTitle } from './pagePa
 /** Records per request for anything carrying a body. */
 const BODY_BATCH_SIZE = 100
 
-/** Records per request for rows: the index, folders, attachments' metadata. */
+/** Records per request for rows: the index, folders, comments. */
 const ROW_BATCH_SIZE = 500
+
+/**
+ * Attachments' metadata is posted this many at a time once their bytes are staged, and no more than
+ * this many bytes of files at a time. For every file in the batch the server makes a thumbnail and
+ * writes to each storage target before it answers, so a batch is bounded by what it brings, as the
+ * Confluence import's attachments are (`helpers/confluenceImport.js` says why).
+ */
+const ASSET_BATCH_SIZE = 25
+const ASSET_BATCH_FILE_BYTES = 50 * 1024 * 1024
 
 /** What a batch aims to weigh — the same budget, for the same reason, as the `.wkbackup` import's. */
 const BATCH_BYTES = 4 * 1024 * 1024
@@ -390,7 +399,13 @@ export async function runXwikiImport({
     await postAll(url('tree'), plan.tree, 'Folders', log)
 
     const queues = {
-      assets: new Queue(url('assets'), 'Attachments', log, ROW_BATCH_SIZE),
+      assets: new Queue(
+        url('assets'),
+        'Attachments',
+        log,
+        ASSET_BATCH_SIZE,
+        ASSET_BATCH_FILE_BYTES
+      ),
       pages: new Queue(url('pages'), 'Pages', log, BODY_BATCH_SIZE),
       history: new Queue(url('page-history'), 'Page history', log, BODY_BATCH_SIZE),
       comments: new Queue(url('comments'), 'Comments', log, ROW_BATCH_SIZE)
@@ -421,13 +436,16 @@ export async function runXwikiImport({
             body: bytes,
             headers: { 'content-type': 'application/octet-stream' }
           }).json()
-          await queues.assets.push({
-            id: `${document.key}@${attachment.name}`,
-            folder: page.fileFolder,
-            fileName: attachment.name,
-            blob: digest,
-            authorId: attachment.authorId
-          })
+          await queues.assets.push(
+            {
+              id: `${document.key}@${attachment.name}`,
+              folder: page.fileFolder,
+              fileName: attachment.name,
+              blob: digest,
+              authorId: attachment.authorId
+            },
+            bytes.length
+          )
         }
       }
       await queues.pages.push({
@@ -547,29 +565,38 @@ async function postAll(url, records, label, log) {
  * Records of one stream, posted a batch at a time as they fill — by count, and by the same weight
  * `inBatches` keeps a batch under. `before` runs ahead of every post, for a stream whose records name
  * what another stream writes.
+ *
+ * A stream whose records each stand for an uploaded file is bounded by those files' bytes as well
+ * (`maxFileBytes`, with each record's size passed to `push`), since that is what the server's work
+ * on the batch grows with.
  */
 class Queue {
-  constructor(url, label, log, maxRecords) {
+  constructor(url, label, log, maxRecords, maxFileBytes = Number.POSITIVE_INFINITY) {
     this.url = url
     this.label = label
     this.log = log
     this.maxRecords = maxRecords
+    this.maxFileBytes = maxFileBytes
     this.records = []
     this.bytes = 0
+    this.fileBytes = 0
     this.totals = { imported: 0, skipped: 0 }
     this.before = null
   }
 
-  async push(record) {
+  async push(record, fileBytes = 0) {
     const size = JSON.stringify(record).length
     if (
       this.records.length > 0 &&
-      (this.records.length >= this.maxRecords || this.bytes + size > BATCH_BYTES)
+      (this.records.length >= this.maxRecords ||
+        this.bytes + size > BATCH_BYTES ||
+        this.fileBytes + fileBytes > this.maxFileBytes)
     ) {
       await this.flush()
     }
     this.records.push(record)
     this.bytes += size
+    this.fileBytes += fileBytes
   }
 
   async flush() {
@@ -580,6 +607,7 @@ class Queue {
     const batch = this.records
     this.records = []
     this.bytes = 0
+    this.fileBytes = 0
     const result = await postBatch(this.url, batch, this.label, this.log)
     this.totals.imported += result.imported ?? 0
     this.totals.skipped += result.skipped ?? 0

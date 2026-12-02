@@ -26,8 +26,19 @@ const ROW_BATCH_SIZE = 500
 /** What a batch aims to weigh — the same budget, for the same reason, as the `.wkbackup` import's. */
 const BATCH_BYTES = 4 * 1024 * 1024
 
-/** Attachments' metadata is posted this many at a time, once their bytes are staged. */
-const ASSET_BATCH_SIZE = 50
+/*
+  Attachments' metadata is posted this many at a time once their bytes are staged, and no more than
+  this many bytes of files at a time.
+
+  The metadata is small, but the request it goes in is not: for every file in it the server makes a
+  thumbnail and writes the bytes to each storage target before it answers. Fifty photos in one batch
+  ran past the minute that a good many reverse proxies allow a request, and the proxy answered 504
+  while the server carried on writing. Bounded by bytes as well as count, for the same reason as the
+  `.wkbackup` import's assets (`helpers/wkbackupImport.js`): a batch of 25 photos and a batch of 25
+  icons are very different requests.
+*/
+const ASSET_BATCH_SIZE = 25
+const ASSET_BATCH_FILE_BYTES = 50 * 1024 * 1024
 
 /** Whether a content is the current version of itself, as opposed to an old one or a draft. */
 function isCurrent(content) {
@@ -673,12 +684,14 @@ async function importAttachments({ backup, plan, session, url, log, advance }) {
   const totals = { imported: 0, skipped: 0 }
   let missing = 0
   let batch = []
+  let batchBytes = 0
   const flush = async () => {
     if (batch.length > 0) {
       const result = await postBatch(url, batch, 'Attachments', log)
       tally(totals, result, log)
       advance(batch.length)
       batch = []
+      batchBytes = 0
     }
   }
   for (const file of plan.files) {
@@ -700,7 +713,8 @@ async function importAttachments({ backup, plan, session, url, log, advance }) {
       blob: digest,
       authorId: file.authorId
     })
-    if (batch.length >= ASSET_BATCH_SIZE) {
+    batchBytes += bytes.length
+    if (batch.length >= ASSET_BATCH_SIZE || batchBytes >= ASSET_BATCH_FILE_BYTES) {
       await flush()
     }
   }

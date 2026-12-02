@@ -23,8 +23,14 @@ const ROW_BATCH_SIZE = 500
 /** What a batch aims to weigh — the same budget, for the same reason, as the `.wkbackup` import's. */
 const BATCH_BYTES = 4 * 1024 * 1024
 
-/** Media files' metadata is posted this many at a time, once their bytes are staged. */
-const ASSET_BATCH_SIZE = 50
+/**
+ * Media files' metadata is posted this many at a time once their bytes are staged, and no more than
+ * this many bytes of files at a time. For every file in the batch the server makes a thumbnail and
+ * writes to each storage target before it answers, so a batch is bounded by what it brings, as the
+ * Confluence import's attachments are (`helpers/confluenceImport.js` says why).
+ */
+const ASSET_BATCH_SIZE = 25
+const ASSET_BATCH_FILE_BYTES = 50 * 1024 * 1024
 
 /** The pages a DokuWiki install ships with, which a namespace holding nothing else is not ticked for. */
 const STOCK_PAGES = new Set([
@@ -593,11 +599,13 @@ async function importFiles({ source, plan, session, url, log, advance }) {
   const totals = { imported: 0, skipped: 0 }
   let missing = 0
   let batch = []
+  let batchBytes = 0
   const flush = async () => {
     if (batch.length > 0) {
       tally(totals, await postBatch(url, batch, 'Media files', log), log)
       advance(batch.length)
       batch = []
+      batchBytes = 0
     }
   }
   for (const file of plan.files) {
@@ -619,7 +627,8 @@ async function importFiles({ source, plan, session, url, log, advance }) {
       blob: digest,
       authorId: file.authorId
     })
-    if (batch.length >= ASSET_BATCH_SIZE) {
+    batchBytes += bytes.length
+    if (batch.length >= ASSET_BATCH_SIZE || batchBytes >= ASSET_BATCH_FILE_BYTES) {
       await flush()
     }
   }
