@@ -190,6 +190,7 @@ export const AUDIT_ACTIONS = {
     'resetUserTfa',
     'sendWelcomeEmail',
     'deleteUser',
+    'deleteUnboundUsers',
     'updateUserDefaults',
     'updateAuditConfig',
     'exportAuditLog'

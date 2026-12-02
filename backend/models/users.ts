@@ -11,7 +11,19 @@ import {
   users as usersTable,
   userKeys
 } from '../db/schema.ts'
-import { and, count, desc, eq, ilike, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm'
+import {
+  and,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  ne,
+  notExists,
+  or,
+  sql
+} from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { flatten, uniq } from 'es-toolkit/array'
 import { detectImageMime, resizeImageToSquareJpeg } from '../helpers/images.ts'
@@ -1706,15 +1718,80 @@ class Users {
    * Group assignments cascade, but sessions and keys do not — they are login artifacts, so they are
    * cleared here rather than blocking the delete. References from authored content (pages, assets)
    * have no cascade either and will make this throw, which is deliberate: the delete is refused
-   * rather than silently orphaning content.
+   * rather than silently orphaning content. One transaction, so a refused delete leaves the sessions
+   * and keys where they were instead of signing the user out for nothing.
    *
    * @returns Whether a user was deleted
    */
   async deleteUser(id: string): Promise<boolean> {
-    await WIKI.db.delete(userKeys).where(eq(userKeys.userId, id))
-    await WIKI.db.delete(sessionsTable).where(eq(sessionsTable.userId, id))
-    const result = await WIKI.db.delete(usersTable).where(eq(usersTable.id, id))
-    return (result.rowCount ?? 0) > 0
+    return WIKI.db.transaction(async (tx) => {
+      await tx.delete(userKeys).where(eq(userKeys.userId, id))
+      await tx.delete(sessionsTable).where(eq(sessionsTable.userId, id))
+      const result = await tx.delete(usersTable).where(eq(usersTable.id, id))
+      return (result.rowCount ?? 0) > 0
+    })
+  }
+
+  /**
+   * Delete every account that nothing on the wiki is bound to.
+   *
+   * "Bound" is what refuses {@link deleteUser}: a page, an asset or an edit submission referencing the
+   * account without a cascade. Rather than restate that list, each candidate is simply deleted and a
+   * foreign key refusal skips it, so the two can never disagree. Comment authors are kept as well,
+   * although their comments would survive with no author: losing who wrote a discussion is not what
+   * a clean-up of unused accounts is for.
+   *
+   * Never touched: system accounts (the guest), anybody in a group holding `manage:system` — the root
+   * administrators group among them, so it can never be emptied by this — and `exceptUserId`, the
+   * account asking.
+   *
+   * @param exceptUserId The account the request acts as, or null when it acts as nobody
+   * @returns How many accounts were deleted
+   */
+  async deleteUnboundUsers(exceptUserId: string | null): Promise<number> {
+    const systemGroupIds = await WIKI.models.groups.systemGroupIds()
+    const rows = await WIKI.db
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(
+        and(
+          eq(usersTable.isSystem, false),
+          exceptUserId ? ne(usersTable.id, exceptUserId) : undefined,
+          systemGroupIds.length > 0
+            ? notExists(
+                WIKI.db
+                  .select({ userId: userGroups.userId })
+                  .from(userGroups)
+                  .where(
+                    and(
+                      eq(userGroups.userId, usersTable.id),
+                      inArray(userGroups.groupId, systemGroupIds)
+                    )
+                  )
+              )
+            : undefined,
+          notExists(
+            WIKI.db
+              .select({ id: commentsTable.id })
+              .from(commentsTable)
+              .where(eq(commentsTable.authorId, usersTable.id))
+          )
+        )
+      )
+    let deleted = 0
+    for (const row of rows) {
+      try {
+        if (await this.deleteUser(row.id)) {
+          deleted++
+        }
+      } catch (err: any) {
+        // -> Bound to content through a reference with no cascade: exactly what keeps it
+        if (err.cause?.code !== '23503' && err.code !== '23503') {
+          throw err
+        }
+      }
+    }
+    return deleted
   }
 
   /**

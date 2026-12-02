@@ -33,6 +33,22 @@
         <w-card-header>{{ t(`admin.utilities.groupAuthentication`) }}</w-card-header>
         <w-list separator>
           <w-item>
+            <blueprint-icon icon="test-account" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.deleteUnboundUsers`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.deleteUnboundUsersHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="deleteUnboundUsers"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
             <blueprint-icon icon="disconnected" :hue-rotate="45" />
             <w-item-section>
               <w-item-label>{{ t(`admin.utilities.disconnectWS`) }}</w-item-label>
@@ -777,6 +793,46 @@ function purgeRevokedKeys() {
       notify({
         type: 'negative',
         message: t('admin.utilities.purgeRevokedKeysFailed'),
+        caption: apiErrorMessage(err)
+      })
+    }
+    loading.hide()
+  })
+}
+
+/**
+ * Delete every account nothing on the wiki is bound to.
+ *
+ * Coloured as a destruction: an account deleted here cannot be brought back. The server decides
+ * which accounts qualify — those `DELETE /users/:userId` would not refuse, less
+ * comment authors, members of a `manage:system` group and the caller — so the confirmation says who
+ * is kept rather than counting who goes.
+ */
+function deleteUnboundUsers() {
+  confirm({
+    title: t('admin.utilities.deleteUnboundUsers'),
+    message: t('admin.utilities.deleteUnboundUsersConfirm'),
+    caption: t('admin.utilities.deleteUnboundUsersConfirmWarn'),
+    cancel: true,
+    persistent: true,
+    color: 'negative',
+    okLabel: t('common.actions.proceed')
+  }).onOk(async () => {
+    loading.show()
+    try {
+      const resp = await API_CLIENT.post('system/unbound-users/purge').json()
+      if (!resp?.ok) {
+        throw new Error(resp?.message || 'An unexpected error occured.')
+      }
+      const count = resp.count ?? 0
+      notify({
+        type: 'positive',
+        message: t('admin.utilities.deleteUnboundUsersSuccess', count, { count })
+      })
+    } catch (err) {
+      notify({
+        type: 'negative',
+        message: t('admin.utilities.deleteUnboundUsersFailed'),
         caption: apiErrorMessage(err)
       })
     }

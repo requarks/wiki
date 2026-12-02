@@ -12,6 +12,7 @@ import {
 } from '../db/schema.ts'
 import maintenance from '../core/maintenance.ts'
 import { audit } from '../helpers/audit.ts'
+import { requestUserId } from '../helpers/requester.ts'
 import { CustomError } from '../helpers/common.ts'
 import { CONTENT_FIXES } from '../helpers/contentFixes.ts'
 import type { ContentFix } from '../helpers/contentFixes.ts'
@@ -1432,6 +1433,53 @@ async function routes(app: FastifyInstance) {
       return {
         ok: true,
         message: `Purged ${count} revoked API key(s).`,
+        count
+      }
+    }
+  )
+
+  /**
+   * DELETE UNBOUND USERS
+   */
+  app.post(
+    '/unbound-users/purge',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Delete every user nothing is bound to',
+        description:
+          'Deletes, in one go, every account that `DELETE /users/:userId` would delete without refusing: one that authored no page, no asset and no pending edit submission. Accounts that wrote a comment are kept too. Never deleted: system users, members of a group holding manage:system, and the account making the request.',
+        tags: ['System'],
+        response: {
+          200: {
+            description: 'Unbound users deleted successfully',
+            type: 'object',
+            properties: {
+              ok: {
+                type: 'boolean'
+              },
+              message: {
+                type: 'string'
+              },
+              count: {
+                type: 'number',
+                description: 'Users deleted.'
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req) => {
+      const count = await WIKI.models.users.deleteUnboundUsers(requestUserId(req))
+
+      await audit(req, 'admin', 'deleteUnboundUsers', { count })
+
+      return {
+        ok: true,
+        message: `Deleted ${count} unbound user(s).`,
         count
       }
     }
