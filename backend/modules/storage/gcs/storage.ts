@@ -53,9 +53,16 @@ function bucketFor(target: StorageTarget): Bucket {
   return handle
 }
 
-/** Whether the service is telling us the object simply is not there. */
+/**
+ * Whether the service is telling us the object simply is not there.
+ *
+ * A missing bucket answers 404 as well, and is no such thing: it is a target that cannot hold
+ * anything. The message is all that tells the two apart, since both carry the reason `notFound`.
+ * Matched on the bucket's wording rather than the object's, so that if the wording ever changes,
+ * this goes back to reading every 404 as a missing file rather than reading none of them that way.
+ */
 function isNotFound(err: any): boolean {
-  return err?.code === 404
+  return err?.code === 404 && !/bucket does not exist/i.test(String(err?.message ?? ''))
 }
 
 const gcsClient: ObjectStoreClient = {
@@ -85,7 +92,14 @@ const gcsClient: ObjectStoreClient = {
   },
 
   async remove(target, key) {
-    await bucketFor(target).file(key).delete({ ignoreNotFound: true })
+    // -> Not `ignoreNotFound`, which swallows any 404 and so a missing bucket too
+    try {
+      await bucketFor(target).file(key).delete()
+    } catch (err: any) {
+      if (!isNotFound(err)) {
+        throw err
+      }
+    }
   },
 
   async copy(target, fromKey, toKey) {

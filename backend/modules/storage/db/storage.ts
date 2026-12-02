@@ -149,13 +149,29 @@ const dbStorage: StorageModule = {
           if (!mod) {
             throw new Error(`the ${dest.title} module has no implementation installed`)
           }
-          await mod.putAsset(dest, ref, data)
-          // -> Read back rather than trusted. What follows deletes the only copy, so "the write did
-          //    not throw" is not enough of an assurance to delete anything on.
-          const stored = await mod.getAsset(dest, ref)
-          if (!stored || stored.length !== data.length) {
-            throw new Error(`${dest.title} did not have the file back afterwards`)
+          /*
+            Each destination's outcome is recorded against it here, because nothing else will: the
+            action's own outcome lands on this target, and these writes go straight to the module
+            rather than through the model that records them. `warning` rather than `error`, since
+            the run carries on and the asset simply keeps its database copy.
+          */
+          try {
+            await mod.putAsset(dest, ref, data)
+            // -> Read back rather than trusted. What follows deletes the only copy, so "the write
+            //    did not throw" is not enough of an assurance to delete anything on.
+            const stored = await mod.getAsset(dest, ref)
+            if (!stored || stored.length !== data.length) {
+              throw new Error(`${dest.title} did not have the file back afterwards`)
+            }
+          } catch (err: any) {
+            await WIKI.models.storage.recordState(
+              dest,
+              'warning',
+              `Could not offload ${ref.fileName}: ${err.message}`
+            )
+            throw err
           }
+          await WIKI.models.storage.recordState(dest, 'healthy')
         }
       } catch (err: any) {
         failed++

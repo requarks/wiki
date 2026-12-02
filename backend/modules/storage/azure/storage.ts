@@ -81,9 +81,20 @@ async function delegationKeyFor(target: StorageTarget): Promise<any> {
   return key
 }
 
-/** Whether the service is telling us the blob simply is not there. */
+/**
+ * Whether the service is telling us the blob simply is not there.
+ *
+ * A missing container answers 404 as well, and is no such thing: it is a target that cannot hold
+ * anything. `containerFor` creates the container on first use, but caches that, so one deleted
+ * afterwards is only ever met here. The code comes from the `x-ms-error-code` header, so a HEAD
+ * request carries it too.
+ */
 function isNotFound(err: any): boolean {
-  return err?.statusCode === 404 || err?.details?.errorCode === 'BlobNotFound'
+  const code = err?.details?.errorCode ?? err?.code
+  if (code === 'ContainerNotFound') {
+    return false
+  }
+  return err?.statusCode === 404 || code === 'BlobNotFound'
 }
 
 const azureClient: ObjectStoreClient = {
@@ -109,14 +120,21 @@ const azureClient: ObjectStoreClient = {
   },
 
   async remove(target, key) {
+    // -> `deleteIfExists` only swallows `BlobNotFound`, so a missing container already throws
     await (await containerFor(target)).getBlockBlobClient(key).deleteIfExists()
   },
 
   async copy(target, fromKey, toKey) {
     const container = await containerFor(target)
     const source = container.getBlockBlobClient(fromKey)
-    if (!(await source.exists())) {
-      return false
+    // -> Not `exists()`, which answers false for any 404 and so for a missing container too
+    try {
+      await source.getProperties()
+    } catch (err: any) {
+      if (isNotFound(err)) {
+        return false
+      }
+      throw err
     }
     // -> Server-side, and awaited: the destination has to be complete before the caller deletes the
     //    source, and `beginCopyFromURL` is only a promise that the copy has *started*

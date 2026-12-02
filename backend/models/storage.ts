@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { load } from 'js-yaml'
 import { and, asc, desc, eq, getTableColumns, inArray, lt } from 'drizzle-orm'
+import { isEqual } from 'es-toolkit/predicate'
 import {
   CustomError,
   dataPathRoot,
@@ -1149,6 +1150,17 @@ class Storage {
     }
     if (patch.config !== undefined) {
       values.config = this.buildConfig(target.module, patch.config, target.config)
+      // -> The recorded state is how the OLD configuration behaved, and says nothing about the new
+      //    one — a bucket that did not exist goes on reading as an error after it has been fixed. So a
+      //    changed configuration starts over as a new target does, with nothing asked of it yet.
+      //    Compared because the whole form is sent back on any save, configuration changed or not.
+      if (!isEqual(values.config, target.config)) {
+        values.state = {
+          status: 'healthy',
+          message: '',
+          updatedAt: null
+        } satisfies StorageTargetState
+      }
     }
     if (Object.keys(values).length < 1) {
       return false
@@ -1606,6 +1618,9 @@ class Storage {
       try {
         const data = await mod.getAsset(target, ref)
         if (data) {
+          // -> Only bytes coming back count as a success, never a null answer: the object stores
+          //    read any 404 as a missing file, and a bucket that does not exist answers 404 too
+          await this.recordState(target, 'healthy')
           if (index > 0) {
             WIKI.logger.debug(
               `Asset ${ref.id} was not on the delivery source and was read from ${target.title}.`

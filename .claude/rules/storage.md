@@ -218,13 +218,31 @@ models rather than in the storage module:
   exactly one file — a target that tried each extension in turn would delete the attachment next door.
 
 **A target's `state` column is how it is behaving, not how it is configured.** `{ status: 'healthy' |
-'warning' | 'error', message, updatedAt }`, written only by `storage.recordState` as the model
+'warning' | 'error', message, updatedAt }`, written by `storage.recordState` as the model
 dispatches to a module, absent from `StorageTargetInput`, and reported by the Status card. `error` is
 a failure that was raised to whoever asked (a refused upload); `warning` is one that was swallowed
 because the request succeeded anyway (a page copy that could not be written). The last operation
 wins — a later success clears an earlier failure, which is what makes a full disk that gets emptied
 stop reporting itself without anybody dismissing anything. Nothing probes a target proactively, so a
 misconfigured one reads healthy until something is actually asked of it.
+
+- **Whatever calls a module records the outcome on that module's target.** The model's dispatch does
+  it for everything ordinary. `executeAction` records the action's outcome on the target that ran it
+  only, so an action that writes to *other* targets records their outcomes itself: `offloadUnchecked`
+  marks each destination `healthy` or `warning` as it writes to it. Skip this and a target stays stuck
+  on an old failure while every write to it succeeds. A read counts as a success only when bytes come
+  back, never when the answer is null, because null only says this target has no such file.
+- **A missing bucket is a failure, never a missing file.** Both answer 404, and each object store's
+  `isNotFound` tells them apart (S3 `NoSuchBucket`, Azure `ContainerNotFound`, GCS by the message,
+  the one place nothing better is offered) so that `get`, `copy` and `remove` throw for the bucket.
+  Read as a missing file, a deleted bucket would send every reader on to the next target and record
+  nothing. That is also why Azure's `copy` asks `getProperties` rather than `exists()`, and GCS's
+  `remove` does not pass `ignoreNotFound`: both treat any 404 as a missing file.
+- **A changed configuration starts the state over.** `updateTarget` writes the never-asked state a new
+  target is created with (`healthy`, no timestamp) when the stored config actually differs, which is
+  the one write of `state` outside `recordState`. The old outcome describes the old bucket or
+  credentials, not the new ones. The form sends the whole config back on every save, so the
+  comparison is what keeps an unrelated save from wiping a real error.
 
 **The git target is the disk target plus history and a remote.** Same tree, same helpers, and then:
 

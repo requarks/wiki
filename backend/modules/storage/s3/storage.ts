@@ -94,8 +94,18 @@ function signingTargetFor(
   }
 }
 
-/** Whether the store is telling us the key simply is not there. */
+/**
+ * Whether the store is telling us the key simply is not there.
+ *
+ * A missing bucket answers 404 as well, and is no such thing: it is a target that cannot hold
+ * anything, and read as a missing file it would send every reader on to the next target with
+ * nothing recorded against this one. So any 404 counts except the one that names the bucket. Any,
+ * rather than `NoSuchKey` alone, because not every compatible store sends a code with it.
+ */
 function isNotFound(err: any): boolean {
+  if (err?.name === 'NoSuchBucket') {
+    return false
+  }
   return (
     err?.name === 'NoSuchKey' || err?.name === 'NotFound' || err?.$metadata?.httpStatusCode === 404
   )
