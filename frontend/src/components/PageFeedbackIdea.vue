@@ -263,7 +263,9 @@ function changeStatus() {
     componentProps: {
       pageId: pageStore.id,
       current: feedback.value.status,
-      canComment: canComment.value
+      canComment: canComment.value,
+      boardCategories: feedback.value.board.categories,
+      categories: categories.value.map((category) => category.tag)
     }
   }).onOk(async ({ comment }) => {
     await pageStore.pageLoad({ id: pageStore.id })

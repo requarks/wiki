@@ -53,6 +53,22 @@
         <div class="text-caption text-grey-6 mt-4" v-else>
           {{ t('common.feedback.statusNoComment') }}
         </div>
+        <!--
+          The idea's categories, beside its status: moving an idea on is often refiling it too. The
+          same field as the submission form's, which a moderator is always offered.
+        -->
+        <w-select
+          v-if="boardCategories.length > 0"
+          class="mt-4"
+          dense
+          multiple
+          use-chips
+          emit-value
+          map-options
+          hide-bottom-space
+          :label="t('common.feedback.fieldCategories')"
+          :options="categoryOptions"
+          v-model="state.categories" />
       </w-card-section>
       <w-card-actions class="card-actions">
         <w-space />
@@ -78,7 +94,7 @@
 </template>
 
 <script setup>
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
@@ -92,9 +108,12 @@ import { useSiteStore } from '@/stores/site'
 import FeedbackMarkdownField from '@/components/FeedbackMarkdownField.vue'
 
 /**
- * Moving an idea on a feedback board to another status, with a comment saying why if there is one.
+ * Moving an idea on a feedback board to another status, with a comment saying why if there is one,
+ * and refiling it under other categories while at it.
  *
- * One request for both (`PUT …/feedback/ideas/:id/status`): the server posts the comment in the same
+ * The categories go first, through the submission form's edit route (`PATCH …/feedback/ideas/:id`)
+ * and only when they changed, since that writes a page version. One request for the status and its
+ * comment (`PUT …/feedback/ideas/:id/status`): the server posts the comment in the same
  * transaction as it writes the status, so neither can happen without the other. Without a comment
  * nothing appears in the discussion; the change is in the audit log regardless.
  *
@@ -115,6 +134,16 @@ const props = defineProps({
   canComment: {
     type: Boolean,
     default: false
+  },
+  /** `{ tag, label }` of every category the board files ideas under, in the board's order. */
+  boardCategories: {
+    type: Array,
+    default: () => []
+  },
+  /** The tags of the board's categories the idea is filed under now. */
+  categories: {
+    type: Array,
+    default: () => []
   }
 })
 
@@ -129,8 +158,20 @@ const { t } = useI18n()
 const state = reactive({
   status: null,
   comment: '',
+  categories: [...props.categories],
   busy: false
 })
+
+const categoryOptions = computed(() =>
+  props.boardCategories.map((category) => ({ value: category.tag, label: category.label }))
+)
+
+/** Whether the categories picked differ from the ones the idea is filed under, order aside. */
+const categoriesChanged = computed(
+  () =>
+    state.categories.length !== props.categories.length ||
+    state.categories.some((tag) => !props.categories.includes(tag))
+)
 
 /** Whether a status wears the ring: the one picked, or where the idea is while nothing has been. */
 function isRinged(status) {
@@ -140,6 +181,11 @@ function isRinged(status) {
 async function save() {
   state.busy = true
   try {
+    if (categoriesChanged.value) {
+      await API_CLIENT.patch(`sites/${siteStore.id}/feedback/ideas/${props.pageId}`, {
+        json: { categories: state.categories }
+      }).json()
+    }
     const comment = props.canComment ? state.comment.trim() : ''
     const resp = await API_CLIENT.put(
       `sites/${siteStore.id}/feedback/ideas/${props.pageId}/status`,
