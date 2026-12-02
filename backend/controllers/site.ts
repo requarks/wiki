@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { siteAssetRenditions } from '../models/sites.ts'
 import type { SiteAssetKind, SiteAssetRendition } from '../models/sites.ts'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 
 /**
  * What is served for each of a site's images while nobody has uploaded one. The keys are the names
@@ -37,6 +37,40 @@ const SITE_ASSET_CACHE = 'public, no-cache'
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 /**
+ * Replies with an image a site's administrator uploaded, or returns `null` without touching the reply
+ * when there is none — what stands in for it is the caller's to decide. Shared by the `/_site` routes
+ * and the root `/favicon.ico` (`controllers/rootFiles.ts`), which answer with the same bytes.
+ */
+export async function sendUploadedSiteAsset(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  site: any,
+  kind: SiteAssetKind | SiteAssetRendition
+): Promise<FastifyReply | null> {
+  // -> The flag lives in the cached site config, so a site that has uploaded nothing — which is
+  //    every site until an administrator says otherwise — never touches the database here
+  const asset = site.config.assets?.[kind] ? await WIKI.models.sites.getAsset(site.id, kind) : null
+  if (!asset) {
+    return null
+  }
+
+  const etag = `"${crypto.createHash('sha1').update(asset.data).digest('hex')}"`
+  reply.header('ETag', etag)
+  reply.header('Cache-Control', SITE_ASSET_CACHE)
+  // -> The bytes were uploaded, so the browser must take the type at its word rather than looking
+  //    for something more interesting in them
+  reply.header('X-Content-Type-Options', 'nosniff')
+  if (asset.mime === svgMimeType) {
+    reply.header('Content-Security-Policy', SVG_CSP)
+  }
+  if (req.headers['if-none-match'] === etag) {
+    return reply.code(304).send()
+  }
+
+  return reply.type(asset.mime).send(asset.data)
+}
+
+/**
  * _site Routes
  */
 async function routes(app: FastifyInstance) {
@@ -64,31 +98,13 @@ async function routes(app: FastifyInstance) {
         return reply.badRequest('Invalid Site Resource')
       }
 
-      // -> The flag lives in the cached site config, so a site that has uploaded nothing — which is
-      //    every site until an administrator says otherwise — never touches the database here
-      const asset = site.config.assets?.[kind]
-        ? await WIKI.models.sites.getAsset(site.id, kind)
-        : null
-      if (!asset) {
-        return fallback
-          ? replyWithFile(reply, path.join(WIKI.ROOTPATH, fallback))
-          : reply.notFound('Site resource not found')
+      const sent = await sendUploadedSiteAsset(req, reply, site, kind)
+      if (sent) {
+        return sent
       }
-
-      const etag = `"${crypto.createHash('sha1').update(asset.data).digest('hex')}"`
-      reply.header('ETag', etag)
-      reply.header('Cache-Control', SITE_ASSET_CACHE)
-      // -> The bytes were uploaded, so the browser must take the type at its word rather than looking
-      //    for something more interesting in them
-      reply.header('X-Content-Type-Options', 'nosniff')
-      if (asset.mime === svgMimeType) {
-        reply.header('Content-Security-Policy', SVG_CSP)
-      }
-      if (req.headers['if-none-match'] === etag) {
-        return reply.code(304).send()
-      }
-
-      return reply.type(asset.mime).send(asset.data)
+      return fallback
+        ? replyWithFile(reply, path.join(WIKI.ROOTPATH, fallback))
+        : reply.notFound('Site resource not found')
     }
   )
 }

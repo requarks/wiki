@@ -2,6 +2,10 @@ import { chunk } from 'es-toolkit/array'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { SitemapPage } from '../models/pages.ts'
 import { originOf } from '../helpers/common.ts'
+import { sendUploadedSiteAsset } from './site.ts'
+import crypto from 'node:crypto'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 
 /**
  * The sitemap protocol's own ceiling: 50,000 URLs, and 50MB uncompressed, per file. Past it the
@@ -51,6 +55,19 @@ function locOf(origin: string, siteId: string, page: SitemapPage): string {
   return xmlEscape(
     `${origin}${encodeURI(WIKI.models.pages.urlFor(siteId, page.locale, page.path))}`
   )
+}
+
+/**
+ * The built-in `favicon.ico`, read on first use and held from then on: it is part of the build, so it
+ * cannot change under a running server. Its ETag lets it be revalidated as cheaply as an upload is.
+ */
+let defaultFavicon: Promise<{ data: Buffer; etag: string }> | null = null
+function loadDefaultFavicon() {
+  defaultFavicon ??= fs.readFile(path.join(WIKI.ROOTPATH, 'assets/favicon.ico')).then((data) => ({
+    data,
+    etag: `"${crypto.createHash('sha1').update(data).digest('hex')}"`
+  }))
+  return defaultFavicon
 }
 
 /** W3C datetime, which is what `<lastmod>` takes. Seconds: a crawler has no use for the nanoseconds. */
@@ -159,17 +176,18 @@ function sendXml(reply: FastifyReply, body: string) {
 }
 
 /**
- * Root file routes: `robots.txt` and `sitemap.xml`.
+ * Root file routes: `robots.txt`, `sitemap.xml` and `favicon.ico`.
  *
- * The two files a crawler asks for at the root by convention rather than because the wiki has a page
+ * The three files a crawler asks for at the root by convention rather than because the wiki has a page
  * there — which is why they are registered at the root rather than under one of the server's own
- * prefixes, and why `RESERVED_ROOT_FILES` holds both names: without that, the SEO hook would treat
- * `/sitemap.xml` as a page path and send a crawler off to the site's locale prefix, and `/robots.txt`
- * would be redirected to the page `robots`, `txt` being a page extension on a default site.
- * (`favicon.ico` is the third such name and is served by `@fastify/favicon`.)
+ * prefixes, and why `RESERVED_ROOT_FILES` holds all three names: without that, the SEO hook would
+ * treat `/sitemap.xml` as a page path and send a crawler off to the site's locale prefix, and
+ * `/robots.txt` would be redirected to the page `robots`, `txt` being a page extension on a default
+ * site.
  *
- * Both are public, both answer for whichever site the request's host resolves to, and both are driven
- * by that site's own settings in the admin area's **General → SEO** card.
+ * All three are public and answer for whichever site the request's host resolves to. The first two are
+ * driven by that site's own settings in the admin area's **General → SEO** card, the favicon by the
+ * one uploaded under **General → Site Branding**.
  */
 async function routes(app: FastifyInstance) {
   /**
@@ -253,6 +271,36 @@ async function routes(app: FastifyInstance) {
       return reply.notFound()
     }
     return sendXml(reply, renderUrlset(origin, site.id, parts[part - 1]!, pages))
+  })
+
+  /**
+   * favicon.ico
+   *
+   * The site's uploaded favicon — the same bytes as `/_site/current/favicon`, which is what the app
+   * shell's `<link rel="icon">` points to. Served here as well because a crawler (Google's included)
+   * looks for `/favicon.ico` regardless of what the page links. It goes out with its real type — PNG,
+   * or SVG as uploaded — not as an ICO: the name is a convention, and everything that asks for it
+   * reads the `Content-Type`.
+   *
+   * The built-in `favicon.ico` while the site has uploaded none, or when the host resolves to no site.
+   * Both are revalidated on every use (`no-cache` + ETag), so an upload replaces the default at once
+   * rather than once a browser's cached copy expires.
+   */
+  app.get('/favicon.ico', async (req, reply) => {
+    const site = await WIKI.models.sites.getSiteByHostname({ hostname: req.hostname })
+    if (site) {
+      const sent = await sendUploadedSiteAsset(req, reply, site, 'favicon')
+      if (sent) {
+        return sent
+      }
+    }
+
+    const { data, etag } = await loadDefaultFavicon()
+    reply.header('ETag', etag).header('Cache-Control', 'public, no-cache')
+    if (req.headers['if-none-match'] === etag) {
+      return reply.code(304).send()
+    }
+    return reply.type('image/x-icon').send(data)
   })
 }
 

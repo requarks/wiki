@@ -23,10 +23,11 @@ path in silence.
   `/_icons/<prefix>/<name>.svg`). Public and cached hard — see [Icons](../.claude/rules/icons.md). `blocks.ts` serves
   compiled blocks under `/_blocks`, from the built tree or from an imported package depending on the
   block and the site — see [Distributing a block](../.claude/rules/distributing-blocks.md).
-  `rootFiles.ts` is the exception that registers at the root rather than under a prefix: `robots.txt`
-  and `sitemap.xml`, the two names in `RESERVED_ROOT_FILES` a crawler asks for by convention, both
-  driven by the site's **General → SEO** settings. The sitemap lists what the GUESTS group may read
-  and nothing else.
+  `rootFiles.ts` is the exception that registers at the root rather than under a prefix: `robots.txt`,
+  `sitemap.xml` and `favicon.ico`, the names in `RESERVED_ROOT_FILES` a crawler asks for by
+  convention. The first two are driven by the site's **General → SEO** settings, and the sitemap
+  lists what the GUESTS group may read and nothing else; `favicon.ico` is the site's uploaded favicon
+  (the same bytes as `/_site/current/favicon`), or the built-in one while none is uploaded.
 - `mcp/` — the Model Context Protocol server's protocol layer and tools, served by `controllers/mcp.ts`
   at `/_mcp`. See [MCP server](../.claude/rules/mcp.md).
 - `core/` — long-lived singletons: `config.ts` (yml + db-backed settings), `db.ts` (pg pool, Drizzle

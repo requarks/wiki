@@ -14,7 +14,6 @@ import fastify from 'fastify'
 import fastifyCompress from '@fastify/compress'
 import fastifyCors from '@fastify/cors'
 import fastifyCookie from '@fastify/cookie'
-import fastifyFavicon from 'fastify-favicon'
 import fastifyFormBody from '@fastify/formbody'
 import fastifyHelmet from '@fastify/helmet'
 import fastifySensible from '@fastify/sensible'
@@ -420,10 +419,6 @@ async function initHTTPServer() {
   // Public Assets
   // ----------------------------------------
 
-  app.register(fastifyFavicon, {
-    path: path.join(WIKI.ROOTPATH, 'assets'),
-    name: 'favicon.ico'
-  })
   const assetsRoot = path.join(WIKI.ROOTPATH, 'assets/_assets')
   // -> The frontend's renderer entry keeps a fixed name (see `frontend/vite.config.js`) but does
   //    nothing except import a hashed chunk, so a copy held across an upgrade names a chunk that is
@@ -905,9 +900,9 @@ async function initHTTPServer() {
   app.register(import('./controllers/thumb.ts'), { prefix: '/_thumb' })
   app.register(import('./controllers/user.ts'), { prefix: '/_user' })
 
-  // -> At the root and with no prefix of their own: `robots.txt` and `sitemap.xml` are names a crawler
-  //    asks for by convention, the same way `favicon.ico` is, and `RESERVED_ROOT_FILES` is what keeps
-  //    the SEO hook above from mistaking either for a page path
+  // -> At the root and with no prefix of their own: `robots.txt`, `sitemap.xml` and `favicon.ico` are
+  //    names a crawler asks for by convention, and `RESERVED_ROOT_FILES` is what keeps the SEO hook
+  //    above from mistaking any of them for a page path
   app.register(import('./controllers/rootFiles.ts'))
 
   // ----------------------------------------
