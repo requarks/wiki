@@ -314,6 +314,26 @@
                       :aria-label="t('admin.utilities.dokuwikiImport.conversion')" />
                   </w-item-section>
                 </w-item>
+                <w-item>
+                  <blueprint-icon icon="pen" />
+                  <w-item-section>
+                    <w-item-label>{{ t('admin.utilities.dokuwikiImport.editor') }}</w-item-label>
+                    <w-item-label caption>{{
+                      t('admin.utilities.dokuwikiImport.editorHint')
+                    }}</w-item-label>
+                  </w-item-section>
+                  <w-item-section side>
+                    <w-select
+                      dense
+                      emit-value
+                      map-options
+                      style="min-width: 220px"
+                      v-model="pageEditor"
+                      :options="editorOptions"
+                      :disabled="isBusy || state.htmlConversion === 'html'"
+                      :aria-label="t('admin.utilities.dokuwikiImport.editor')" />
+                  </w-item-section>
+                </w-item>
               </w-card>
             </template>
 
@@ -430,6 +450,8 @@ const state = reactive({
   },
   overwrite: false,
   htmlConversion: 'markdown',
+  /** `visual` or `markdown`. Raw HTML is always `markdown`, which `pageEditor` shows. */
+  editor: 'visual',
   log: [],
   /** `idle`, `reading` (the source), `running` (the import), `done` or `failed`. */
   phase: 'idle',
@@ -455,6 +477,19 @@ const conversionOptions = computed(() => [
   { value: 'markdown', label: t('admin.utilities.dokuwikiImport.conversionMarkdown') },
   { value: 'html', label: t('admin.utilities.dokuwikiImport.conversionHtml') }
 ])
+
+const editorOptions = computed(() => [
+  { value: 'visual', label: t('admin.utilities.dokuwikiImport.editorVisual') },
+  { value: 'markdown', label: t('admin.utilities.dokuwikiImport.editorMarkdown') }
+])
+
+/** The editor pages land in: raw HTML has only the one that can hold it. */
+const pageEditor = computed({
+  get: () => (state.htmlConversion === 'html' ? 'markdown' : state.editor),
+  set: (value) => {
+    state.editor = value
+  }
+})
 
 const contentEntries = computed(() => [
   { key: 'history', label: t('admin.utilities.dokuwikiImport.history') },
@@ -695,6 +730,7 @@ async function startImport() {
       ],
       overwrite: state.overwrite,
       htmlConversion: state.htmlConversion,
+      editor: pageEditor.value,
       users: Object.entries(state.authorMap).map(([sourceId, user]) => ({
         sourceId,
         userId: user.id

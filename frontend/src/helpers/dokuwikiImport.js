@@ -409,6 +409,7 @@ export async function runDokuwikiImport({
   includes,
   overwrite,
   htmlConversion,
+  editor,
   users,
   log,
   onProgress
@@ -444,6 +445,7 @@ export async function runDokuwikiImport({
       includes,
       overwrite,
       htmlConversion,
+      editor,
       users
     }
   }).json()

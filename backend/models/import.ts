@@ -319,6 +319,8 @@ export interface ImportSession {
   includes: ImportContentKind[]
   overwrite: boolean
   htmlConversion: 'markdown' | 'html'
+  /** The editor a DokuWiki import's pages are filed under — see `importSessions.editor`. */
+  editor: 'visual' | 'markdown'
   state: 'open' | 'finished' | 'failed'
   progress: Record<string, number>
   warnings: string[]
@@ -706,6 +708,7 @@ class Import {
     includes,
     overwrite,
     htmlConversion,
+    editor,
     users,
     actorId
   }: {
@@ -715,6 +718,7 @@ class Import {
     includes: string[]
     overwrite: boolean
     htmlConversion?: string
+    editor?: string
     /**
      * Which account here each author in the source is, as the operator settled it — for a source
      * that brings no accounts of its own (Confluence). Remembered as the `user` id map, which is what
@@ -781,6 +785,8 @@ class Import {
         // -> Anything but the explicit opt-out converts, which is the recommended answer and the one
         //    that leaves a wiki its authors can still edit
         htmlConversion: htmlConversion === 'html' ? 'html' : 'markdown',
+        // -> Raw HTML has only the one editor that can hold it, regardless of what was asked for
+        editor: htmlConversion === 'html' || editor === 'markdown' ? 'markdown' : 'visual',
         actorId
       })
       .returning()

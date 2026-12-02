@@ -240,8 +240,8 @@ class DokuwikiImport {
    * draws the title above the page; `title` is what to call a page with no heading. Its tags are what
    * the tag plugin named.
    *
-   * Converted to markdown and filed under the visual editor, or kept as HTML under the markdown editor
-   * — the session's `htmlConversion`, as for Confluence.
+   * Converted to markdown, or kept as HTML — the session's `htmlConversion`, as for Confluence — and
+   * filed under the session's `editor`, which `createSession` holds to `markdown` for HTML.
    */
   async #pagesStream(
     session: ImportSession,
@@ -252,7 +252,7 @@ class DokuwikiImport {
     const losses = newDokuwikiLosses()
     const codeLosses = new Map<string, Set<string>>()
     const markdown = session.htmlConversion !== 'html'
-    const editor = markdown ? 'visual' : 'markdown'
+    const editor = session.editor
     const locale = WIKI.models.importer.primaryLocaleOf(target.siteId)
     const converted = await this.#convertBatch(
       session,
@@ -405,7 +405,7 @@ class DokuwikiImport {
   ): Promise<IngestResult> {
     const warnings: string[] = []
     const markdown = session.htmlConversion !== 'html'
-    const editor = markdown ? 'visual' : 'markdown'
+    const editor = session.editor
     const locale = WIKI.models.importer.primaryLocaleOf(target.siteId)
     const pageMap = await WIKI.models.importer.resolveIds(
       session.id,

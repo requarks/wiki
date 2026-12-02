@@ -28,6 +28,10 @@ paths:
   single newline as a break, reads `[[` as a wiki link and `<x>` as HTML, and `htmlToMarkdown` already
   escapes all of that. A rule that only makes sense for DokuWiki belongs in `dokuwikiSyntax.ts`; one
   added to `htmlToMarkdown` must be the inverse of a render (footnotes, sub/sup, span tables were).
+- **The editor is the operator's choice** (`importSessions.editor`, `visual` or `markdown`), separate
+  from the page format: converted markdown is the same text under either and renders the same, so
+  the choice decides only which editor opens the page. Raw HTML is always `markdown` —
+  `createSession` holds it there, so a stream reads `session.editor` and nothing else.
 - **A link to a page not in the import points where it would be** (the nearest known namespace's
   folder plus the rest of the id), so following it offers to create it — DokuWiki's red links work
   the same way. Counted as `missingPages`, not as a loss.

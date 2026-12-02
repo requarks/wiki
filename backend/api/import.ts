@@ -82,6 +82,7 @@ async function routes(app: FastifyInstance) {
       includes: string[]
       overwrite?: boolean
       htmlConversion?: string
+      editor?: string
       users?: Array<{ sourceId: string; userId: string }>
     }
   }>(
@@ -132,6 +133,13 @@ async function routes(app: FastifyInstance) {
               description:
                 'What to do with a page 2.x wrote as HTML — its WYSIWYG and code editors, which 3.x has no equivalent of — or with every page of a Confluence, DokuWiki or XWiki import, which arrives as HTML once converted. `markdown` converts it and files it under the visual editor, so it stays editable the way it was written. `html` keeps the HTML exactly as it stands: it renders identically, but the page is only editable as source.'
             },
+            editor: {
+              type: 'string',
+              enum: ['visual', 'markdown'],
+              default: 'visual',
+              description:
+                'The editor a DokuWiki import files its pages under once they are converted to markdown. Both render the same markdown identically; `visual` edits the formatted page directly, `markdown` edits the markdown source beside a preview. Ignored when `htmlConversion` is `html`, which always lands in the markdown editor, and by every other source.'
+            },
             users: {
               type: 'array',
               maxItems: 100000,
@@ -162,6 +170,7 @@ async function routes(app: FastifyInstance) {
         includes: req.body.includes,
         overwrite: req.body.overwrite === true,
         htmlConversion: req.body.htmlConversion,
+        editor: req.body.editor,
         users: req.body.users,
         actorId: req.session?.user?.id ?? null
       })

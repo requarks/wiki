@@ -728,6 +728,13 @@ export const importSessions = pgTable(
      * the alternative is a wiki nobody can edit visually again.
      */
     htmlConversion: varchar({ length: 16 }).notNull().default('markdown'),
+    /**
+     * The editor a DokuWiki import files its converted pages under: `visual` or `markdown`. Both
+     * store the same markdown and render it through the same pipeline, so it decides only which
+     * editor opens the page. Always `markdown` when `htmlConversion` is `html`, since the visual
+     * editor cannot hold raw HTML.
+     */
+    editor: varchar({ length: 16 }).notNull().default('visual'),
     state: importSessionStateEnum().notNull().default('open'),
     /** `{ <stream>: <records written> }`, which is what a resumed tab reads to find its place. */
     progress: jsonb().notNull().default({}),
