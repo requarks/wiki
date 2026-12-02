@@ -1,7 +1,7 @@
 /**
  * Delete the live notes nobody has written anything in for a day — see
  * `liveNotes.purgeUntouched`. A note costs nothing to make, by visiting `/n` or any `/n/<key>`
- * nobody has used yet, so the mistakes would otherwise pile up in every creator's My Live Notes.
+ * nobody has used yet, so the mistakes would otherwise pile up in every creator's My Notes.
  */
 export async function task(): Promise<void> {
   WIKI.logger.info('Purging untouched live notes...')

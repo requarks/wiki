@@ -5,6 +5,27 @@ import { clearBufferForUser } from '@/helpers/editorBuffer'
 
 import { useSiteStore } from './site'
 
+/** Where a guest's appearance is kept. Per browser, as the interface locale is (`stores/common.js`). */
+const GUEST_APPEARANCE_KEY = 'appearance'
+
+const APPEARANCE_VALUES = ['site', 'dark', 'light']
+
+/**
+ * The appearance this browser chose while signed out, or the site's own where it chose none.
+ *
+ * Read only for a guest: a signed-in user's appearance is their profile's, and this one is left where it
+ * is for whenever they sign out again. A browser blocking site data throws on merely reading
+ * `localStorage`, and this runs while the store is created, where a throw leaves the app unmounted.
+ */
+function storedGuestAppearance() {
+  try {
+    const stored = localStorage.getItem(GUEST_APPEARANCE_KEY)
+    return APPEARANCE_VALUES.includes(stored) ? stored : 'site'
+  } catch {
+    return 'site'
+  }
+}
+
 const pad = (value) => String(value).padStart(2, '0')
 
 /**
@@ -101,7 +122,8 @@ export const useUserStore = defineStore('user', {
     timezone: '',
     dateFormat: 'YYYY-MM-DD',
     timeFormat: '12h',
-    appearance: 'site',
+    // -> A guest's until `bootstrap` says otherwise, so a signed-out reader's theme is right from the start
+    appearance: storedGuestAppearance(),
     cvd: 'none',
     reduceMotion: false,
     underlineLinks: false,
@@ -198,7 +220,8 @@ export const useUserStore = defineStore('user', {
         timezone: '',
         dateFormat: 'YYYY-MM-DD',
         timeFormat: '12h',
-        appearance: 'site',
+        // -> What this browser chose while signed out, which the session it is leaving never touched
+        appearance: storedGuestAppearance(),
         cvd: 'none',
         reduceMotion: false,
         underlineLinks: false,
@@ -217,6 +240,37 @@ export const useUserStore = defineStore('user', {
         */
         profileLoaded: true
       })
+    },
+    /**
+     * Apply an appearance and remember it: on the profile when signed in, in this browser otherwise.
+     *
+     * Applied at once and saved behind it -- `App.vue` watches `appearance`, so the theme flips on the
+     * click rather than on the reply. A profile save that fails puts the previous choice back and
+     * throws, so the screen never shows a preference the next load will not.
+     */
+    async saveAppearance(appearance) {
+      const previous = this.appearance
+      this.appearance = appearance
+      if (!this.authenticated) {
+        try {
+          localStorage.setItem(GUEST_APPEARANCE_KEY, appearance)
+        } catch {
+          // -> Refused storage costs remembering the choice, not making it
+        }
+        return
+      }
+      try {
+        const resp = await API_CLIENT.put('users/profile', { json: { appearance } }).json()
+        if (!resp?.ok) {
+          throw new Error(resp?.message || 'An unexpected error occured')
+        }
+      } catch (err) {
+        // -> Only if nothing else has changed it since: a second click already in flight wins
+        if (this.appearance === appearance) {
+          this.appearance = previous
+        }
+        throw err
+      }
     },
     getAccessibleColor(base, hexBase) {
       return getAccessibleColor(base, hexBase, this.cvd)

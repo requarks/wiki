@@ -4,7 +4,10 @@ paths:
   - "backend/api/liveNotes.ts"
   - "backend/core/collab.ts"
   - "frontend/src/pages/LiveNote.vue"
-  - "frontend/src/pages/ProfileLiveNotes.vue"
+  - "frontend/src/pages/LiveNoteHistory.vue"
+  - "frontend/src/helpers/liveNoteHistory.js"
+  - "frontend/src/composables/newLiveNote.js"
+  - "frontend/src/composables/myLiveNotes.js"
   - "frontend/src/layouts/LiveNoteLayout.vue"
   - "frontend/src/components/LiveNote*.vue"
   - "frontend/src/stores/liveNote.js"
@@ -30,18 +33,28 @@ under its `noteKey` prop. The site switch is `features.liveNotes` (on by default
   placeholder id); a guest is never handed the Editor, Publish to Page, or an image upload.
 
 - **Not a page.** No tree entry, no path for a page rule to match, no render, no save. The key is the credential: 24
-  characters from `crypto` (~143 bits) for a note made at `/n`, or whatever somebody typed — visiting
+  characters from `crypto` (~143 bits) for a note made at `/n` or with New Live Note (`composables/newLiveNote.js`), or whatever somebody typed — visiting
   `/n/<key>` for a key no note on the site has yet creates one under it (1–64 of `[A-Za-z0-9_-]`,
   never `_` first, case-sensitive, unique per site; `KEY_PATTERN`, mirrored as `NOTE_KEY_PATTERN` in
   `stores/liveNote.js`). The underscore is there for HedgeDoc's URLs; keeping it off the first
   character is what leaves `notes/_access` and `notes/_resolve` unambiguous, so don't relax that. Only a navigation creates, and only for somebody holding `write:notes` — anybody
   else is told there is no such note: a note deleted under its readers reloads as gone.
   Either way it never goes in a log or an audit entry (record `noteId`), nor in
-  any listing but its creator's own: **Profile → My Live Notes** (`GET /sites/:siteId/notes`,
+  any listing but its creator's own: **My Notes** at `/_notes` (`GET /sites/:siteId/notes`,
   `liveNotes.listByCreator`) lists only the notes the caller created, whose keys they already hold. Beyond the key, `liveNotes.rightsFor` is the only thing that decides access. Owners (the
   creator while they hold `write:notes`, plus `manage:system`) can always do everything, and everybody
   else gets what `access` allows (`editable` / `locked` / `private`) within their own `read:notes` /
   `write:notes`. Every route and the socket ask it; nothing works it out for itself.
+- **`/_notes` is this browser's recent notes** (`LiveNoteHistory.vue`), HedgeDoc's history, linked as
+  Notes from the header's Library menu for a session holding `read:notes` (`liveNoteStore.canRead`): the New Live Note button, then
+  a card per note opened here — its title, how long ago it was last opened and when — pinned first,
+  then most recent first. It lives in `localStorage` alone, per site (`helpers/liveNoteHistory.js`,
+  capped at 30, the oldest unpinned going first), never on the server, since a listing of keys by who
+  visited them is exactly what the rule above forbids. `LiveNote.vue` records a visit once a note
+  loads, follows its title while it is open, and drops a note found gone or deleted. A signed-in
+  reader gets a second tab there, My Notes (`?tab=mine`): the notes they created, from the server,
+  through `composables/myLiveNotes.js`. It replaced the profile's My Live Notes, whose old URL
+  `/_profile/notes` redirects to it.
 - **The collaboration room is the storage.** A note room (id `note:<noteId>`) persists its Yjs
   document through `liveNotes.persist`: 2s after the last edit, at least every 10s while typing goes
   on, and once more when it closes. It writes under the row lock and merges into what is stored,

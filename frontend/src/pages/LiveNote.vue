@@ -237,6 +237,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
 import { fileSave } from 'browser-fs-access'
+import { debounce } from 'es-toolkit/function'
 
 import { isCollabActive, startCollabSession, stopCollabSession } from '@/composables/collab'
 import { useDark } from '@/composables/dark'
@@ -249,6 +250,7 @@ import { apiErrorMessage } from '@/helpers/apiError'
 import { assetPath, pastedAssetFolder } from '@/helpers/assets'
 import { copyToClipboard } from '@/helpers/clipboard'
 import { relativeDate } from '@/helpers/datetime'
+import { forgetNote, recordVisit, updateTitle } from '@/helpers/liveNoteHistory'
 import { loginLocation } from '@/helpers/loginRedirect'
 
 import CollabPresence from '@/components/CollabPresence.vue'
@@ -269,7 +271,8 @@ import { useUserStore } from '@/stores/user'
  * A live note, at `/n/<key>`: the Markdown editor on a document that whoever holds the URL is writing
  * in at the same time, and that stores itself as it changes. `/n` alone creates one and replaces
  * itself with its URL. Opening one takes `read:notes` -- which a guest may hold, and then only ever
- * reads -- and writing in one or creating one `write:notes`.
+ * reads -- and writing in one or creating one `write:notes`. Every note opened here goes into this
+ * browser's list of recent notes at `/_notes` (`helpers/liveNoteHistory.js`).
  *
  * Everything that makes it a note rather than a page is somewhere else. The server's half is
  * `models/liveNotes.ts` and the note room in `core/collab.ts`; the editor's is its `noteKey` prop.
@@ -522,6 +525,24 @@ watch(
 )
 
 /*
+  The note's title into this browser's history as it changes -- typed here or by somebody else -- so
+  that the list at `/_notes` names the note as it was last seen. Settled first, since the title follows
+  every keystroke in a heading, and carrying the key it was read with, since the note may have been
+  left by the time it is written.
+*/
+const rememberTitle = debounce(([key, title]) => {
+  updateTitle(siteStore.id, key, title)
+}, 1000)
+watch(
+  () => (state.status === 'ready' ? [liveNoteStore.key, liveNoteStore.title] : null),
+  (note) => {
+    if (note) {
+      rememberTitle(note)
+    }
+  }
+)
+
+/*
   The note's collaboration session, held here rather than by the editor: the Reader needs it as much,
   and switching between the two must not be a reconnect. Opened as the note is ready -- before either
   view mounts, this watcher running ahead of the render -- and closed as it stops being, which is also
@@ -712,6 +733,7 @@ async function load(key, { createIfMissing = false } = {}) {
     ])
     if (token === loadToken) {
       state.status = 'ready'
+      recordVisit(siteStore.id, { key: liveNoteStore.key, title: liveNoteStore.storedTitle })
     }
   } catch (err) {
     if (token !== loadToken) {
@@ -740,6 +762,8 @@ async function load(key, { createIfMissing = false } = {}) {
           await createUnder(key, token)
         } else {
           state.status = 'notfound'
+          // -> Gone, or never was: either way not something to list at `/_notes` any more
+          forgetNote(siteStore.id, key)
         }
         break
       default:
@@ -891,6 +915,7 @@ function deleteNote() {
     deleting = true
     try {
       await API_CLIENT.delete(`sites/${siteStore.id}/notes/${liveNoteStore.key}`)
+      forgetNote(siteStore.id, liveNoteStore.key)
       notify({ type: 'positive', message: t('liveNote.deleteSuccess') })
       close()
     } catch (err) {
@@ -1080,6 +1105,7 @@ function close() {
 
 onBeforeUnmount(() => {
   clearInterval(clockTimer)
+  rememberTitle.flush()
   loadToken++
   // -> Before the editor goes, which the binding is holding: this hook runs ahead of the children's
   stopCollabSession()

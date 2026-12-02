@@ -368,7 +368,7 @@ class LiveNotes {
   }
 
   /**
-   * A page of the notes one account created on a site, newest first, for Profile → My Live Notes.
+   * A page of the notes one account created on a site, newest first, for the My Notes tab at `/_notes`.
    *
    * The one listing that carries keys, and only because every note in it is the caller's own: its
    * creator holds the key already and can do everything with the note anyway. A listing of anybody

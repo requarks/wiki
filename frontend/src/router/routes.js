@@ -75,6 +75,14 @@ const routes = [
     component: () => import('@/layouts/LiveNoteLayout.vue'),
     children: [{ path: '', component: () => import('@/pages/LiveNote.vue') }]
   },
+  /*
+    The live notes this browser opened recently, kept in its own storage rather than on the server --
+    see `pages/LiveNoteHistory.vue`. A layout of its own, as `/_tags` is.
+  */
+  {
+    path: '/_notes',
+    component: () => import('@/pages/LiveNoteHistory.vue')
+  },
   {
     path: '/_profile',
     component: () => import('@/layouts/ProfileLayout.vue'),
@@ -84,7 +92,8 @@ const routes = [
       { path: 'avatar', component: () => import('@/pages/ProfileAvatar.vue') },
       { path: 'auth', component: () => import('@/pages/ProfileAuth.vue') },
       { path: 'groups', component: () => import('@/pages/ProfileGroups.vue') },
-      { path: 'notes', component: () => import('@/pages/ProfileLiveNotes.vue') },
+      // -> Where a creator's own live notes used to be listed, now the My Notes tab of `/_notes`
+      { path: 'notes', redirect: { path: '/_notes', query: { tab: 'mine' } } },
       { path: 'tokens', component: () => import('@/pages/ProfileTokens.vue') },
       { path: 'notifications', component: () => import('@/pages/ProfileNotifications.vue') }
     ]

@@ -16,15 +16,19 @@
         Active is a raised pill: a light fill lifted off the track by a shadow, with the label at
         full strength and half a step bolder. Inactive carries its state in the ink alone -- a
         faded-out pill would still read as a pill, which is what makes the active one legible.
+
+        The inactive ink is 60%, not less: at 45% a label on the light track came out near 3.3:1,
+        under the 4.5:1 text needs, and read as disabled rather than as merely not chosen. The pill,
+        the shadow and the weight still say which tab is on.
       */
       isActive ? 'w-tab--active font-semibold shadow-sm' : 'font-medium',
       tabs?.dark.value
         ? isActive
           ? 'bg-dark-2 text-white'
-          : 'text-white/45 hover:text-white/70'
+          : 'text-white/60 hover:text-white/80'
         : isActive
           ? 'bg-white text-black dark:bg-dark-2 dark:text-white'
-          : 'text-black/45 hover:text-black/70 dark:text-white/45 dark:hover:text-white/70',
+          : 'text-black/60 hover:text-black/80 dark:text-white/60 dark:hover:text-white/80',
       disable || disabled ? 'pointer-events-none opacity-40' : ''
     ]"
     @click="tabs?.select(name)">

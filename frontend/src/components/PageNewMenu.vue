@@ -12,8 +12,8 @@
       <template v-for="editor of entries" :key="editor">
         <!-- -> Where the editors that write an article end; see `dividedAt` -->
         <w-separator v-if="editor === dividedAt" class="my-2" inset />
-        <!-- -> Not an editor: a note is not a page, and opens at a URL of its own -- see `createLiveNote` -->
-        <w-item v-if="editor === LIVE_NOTE" clickable @click="createLiveNote">
+        <!-- -> Not an editor: a note is not a page, and opens at a URL of its own -- see `newLiveNote` -->
+        <w-item v-if="editor === LIVE_NOTE" clickable @click="newLiveNote">
           <blueprint-icon icon="note" />
           <w-item-section class="pr-2">{{ t('common.createPage.liveNote') }}</w-item-section>
         </w-item>
@@ -55,12 +55,11 @@
 <script setup>
 import { computed, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 
 import { dialog } from '@/composables/dialog'
 import { loading } from '@/composables/loading'
+import { useNewLiveNote } from '@/composables/newLiveNote'
 import { notify } from '@/composables/notify'
-import { apiErrorMessage } from '@/helpers/apiError'
 import { templateErrorMessage } from '@/helpers/pageTemplates'
 /*
   The icons, shared with the other two screens that offer editors. WHICH are offered, and in what
@@ -141,13 +140,13 @@ const pageStore = usePageStore()
 const siteStore = useSiteStore()
 const userStore = useUserStore()
 
-// ROUTER
-
-const router = useRouter()
-
 // I18N
 
 const { t } = useI18n()
+
+// LIVE NOTES
+
+const { createLiveNote } = useNewLiveNote()
 
 // COMPUTED
 
@@ -258,28 +257,10 @@ function createFromTemplate() {
   })
 }
 
-/**
- * A new live note, and straight into it.
- *
- * Created by the server rather than at a URL made up here, so that the key is drawn from a
- * cryptographic source and nobody can open a note at an address of their choosing -- the key is the
- * only thing guarding it. See `models/liveNotes.ts`.
- */
-async function createLiveNote() {
-  loading.show()
+/** A new live note, and straight into it -- see `composables/newLiveNote.js`. */
+function newLiveNote() {
   emit('newPage')
-  try {
-    const key = await liveNoteStore.create()
-    await router.push(`/n/${key}`)
-  } catch (err) {
-    notify({
-      type: 'negative',
-      message: t('liveNote.createFailed'),
-      caption: apiErrorMessage(err)
-    })
-  } finally {
-    loading.hide()
-  }
+  createLiveNote()
 }
 
 function openFileManager() {
