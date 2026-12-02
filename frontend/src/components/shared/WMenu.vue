@@ -157,8 +157,13 @@ const placeholderEl = ref(null)
 const floatStyle = ref({ left: '0px', top: '0px' })
 
 let triggerEl = null
-/** Set for a context menu, where the anchor is the pointer rather than the trigger element. */
+/**
+ * Set for a context menu, where the anchor is the pointer rather than the trigger element, and by
+ * `showFrom`, where it is some other element.
+ */
 let pointerRect = null
+/** `anchor` / `self` for this opening only, from `showFrom`; the props otherwise. */
+let placement = null
 
 // -> `modelValue` is opt-in: null means uncontrolled, so only mirror it when actually provided
 const isControlled = () => props.modelValue !== null
@@ -182,7 +187,11 @@ async function reposition() {
   const { left, top } = anchoredPosition(
     rect,
     { width: floatEl.value.offsetWidth, height: floatEl.value.offsetHeight },
-    { anchor: props.anchor, self: props.self, offset: props.offset }
+    {
+      anchor: placement?.anchor ?? props.anchor,
+      self: placement?.self ?? props.self,
+      offset: props.offset
+    }
   )
   floatStyle.value = { left: `${left}px`, top: `${top}px` }
 }
@@ -202,10 +211,25 @@ function hide() {
   }
   shown.value = false
   pointerRect = null
+  placement = null
   if (isControlled()) {
     emit('update:modelValue', false)
   }
   emit('hide')
+}
+
+/**
+ * Opens anchored to `el` rather than to the trigger, placed against it by `anchor` / `self` for this
+ * opening only. For a second way into a context menu: a row's "more" button opens the very menu a
+ * right-click on the row does, below the button rather than at the pointer.
+ *
+ * Measured once, as the pointer is for a right-click: while the menu is open its catcher takes
+ * every wheel and click, so nothing can scroll the element out from under it.
+ */
+async function showFrom(el, { anchor = props.anchor, self = props.self } = {}) {
+  pointerRect = el.getBoundingClientRect()
+  placement = { anchor, self }
+  await show()
 }
 
 function toggle() {
@@ -302,7 +326,7 @@ onBeforeUnmount(() => {
   `updatePosition` is part of the contract callers rely on: a menu whose content changes height
   (NavEditMenu adds and removes rows) has to be re-anchored, or it drifts off its trigger.
 */
-defineExpose({ show, hide, toggle, updatePosition: reposition })
+defineExpose({ show, showFrom, hide, toggle, updatePosition: reposition })
 </script>
 
 <style scoped>

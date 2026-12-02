@@ -143,6 +143,8 @@ export type DeletedPageEntry = {
   icon: string
   editor: string
   tags: string[]
+  /** Whether the page was deleted from the folder of a feedback board that still stands. */
+  isFeedbackIdea: boolean
   deletedAt: Date
   deletedBy: PageHistoryAuthor
 }
@@ -549,6 +551,10 @@ class PageHistory {
       icon: row.icon ?? '',
       editor: row.editor || 'markdown',
       tags: Array.isArray(row.tags) ? row.tags : [],
+      // -> Against the boards as they stand, as the bin's access check resolves an idea's rules
+      isFeedbackIdea: Boolean(
+        WIKI.models.feedback.boardOfIdea(siteId, row.locale, row.path, row.editor || 'markdown')
+      ),
       deletedAt: row.versionDate,
       deletedBy: {
         id: row.authorId ?? null,

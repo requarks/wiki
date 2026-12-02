@@ -72,6 +72,8 @@ export interface TreeItem {
   /** Pages only. */
   editor?: string
   description?: string
+  /** Pages only — whether the page is an idea on a feedback board, i.e. sits directly in its folder. */
+  isFeedbackIdea?: boolean
 }
 
 /**
@@ -279,7 +281,16 @@ function toTreeItem(row: TreeRow, depth: number, parentPath: string): TreeItem {
     }),
     ...(row.type === 'page' && {
       editor: row.meta?.editor ?? '',
-      description: row.meta?.description ?? ''
+      description: row.meta?.description ?? '',
+      // -> Answered from the in-memory list of boards, so a listing costs no query for it
+      isFeedbackIdea: Boolean(
+        WIKI.models.feedback.boardOfIdea(
+          row.siteId,
+          row.locale,
+          [decodeTreePath(folderPath), row.fileName].filter(Boolean).join('/'),
+          row.meta?.editor || 'markdown'
+        )
+      )
     })
   }
 }

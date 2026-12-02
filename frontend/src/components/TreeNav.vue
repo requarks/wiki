@@ -305,9 +305,14 @@ onMounted(() => {
     align-items: center;
     transition: background-color 0.4s ease;
 
+    /*
+      `is-menu-open` is the row whose menu is open: the menu's click-away layer covers the tree as it
+      opens and takes the row's `:hover` with it, which left no sign of which folder the menu was for.
+    */
     &:hover,
     &:focus,
-    &.active {
+    &.active,
+    &.is-menu-open {
       @at-root .body--light & {
         background-color: rgba(0, 0, 0, 0.05);
       }
@@ -324,6 +329,34 @@ onMounted(() => {
 
     > .w-icon {
       margin-right: 5px;
+    }
+
+    /*
+      The "more" button, shown on the row under the pointer, on the selected one, on a row holding
+      focus and on the one whose menu is open. Faded rather than removed, so the room for it is kept
+      and a long name does not reflow as the pointer passes. A device that cannot hover shows it on
+      every row. Cut to a rounded square as the File Manager's list cuts its own: `round` for the
+      sizing, the radius here, unlayered so it beats the `rounded-full` utility the prop adds.
+    */
+    > .treeview-label-more {
+      flex-shrink: 0;
+      margin-left: 4px;
+      border-radius: 5px;
+      opacity: 0;
+      transition: opacity 0.15s var(--ease-standard);
+
+      @media (hover: none) {
+        opacity: 1;
+      }
+    }
+
+    &:hover,
+    &:focus-within,
+    &.active,
+    &.is-menu-open {
+      > .treeview-label-more {
+        opacity: 1;
+      }
     }
 
     &-text {

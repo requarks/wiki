@@ -4,7 +4,11 @@
     <div
       class="treeview-label"
       @click="openNode"
-      :class="{ active: isActive, 'is-drop-target': isDropTarget }"
+      :class="{
+        active: isActive,
+        'is-menu-open': state.isContextMenuShown,
+        'is-drop-target': isDropTarget
+      }"
       @dragenter="dropTarget.over($event, node.id)"
       @dragover="dropTarget.over($event, node.id)"
       @dragleave="dropTarget.leave($event, node.id)"
@@ -14,6 +18,17 @@
         {{ displayMode === 'path' ? node.fileName : node.title }}
       </div>
       <w-spinner class="mr-1" color="primary" v-if="state.isLoading" />
+      <!-- -> The way into the menu below for whoever never thinks to right-click -->
+      <w-btn
+        v-if="contextActionList.length > 0"
+        class="treeview-label-more"
+        flat
+        round
+        dense
+        size="sm"
+        icon="la:ellipsis-v"
+        :aria-label="t(`fileman.moreActions`)"
+        @click.stop="openMenu" />
       <w-icon
         v-if="isActive"
         name="la:angle-right"
@@ -21,13 +36,14 @@
       <!-- RIGHT-CLICK MENU -->
       <w-menu
         v-if="contextActionList.length > 0"
+        ref="menuRef"
         touch-position
         context-menu
         auto-close
         transition-show="jump-down"
         transition-hide="jump-up"
-        @before-show="state.isContextMenuShown = true"
-        @before-hide="state.isContextMenuShown = false">
+        @show="state.isContextMenuShown = true"
+        @hide="state.isContextMenuShown = false">
         <w-card class="p-2">
           <w-list dense style="min-width: 150px">
             <w-item
@@ -57,7 +73,8 @@
 </template>
 
 <script setup>
-import { computed, inject, onBeforeUnmount, reactive, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { useDark } from '@/composables/dark'
 import { folderIconStyle } from '@/helpers/folderColors'
@@ -96,7 +113,13 @@ const dropTarget = inject('dropTarget')
 /** How long a drag has to rest on a closed folder before it opens, to reach the folders inside. */
 const DRAG_EXPAND_DELAY_MS = 700
 
+// I18N
+
+const { t } = useI18n()
+
 // DATA
+
+const menuRef = ref(null)
 
 const state = reactive({
   isContextMenuShown: false,
@@ -130,8 +153,9 @@ const hasChildren = computed(() => {
 const isOpened = computed(() => {
   return opened[props.node.id]
 })
+// -> The selected folder only. A row whose menu is open is lit as a hovered one, by `is-menu-open`
 const isActive = computed(() => {
-  return state.isContextMenuShown || selection.value === props.node.id
+  return selection.value === props.node.id
 })
 const isDragOver = computed(() => dropTarget.isOver(props.node.id))
 const isDropTarget = computed(() => isDragOver.value && dropTarget.accepts(props.node.id))
@@ -175,6 +199,11 @@ async function toggleNode(isCurrent = false) {
     loaded[props.node.id] = true
     state.isLoading = false
   }
+}
+
+// -> Under the button, its right edge on the button's: the button is at the end of the row
+function openMenu(ev) {
+  menuRef.value?.showFrom(ev.currentTarget, { anchor: 'bottom right', self: 'top right' })
 }
 
 function openNode() {

@@ -176,6 +176,14 @@ function onKeydown(ev) {
   if (!isInteractive.value || isAnchor.value) {
     return
   }
+  /*
+    Only a key pressed on the row itself. One aimed at a control inside it -- a row's own button --
+    is that control's, and turning it into the row's click would both swallow the control's native
+    activation and act on the row instead.
+  */
+  if (ev.target !== ev.currentTarget) {
+    return
+  }
   if (ev.key === 'Enter' || ev.key === ' ') {
     // -> Space would otherwise scroll the page
     ev.preventDefault()

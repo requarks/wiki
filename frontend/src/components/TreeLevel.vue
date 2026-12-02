@@ -5,7 +5,11 @@
       <div
         class="treeview-label"
         @click="setRoot"
-        :class="{ active: !selection, 'is-drop-target': isDropTarget }"
+        :class="{
+          active: !selection,
+          'is-menu-open': state.isMenuShown,
+          'is-drop-target': isDropTarget
+        }"
         @dragenter="dropTarget.over($event, null)"
         @dragover="dropTarget.over($event, null)"
         @dragleave="dropTarget.leave($event, null)"
@@ -14,13 +18,27 @@
         <div class="treeview-label-text" :class="dark.isActive ? `text-purple-4` : `text-purple`">
           root
         </div>
+        <!-- -> The way into the menu below for whoever never thinks to right-click -->
+        <w-btn
+          v-if="rootContextActionList.length > 0"
+          class="treeview-label-more"
+          flat
+          round
+          dense
+          size="sm"
+          icon="la:ellipsis-v"
+          :aria-label="t(`fileman.moreActions`)"
+          @click.stop="openMenu" />
         <w-menu
           v-if="rootContextActionList.length > 0"
+          ref="menuRef"
           touch-position
           context-menu
           auto-close
           transition-show="jump-down"
-          transition-hide="jump-up">
+          transition-hide="jump-up"
+          @show="state.isMenuShown = true"
+          @hide="state.isMenuShown = false">
           <w-card class="p-2">
             <w-list dense style="min-width: 150px">
               <w-item
@@ -55,7 +73,8 @@
 </template>
 
 <script setup>
-import { computed, inject } from 'vue'
+import { computed, inject, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { useDark } from '@/composables/dark'
 
@@ -86,6 +105,19 @@ const dropTarget = inject('dropTarget')
 // COMPOSABLES
 
 const dark = useDark()
+
+// I18N
+
+const { t } = useI18n()
+
+// DATA
+
+const menuRef = ref(null)
+
+const state = reactive({
+  // -> The root's menu, so its row stays lit while the pointer is on the menu
+  isMenuShown: false
+})
 
 // COMPUTED
 
@@ -119,6 +151,11 @@ const level = computed(() => {
 })
 
 // METHODS
+
+// -> Under the button, its right edge on the button's: the button is at the end of the row
+function openMenu(ev) {
+  menuRef.value?.showFrom(ev.currentTarget, { anchor: 'bottom right', self: 'top right' })
+}
 
 function setRoot() {
   selection.value = null

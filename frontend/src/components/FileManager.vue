@@ -515,6 +515,7 @@
                     clickable
                     active-class="active"
                     :active="item.versionId === state.binSelectedId"
+                    :class="{ 'is-menu-open': state.openItemMenu === `bin:${item.versionId}` }"
                     @click="state.binSelectedId = item.versionId"
                     @dblclick="viewDeletedPage(item)">
                     <w-item-section class="fileman-filelist-icon" avatar>
@@ -532,14 +533,28 @@
                     <w-item-section class="fileman-filelist-side" side>
                       <div class="text-caption">{{ formatDateTime(item.deletedAt) }}</div>
                     </w-item-section>
+                    <!-- -> The way into the menu below for whoever never thinks to right-click -->
+                    <w-item-section class="fileman-filelist-more" side>
+                      <w-btn
+                        flat
+                        round
+                        dense
+                        icon="la:ellipsis-v"
+                        :aria-label="t(`fileman.moreActions`)"
+                        @click.stop="openItemMenu(`bin:${item.versionId}`, $event)"
+                        @dblclick.stop />
+                    </w-item-section>
                     <!-- RIGHT-CLICK MENU -->
                     <w-menu
+                      :ref="(el) => setItemMenu(`bin:${item.versionId}`, el)"
                       class="translucent-menu"
                       touch-position
                       context-menu
                       auto-close
                       transition-show="jump-down"
-                      transition-hide="jump-up">
+                      transition-hide="jump-up"
+                      @show="state.openItemMenu = `bin:${item.versionId}`"
+                      @hide="state.openItemMenu = null">
                       <w-card class="p-2">
                         <w-list dense style="min-width: 150px">
                           <w-item clickable @click="viewDeletedPage(item)">
@@ -590,7 +605,8 @@
                     :class="{
                       'is-drop-target': item.id === state.dropFolderId,
                       'is-dragging': item.id === state.dragItem?.id,
-                      'is-unpickable': picker && item.type !== `folder` && !canPick(item)
+                      'is-unpickable': picker && item.type !== `folder` && !canPick(item),
+                      'is-menu-open': state.openItemMenu === `item:${item.id}`
                     }"
                     draggable="true"
                     @click="selectItem(item)"
@@ -616,14 +632,28 @@
                     <w-item-section class="fileman-filelist-side" side v-if="item.side">
                       <div class="text-caption">{{ item.side }}</div>
                     </w-item-section>
+                    <!-- -> The way into the menu below for whoever never thinks to right-click -->
+                    <w-item-section class="fileman-filelist-more" side>
+                      <w-btn
+                        flat
+                        round
+                        dense
+                        icon="la:ellipsis-v"
+                        :aria-label="t(`fileman.moreActions`)"
+                        @click.stop="openItemMenu(`item:${item.id}`, $event)"
+                        @dblclick.stop />
+                    </w-item-section>
                     <!-- RIGHT-CLICK MENU -->
                     <w-menu
+                      :ref="(el) => setItemMenu(`item:${item.id}`, el)"
                       class="translucent-menu"
                       touch-position
                       context-menu
                       auto-close
                       transition-show="jump-down"
-                      transition-hide="jump-up">
+                      transition-hide="jump-up"
+                      @show="state.openItemMenu = `item:${item.id}`"
+                      @hide="state.openItemMenu = null">
                       <w-card class="p-2">
                         <w-list dense style="min-width: 150px">
                           <w-item
@@ -1033,6 +1063,8 @@ const state = reactive({
   binItems: [],
   /** Keyed by the deletion's version id, which is what every action on a bin entry works from. */
   binSelectedId: null,
+  /** The row whose menu is open, so its "more" button stays shown while the pointer is on the menu */
+  openItemMenu: null,
   /**
    * Whether the graph view covers the manager. Independent of `isRecycleBin`: it goes over whichever
    * of the two was showing, and closing it comes back to that.
@@ -1207,10 +1239,11 @@ const files = computed(() => {
             A page whose content is not an article reads as its own kind of row: a redirection has a
             target, a blog has the posts under it. Looked up by editor, which shares a namespace with
             the file extensions here on purpose -- `folder`, `page` and `redirect` are already in it --
-            so an editor with no icon of its own falls back to the ordinary page.
+            so an editor with no icon of its own falls back to the ordinary page. An idea on a
+            feedback board is its own kind regardless of what editor wrote it.
           */
-          f.icon = fileTypes[f.pageType]?.icon ?? fileTypes.page.icon
-          f.caption = t(`fileman.${f.pageType}PageType`)
+          f.icon = fileTypes[pageKind(f.pageType, f.isFeedbackIdea)]?.icon ?? fileTypes.page.icon
+          f.caption = t(`fileman.${pageKind(f.pageType, f.isFeedbackIdea)}PageType`)
           break
         }
         case 'asset': {
@@ -1251,7 +1284,10 @@ const deletedPageDetails = computed(() => {
   return [
     { label: t('fileman.detailsTitle'), value: item.title },
     { label: t('fileman.detailsPath'), value: `/${item.path}` },
-    { label: t('fileman.detailsPageType'), value: t(`fileman.${item.editor}PageType`) },
+    {
+      label: t('fileman.detailsPageType'),
+      value: t(`fileman.${pageKind(item.editor, item.isFeedbackIdea)}PageType`)
+    },
     { label: t('fileman.detailsDeletedAt'), value: formatDateTime(item.deletedAt) },
     // -> Left out once the account is gone, rather than shown as an empty row
     ...(item.deletedBy?.name
@@ -1302,7 +1338,7 @@ const currentFileDetails = computed(() => {
       }
       items.push({
         label: t('fileman.detailsPageType'),
-        value: t(`fileman.${item.pageType}PageType`)
+        value: t(`fileman.${pageKind(item.pageType, item.isFeedbackIdea)}PageType`)
       })
       items.push({
         label: t('fileman.detailsPageEditor'),
@@ -1647,6 +1683,7 @@ async function loadTree({ parentId = null, parentPath = null, types, initLoad = 
                 type: 'page',
                 title: item.title,
                 pageType: item.editor || 'markdown',
+                isFeedbackIdea: item.isFeedbackIdea ?? false,
                 description: item.description,
                 tags: item.tags ?? [],
                 folderPath: item.folderPath,
@@ -2082,9 +2119,18 @@ function delPage(pageId, pageName) {
 // RECYCLE BIN METHODS
 // --------------------------------------
 
+/**
+ * What kind of page a row is, live or in the bin, for its icon and its type label: the editor's,
+ * except for an idea on a feedback board, which reads as an idea rather than as the markdown page it
+ * is written as.
+ */
+function pageKind(editor, isFeedbackIdea) {
+  return isFeedbackIdea ? 'feedbackIdea' : editor
+}
+
 /** The kind of page a bin entry was, for a page with no icon of its own. */
 function deletedPageTypeIcon(item) {
-  return fileTypes[item.editor]?.icon ?? fileTypes.page.icon
+  return fileTypes[pageKind(item.editor, item.isFeedbackIdea)]?.icon ?? fileTypes.page.icon
 }
 
 /**
@@ -2342,6 +2388,26 @@ function selectItem(item) {
   } else {
     state.currentFileId = item.id
   }
+}
+
+/*
+  Each row's right-click menu, by row, so that the row's "more" button opens that same menu rather
+  than a copy of it to keep in step. Keyed `item:<id>` in a folder and `bin:<versionId>` in the
+  Recycle Bin, since a row of either may be mounted while the other's are still going.
+*/
+const itemMenus = new Map()
+
+function setItemMenu(key, menu) {
+  if (menu) {
+    itemMenus.set(key, menu)
+  } else {
+    itemMenus.delete(key)
+  }
+}
+
+// -> Under the button, its right edge on the button's: the button is at the end of the row
+function openItemMenu(key, ev) {
+  itemMenus.get(key)?.showFrom(ev.currentTarget, { anchor: 'bottom right', self: 'top right' })
 }
 
 function doubleClickItem(item) {
@@ -3221,6 +3287,19 @@ $fileman-bottom-row-height: 45px;
         }
       }
 
+      /*
+        The row whose menu is open keeps its hover tint, so it stays plain which row the menu acts on:
+        the menu's click-away layer covers the list as it opens, and the row loses its `:hover` to it.
+        The same tints `WItem` hovers with; a selected row needs none, its fill already marks it.
+      */
+      &.is-menu-open:not(.active) {
+        background-color: rgba(0, 0, 0, 0.08);
+
+        @at-root .body--dark & {
+          background-color: rgba(255, 255, 255, 0.14);
+        }
+      }
+
       // -> The folder a dragged item would land in, outlined the way the tree outlines one
       &.is-drop-target {
         box-shadow: inset 0 0 0 2px var(--color-primary);
@@ -3234,6 +3313,48 @@ $fileman-bottom-row-height: 45px;
       // -> A file a picker will not answer with: still listed, so the folder reads as it is
       &.is-unpickable {
         opacity: 0.45;
+      }
+    }
+
+    /*
+      The "more" button, shown on the row under the pointer, on the selected one, on a row holding
+      focus and on the one whose menu is open -- that last because the menu's click-away layer takes
+      the hover off the row the moment it opens, and the button would fade out from under its menu.
+      Faded rather than removed, so that every row keeps the room for it and nothing shifts sideways
+      as the pointer moves down the list. A device that cannot hover shows it on every row.
+    */
+    .fileman-filelist-more {
+      padding-left: 4px;
+
+      /*
+        `round` for its sizing -- a square box with no padding -- but cut to a rounded square, the
+        row's own shape at a smaller radius. Unlayered, so it beats the `rounded-full` utility the
+        prop adds, as `&-locale` above beats `rounded-[3px]`.
+      */
+      > .w-btn {
+        border-radius: 6px;
+        opacity: 0;
+        transition: opacity 0.15s var(--ease-standard);
+      }
+    }
+
+    > .w-item:hover,
+    > .w-item:focus-within,
+    > .w-item.active,
+    > .w-item.is-menu-open {
+      .fileman-filelist-more > .w-btn {
+        opacity: 1;
+      }
+    }
+
+    // -> The row's own ink on a selected row, as its caption has: a side section's grey is lost on primary
+    > .w-item.active .fileman-filelist-more {
+      color: inherit;
+    }
+
+    @media (hover: none) {
+      .fileman-filelist-more > .w-btn {
+        opacity: 1;
       }
     }
 

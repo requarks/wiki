@@ -14,11 +14,23 @@
           <div class="text-caption truncate" v-if="isFolderMode">{{ itemTitle }}</div>
         </div>
         <w-space />
+        <!-- -> The same as the tree's right-click New Folder, into the folder being shown, for whoever
+                never thinks to right-click a folder to find it -->
+        <w-btn
+          class="acrylic-btn -my-2"
+          flat
+          dense
+          padding="xs md"
+          color="white"
+          icon="la:folder-plus"
+          no-caps
+          :label="t(`common.actions.newFolder`)"
+          @click="newFolder(state.currentFolderId)" />
         <!-- -> Only where there is a choice to make: one active locale is most wikis, and a button
                 that can only say `en` is noise on all of them -->
         <w-btn
           v-if="siteStore.locales.active.length > 1"
-          class="acrylic-btn -my-2"
+          class="acrylic-btn -my-2 ml-2"
           flat
           dense
           padding="xs md"

@@ -33,6 +33,11 @@ export default {
   feedback: {
     icon: 'img:/_assets/icons/fluent-idea.svg'
   },
+  // -> Not an editor either: an idea on a feedback board, i.e. a page directly in its folder, which the
+  //    tree listing flags as `isFeedbackIdea` regardless of what editor wrote it
+  feedbackIdea: {
+    icon: 'img:/_assets/icons/color-concept.svg'
+  },
   css: {
     icon: 'img:/_assets/icons/color-css-filetype.svg'
   },
@@ -50,6 +55,10 @@ export default {
   },
   eps: {
     icon: 'img:/_assets/icons/color-image-file.svg'
+  },
+  // -> Not a file extension, like `blog`: the type of a page drawn in the Excalidraw editor
+  excalidraw: {
+    icon: 'img:/_assets/icons/color-business-report.svg'
   },
   exe: {
     icon: 'img:/_assets/icons/color-exe.svg'

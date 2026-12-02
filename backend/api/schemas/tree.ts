@@ -86,6 +86,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       description: {
         type: 'string',
         description: 'Pages only.'
+      },
+      isFeedbackIdea: {
+        type: 'boolean',
+        description:
+          'Pages only — true for an idea on a feedback board, i.e. a page directly in its folder.'
       }
     }
   })

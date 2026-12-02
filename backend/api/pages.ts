@@ -2182,6 +2182,11 @@ async function routes(app: FastifyInstance) {
                   description: 'An Iconify reference. Empty when the page had none of its own.'
                 },
                 editor: { type: 'string' },
+                isFeedbackIdea: {
+                  type: 'boolean',
+                  description:
+                    'Whether the page was deleted from the folder of a feedback board that still stands.'
+                },
                 deletedAt: {
                   type: 'string',
                   format: 'date-time',
