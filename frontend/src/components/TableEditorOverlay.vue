@@ -290,7 +290,8 @@ const ALIGN_ICONS = {
 const STYLE_CLASSES = [
   { value: 'table-vertical-middle', label: 'editor.tableEditor.styleVerticalMiddle' },
   { value: 'table-leading-col', label: 'editor.tableEditor.styleLeadingCol' },
-  { value: 'table-code-nohighlight', label: 'editor.tableEditor.styleCodeNoHighlight' }
+  { value: 'table-code-nohighlight', label: 'editor.tableEditor.styleCodeNoHighlight' },
+  { value: 'table-full-width', label: 'editor.tableEditor.styleFullWidth' }
 ]
 
 /* -> Spelled out rather than built from the value: a key assembled at runtime is invisible to the

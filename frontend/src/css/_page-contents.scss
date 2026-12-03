@@ -42,6 +42,55 @@
 */
 @use 'palette' as *;
 
+/*
+  A table that spans the column regardless of how little it holds -- markdown's `{.table-full-width}`,
+  and AsciiDoc's `stretch`, which is that syntax's default (`_page-contents-asciidoc.scss`).
+
+  `width: 100%` alone only widens the scrolling block that `table` is made into below: the grid inside
+  is an anonymous table, which nothing can address and which still shrinks to fit, so the border would
+  stretch and the columns would not. `display: table` would stretch them, but a table box cannot
+  scroll, and a table too wide for the column would then widen the article instead.
+
+  So each row gets one more cell, a sliver with a percentage width. A percentage column with any width
+  of its own makes the table's preferred width effectively unbounded -- it would need that width
+  divided by 0.01% -- and when the real columns already claim 100% between them, as AsciiDoc's
+  `<colgroup>` does, the sliver is width left over beside them, which does the same. Either way the
+  anonymous table takes all of the space it is given, the real columns share it as they would in a
+  `width: 100%` table (by content, or by their declared percentages), and the minimum width is
+  untouched, so a table that does not fit still scrolls. The sliver has to have width: at zero there is
+  nothing to divide and the table stays narrow -- hence the padding, and the row's own fill and rule,
+  so that the 1px it takes is part of the last column to the eye.
+
+  `:last-child` and `:nth-child` count elements only, so the table rules still see the real last cell.
+*/
+@mixin full-width-table {
+  width: 100%;
+
+  > * > tr::after {
+    content: '';
+    display: table-cell;
+    width: 0.01%;
+    padding: 0 0 0 1px;
+    border-bottom: 1px solid var(--content-rule);
+  }
+
+  > thead > tr::after {
+    border-bottom-color: var(--content-table-head-rule);
+  }
+
+  > tbody > tr::after {
+    background-color: var(--content-table-row);
+  }
+
+  > tbody > tr:nth-child(even)::after {
+    background-color: var(--content-table-row-alt);
+  }
+
+  > tbody:last-child > tr:last-child::after {
+    border-bottom: 0;
+  }
+}
+
 .page-contents {
   /* -- Palette ----------------------------------------------------------------- */
 
@@ -2054,6 +2103,11 @@
   */
   table.table-vertical-middle > tbody > tr > * {
     vertical-align: middle;
+  }
+
+  /* -> `{.table-full-width}`, on the line under the table. See `full-width-table` for how */
+  table.table-full-width {
+    @include full-width-table;
   }
 
   caption {

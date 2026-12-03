@@ -3550,6 +3550,7 @@
   "editor.tableEditor.removeColumn": "Remove Column",
   "editor.tableEditor.removeRow": "Remove Row",
   "editor.tableEditor.styleCodeNoHighlight": "No Inline Code Highlight",
+  "editor.tableEditor.styleFullWidth": "Full Width",
   "editor.tableEditor.styleLeadingCol": "Bold Leading Column",
   "editor.tableEditor.styleVerticalMiddle": "Middle Vertical Align",
   "editor.tableEditor.styling": "Styling",
