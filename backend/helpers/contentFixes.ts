@@ -142,7 +142,7 @@ export function normalizeTags(tags: string[]): string[] {
 // ----------------------------------------------------------------------------
 
 /** A fenced code block, by its line numbers (0-based, both fence lines included). */
-interface Fence {
+export interface Fence {
   start: number
   end: number
   indent: string
@@ -162,7 +162,7 @@ const FENCE_CLOSING = /^\s*(`{3,}|~{3,})\s*$/
  * Any indentation is allowed, which is looser than CommonMark at the top level and what a fence inside
  * a list item needs. A fence never closed runs to the end of the document, as it renders.
  */
-function findFences(lines: string[]): Fence[] {
+export function findFences(lines: string[]): Fence[] {
   const fences: Fence[] = []
   let open: { start: number; indent: string; marker: string; info: string } | null = null
   for (const [idx, line] of lines.entries()) {
@@ -222,7 +222,7 @@ function attributeValue(text: string): string {
 }
 
 /** A run of backticks longer than any in the text, to fence it with. */
-function backtickFenceFor(lines: string[]): string {
+export function backtickFenceFor(lines: string[]): string {
   const longest = Math.max(
     2,
     ...lines.flatMap((line) => (line.match(/`+/g) ?? []).map((run) => run.length))
@@ -231,7 +231,7 @@ function backtickFenceFor(lines: string[]): string {
 }
 
 /** The lines inside a fenced code block, fence lines included. */
-function fencedLines(lines: string[]): Set<number> {
+export function fencedLines(lines: string[]): Set<number> {
   const inside = new Set<number>()
   for (const fence of findFences(lines)) {
     for (let idx = fence.start; idx <= fence.end; idx++) {

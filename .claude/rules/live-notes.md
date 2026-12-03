@@ -14,6 +14,7 @@ paths:
   - "frontend/src/components/EditorMarkdown.vue"
   - "backend/models/importHedgedoc.ts"
   - "backend/helpers/diffMatchPatch.ts"
+  - "backend/helpers/hedgedocSyntax.ts"
   - "frontend/src/components/ImportHedgedocOverlay.vue"
 ---
 
@@ -99,6 +100,24 @@ under its `noteKey` prop. The site switch is `features.liveNotes` (on by default
   re-run recognises its own notes. Images under the given upload prefixes are copied through
   `addImage` (downloaded via `fetchPublic` and `security.privateFetchAllowList`) and every mention, in
   revisions too, is rewritten. Notes are named by title in the progress log, never by key.
+  **Diagram fences become `block-diagram`s** (`helpers/hedgedocSyntax.ts`), in revisions too:
+  ```` ```mermaid ```` is wrapped as it is, ```` ```sequence ```` (js-sequence-diagrams) and
+  ```` ```flow ```` (flowchart.js) are translated into Mermaid; ```` ```graphviz ```` becomes a
+  `block-kroki{type="graphviz"}` with the DOT unchanged. `abc` is the one HedgeDoc diagram left as
+  code. HedgeDoc 1.x never drew `plantuml` or `vega` (CodiMD does), so those fences are code there
+  and stay code here. Each translator is a port of that
+  library's own parser, quirks included (jison's first-match lexer, flowchart.js's untrimmed keys and
+  its walk from the first symbol named), so what HedgeDoc drew converts and what it showed an error
+  for stays a code block — don't make them more forgiving than the original. The language is matched
+  on the info string's first word exactly, as HedgeDoc's `highlightRender` does.
+  **`{%youtube <id> %}` and `{%pdf <url> %}` become `block-youtube` / `block-pdf`** (same file, same
+  rule: HedgeDoc's own regexes, an 11-character id, an http(s) address, nothing in code or after a
+  `\`). They are INLINE in HedgeDoc and blocks here, so the line is split around each — text, block,
+  `::`, text — every piece carrying the line's quote markers and indentation (a list marker as spaces),
+  which MDC reads as the same list item or quote. A block is always closed with `::`: an open one takes
+  the following paragraph as its body. In a table row, where no block fits, the embed becomes an
+  autolink to the video or document. The other shortcodes (`vimeo`, `gist`, `slideshare`,
+  `speakerdeck`) have no block and stay as text.
 - **Publish to Page** (`publishToPage` in `LiveNote.vue`) makes a page of a note in the browser, with
   no route of its own: the note's `content` minus its opening H1 (the page's title instead), its
   images COPIED out of `n/` to where a pasted image would go — the note and its revisions keep the

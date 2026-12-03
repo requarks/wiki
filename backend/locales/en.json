@@ -2093,6 +2093,7 @@
   "admin.utilities.hedgedocImport.log.aborted": "The import was stopped after {done} of {total} notes. Run it again to carry on.",
   "admin.utilities.hedgedocImport.log.connectFailed": "Could not connect to the HedgeDoc database: {error}",
   "admin.utilities.hedgedocImport.log.connecting": "Connecting to the HedgeDoc database...",
+  "admin.utilities.hedgedocImport.log.diagramsNotConverted": "\"{title}\": {count} sequence diagram(s) or flowchart(s) could not be read, as HedgeDoc could not draw them either, and are kept as code blocks.",
   "admin.utilities.hedgedocImport.log.duplicateAlias": "\"{title}\" shares its alias with a note written more recently, which keeps it. This one is imported under its own id, the other URL HedgeDoc served it at.",
   "admin.utilities.hedgedocImport.log.failed": "The import failed: {error}",
   "admin.utilities.hedgedocImport.log.freelyNotes": "{count} note(s) let anonymous visitors edit in HedgeDoc. Guests cannot write in live notes, so these are imported as editable by signed-in users.",

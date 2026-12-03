@@ -11,6 +11,7 @@ import {
   users as usersTable
 } from '../db/schema.ts'
 import { patchApply, patchFromText } from '../helpers/diffMatchPatch.ts'
+import { convertHedgedocSyntax } from '../helpers/hedgedocSyntax.ts'
 import { fetchPublic } from '../helpers/publicFetch.ts'
 import { titleOf } from './liveNotes.ts'
 
@@ -311,6 +312,13 @@ function escapeRegExp(value: string): string {
  * **A note's id here is derived** from the site and its HedgeDoc id, so running the import again
  * recognises what it brought in last time: skipped, or replaced with overwrite on. Every note is
  * written on its own, so a run that stops halfway is resumed by running it again.
+ *
+ * **HedgeDoc's own syntax is converted** to what this wiki writes ({@link convertHedgedocSyntax}),
+ * in the note and in every revision: a ```` ```mermaid ````, ```` ```sequence ```` or ```` ```flow ````
+ * fence becomes a `block-diagram`, the last two translated into Mermaid, a ```` ```graphviz ```` one a
+ * `block-kroki`, and `{%youtube %}` and `{%pdf %}` a `block-youtube` and a `block-pdf`. A sequence
+ * diagram or flowchart HedgeDoc could not draw either is left as code, and reported for the note as
+ * it is now.
  *
  * **Images under the given upload prefixes are copied**, into the note as one pasted there would be
  * (`liveNotes.addImage`), and every mention of the old URL — in the note and in all its revisions — is
@@ -657,8 +665,17 @@ class HedgedocImport {
     summary: HedgedocImportSummary
   }): Promise<HedgedocImportEvent[]> {
     const events: HedgedocImportEvent[] = []
-    const content = note.content ?? ''
+    const converted = convertHedgedocSyntax(note.content ?? '')
+    const content = converted.text
     const title = titleOf(content)
+    if (converted.failed > 0) {
+      events.push({
+        type: 'log',
+        level: 'warn',
+        key: 'diagramsNotConverted',
+        params: { title, count: converted.failed }
+      })
+    }
     const mapUsers = (ids: string[]) => [
       ...new Set(ids.map((id) => userMap.get(id)).filter((id): id is string => Boolean(id)))
     ]
@@ -686,6 +703,9 @@ class HedgedocImport {
     if (replayed.drifted) {
       events.push({ type: 'log', level: 'warn', key: 'historyDrifted', params: { title } })
     }
+    // -> Converted as the note is, so that an old revision draws its diagrams too, and comparing it
+    //    with the note shows what was changed rather than every diagram rewritten
+    replayed.texts = replayed.texts.map((text) => convertHedgedocSyntax(text).text)
 
     const planned: PlannedRevision[] = []
     let previous = ''
