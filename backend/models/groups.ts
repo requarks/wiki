@@ -342,6 +342,20 @@ class Groups {
     WIKI.logger.info(`Loaded page rules for ${rows.length} groups [ OK ]`)
   }
 
+  /**
+   * Reload the page rules here, and tell every other instance of an HA set to do the same.
+   *
+   * Every page permission is decided against `rulesCache`, so an instance that never heard about a
+   * change goes on answering from the rules it loaded at boot — and which answer a reader gets depends
+   * on which instance the load balancer picked. Every write to a group's rules goes through here for
+   * that reason; `reloadCache` itself does not emit, or two instances would answer each other for
+   * ever — the same arrangement as `sites.reloadCacheEverywhere`.
+   */
+  async reloadCacheEverywhere(): Promise<void> {
+    await this.reloadCache()
+    WIKI.events.outbound.emit('reloadGroups')
+  }
+
   /** The pooled rules of a set of groups, which is what a permission is decided against. */
   rulesForGroups(groupIds: string[]): GroupRule[] {
     return groupIds.flatMap((id) => rulesCache[id] ?? [])
@@ -649,7 +663,7 @@ class Groups {
         isSystem: false
       })
       .returning({ id: groupsTable.id })
-    await this.reloadCache()
+    await this.reloadCacheEverywhere()
     return result[0].id
   }
 
@@ -765,7 +779,7 @@ class Groups {
         updatedAt: sql`now()`
       })
       .where(eq(groupsTable.id, id))
-    await this.reloadCache()
+    await this.reloadCacheEverywhere()
 
     if (patch.permissions && previous.length > 0) {
       const before = (previous[0]!.permissions ?? []) as string[]
@@ -886,7 +900,7 @@ class Groups {
     if (result.sitesChanged) {
       await WIKI.models.sites.reloadCacheEverywhere()
     }
-    await this.reloadCache()
+    await this.reloadCacheEverywhere()
     await WIKI.models.sessions.refreshAccess(members, req)
     return (result.deleted.rowCount ?? 0) > 0
   }

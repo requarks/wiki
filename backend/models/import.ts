@@ -1517,7 +1517,7 @@ class Import {
     await this.remember(session.id, 'group', mapped)
     // -> The rules cache is what `checkAccess` reads, so it has to be told once per batch rather than
     //    once per group
-    await WIKI.models.groups.reloadCache()
+    await WIKI.models.groups.reloadCacheEverywhere()
     return { imported, skipped, warnings }
   }
 

@@ -212,6 +212,20 @@ class Approvals {
   }
 
   /**
+   * Reload the rules here, and tell every other instance of an HA set to do the same.
+   *
+   * Whether an edit goes straight to the page or waits for a reviewer is decided against the cached
+   * rules, so an instance that never heard about a new rule would go on publishing edits the rule was
+   * written to hold back — on whichever instance the load balancer picked. `reloadCache` itself does
+   * not emit, or two instances would answer each other for ever — the same arrangement as
+   * `sites.reloadCacheEverywhere`.
+   */
+  async reloadCacheEverywhere(): Promise<void> {
+    await this.reloadCache()
+    WIKI.events.outbound.emit('reloadApprovals')
+  }
+
+  /**
    * Every rule configured for a site, by name.
    *
    * Order carries no meaning — a page is covered if any enabled rule matches it — so the list is
@@ -281,7 +295,7 @@ class Approvals {
       })
       .returning(ruleSelection)
     // -> Every rule read afterwards comes from the cache, so it has to know about this one
-    await this.reloadCache()
+    await this.reloadCacheEverywhere()
     return rows[0] as ApprovalRule
   }
 
@@ -315,7 +329,7 @@ class Approvals {
       .set(values)
       .where(and(eq(approvalRulesTable.siteId, siteId), eq(approvalRulesTable.id, id)))
       .returning(ruleSelection)
-    await this.reloadCache()
+    await this.reloadCacheEverywhere()
     return (rows[0] as ApprovalRule) ?? null
   }
 
@@ -890,7 +904,7 @@ class Approvals {
     const result = await WIKI.db
       .delete(approvalRulesTable)
       .where(and(eq(approvalRulesTable.siteId, siteId), eq(approvalRulesTable.id, id)))
-    await this.reloadCache()
+    await this.reloadCacheEverywhere()
     return (result.rowCount ?? 0) > 0
   }
 }

@@ -96,6 +96,17 @@ export default {
     WIKI.events.inbound.on('reloadSites', async () => {
       await WIKI.models.sites.reloadCache()
     })
+    // -> Page rules are cached per instance, and every page permission is decided against them: an
+    //    instance that missed a change to a group goes on granting or refusing by the old rules, so a
+    //    guest who may now read notes is told to sign in by every instance but the one that saved it
+    WIKI.events.inbound.on('reloadGroups', async () => {
+      await WIKI.models.groups.reloadCache()
+    })
+    // -> Approval rules are cached per instance too, and decide whether an edit is published or held
+    //    for review: an instance that missed a new rule would publish what it was meant to hold back
+    WIKI.events.inbound.on('reloadApprovals', async () => {
+      await WIKI.models.approvals.reloadCache()
+    })
     // -> Storage targets are cached per instance too, and decide where every upload is written. Dropped
     //    rather than reloaded: the next request that needs them reads them back.
     WIKI.events.inbound.on('reloadStorageTargets', ({ data: siteId }) => {
