@@ -3,15 +3,24 @@
     <w-icon v-if="!userStore.authenticated || !userStore.hasAvatar" name="la:user-circle" />
     <w-avatar v-else size="32px"><img :src="`/_user/current/avatar`" /></w-avatar>
     <w-menu class="translucent-menu" auto-close>
-      <w-card flat style="width: 300px" :dark="false">
+      <!--
+        -> A floor, not a width: the menu sizes itself to its content, so the action row grows with
+           however long the labels are in the reader's locale ("Se déconnecter") instead of wrapping
+           them and scrolling sideways inside a box sized for the English ones
+      -->
+      <w-card flat class="min-w-[300px]" :dark="false">
         <!--
           -> The two greys are pitched for the light menu and go muddy on the dark one, where the
              surface is nearly black: the name takes white and the address a light grey, keeping the
              same relationship between them -- the name reads first, the address supports it
         -->
         <w-card-section align="center">
-          <div class="text-subtitle1 text-grey-7 dark:text-white">{{ userStore.name }}</div>
-          <div class="text-caption text-grey-8 dark:text-grey-5">{{ userStore.email }}</div>
+          <div class="text-subtitle1 text-grey-7 wrap-anywhere dark:text-white">
+            {{ userStore.name }}
+          </div>
+          <div class="text-caption text-grey-8 wrap-anywhere dark:text-grey-5">
+            {{ userStore.email }}
+          </div>
         </w-card-section>
         <w-separator :dark="false" />
         <w-card-actions align="center">
