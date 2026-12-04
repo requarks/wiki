@@ -393,15 +393,15 @@ router.beforeEach(async (to, from) => {
     Where they were refused is what the login sends them back to afterwards, in place of the site's
     and the groups' login redirects -- see `helpers/loginRedirect.js`.
   */
-  if (
-    to.path === '/_error/unauthorized' &&
-    siteStore.auth.bypassUnauthorized &&
-    !userStore.authenticated
-  ) {
+  if (to.path === '/_error/unauthorized') {
     // -> Only a page the reader actually reached: a direct load of the error URL has none
     const refused =
       from.matched.length > 0 && !from.path.startsWith('/_error') ? from.fullPath : null
-    return { ...loginLocation(refused), replace: true }
+    if (siteStore.auth.bypassUnauthorized && !userStore.authenticated) {
+      return { ...loginLocation(refused), replace: true }
+    }
+    // -> Kept for the screen's own Login button, which is a login by choice -- see `ErrorGeneric`
+    commonStore.refusedPath = refused
   }
 
   /*

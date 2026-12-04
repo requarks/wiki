@@ -74,6 +74,11 @@ declare module 'fastify' {
       codeVerifier: string
       /** Where to send the browser once it is logged in. */
       redirect: string
+      /**
+       * The page the login was made from by choice, sent back to only when the login redirect
+       * settings come to the home page.
+       */
+      from: string
       /** When this flow was started, as an ISO instant, so that a stale one can be refused. */
       startedAt: string
     }

@@ -20,7 +20,7 @@
           color="primary"
           label="Login As..."
           icon="la:sign-in-alt"
-          to="/login" />
+          :to="loginLocationFrom(commonStore.refusedPath)" />
       </div>
     </div>
   </div>
@@ -32,6 +32,8 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { useMeta } from '@/composables/meta'
+import { loginLocationFrom } from '@/helpers/loginRedirect'
+import { useCommonStore } from '@/stores/common'
 
 const actions = {
   unauthorized: {
@@ -49,6 +51,10 @@ const actions = {
     code: '!?0'
   }
 }
+
+// STORES
+
+const commonStore = useCommonStore()
 
 // ROUTER
 

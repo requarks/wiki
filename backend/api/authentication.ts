@@ -26,6 +26,7 @@ interface AuthFlowState {
   nonce: string
   codeVerifier: string
   redirect: string
+  from: string
   startedAt: string
 }
 
@@ -66,13 +67,16 @@ function callbackUrl(req: FastifyRequest, strategyId: string): string {
  *
  * A redirect login fails at the provider or on the way back, where there is no request left to answer
  * with an error — so the browser is sent to the login screen with a code it can put in front of the
- * user, and `redirect` is preserved so that a successful second attempt still lands where the first
- * one was going.
+ * user, and `redirect` and `from` are preserved so that a successful second attempt still lands where
+ * the first one was going.
  */
-function loginErrorUrl(redirect: string, code: string): string {
+function loginErrorUrl(flow: Pick<AuthFlowState, 'redirect' | 'from'>, code: string): string {
   const params = new URLSearchParams({ error: code })
-  if (redirect && redirect !== '/') {
-    params.set('redirect', redirect)
+  if (flow.redirect && flow.redirect !== '/') {
+    params.set('redirect', flow.redirect)
+  }
+  if (flow.from && flow.from !== '/') {
+    params.set('from', flow.from)
   }
   return `/login?${params.toString()}`
 }
@@ -138,7 +142,7 @@ async function finishRedirectLogin(
   answer: CallbackAnswer
 ): Promise<FastifyReply> {
   const flow = readAuthFlow(req)
-  const redirect = flow?.redirect ?? '/'
+  const targets = { redirect: flow?.redirect ?? '/', from: flow?.from ?? '/' }
   if (
     !flow ||
     flow.strategyId !== req.params.strategyId ||
@@ -153,7 +157,7 @@ async function finishRedirectLogin(
       `Callback for strategy ${req.params.strategyId} from ${req.ip} did not match this session's login`
     )
     clearAuthFlow(req, reply)
-    return reply.redirect(loginErrorUrl(redirect, 'ERR_LOGIN_EXPIRED'))
+    return reply.redirect(loginErrorUrl(targets, 'ERR_LOGIN_EXPIRED'))
   }
   // -> Spent, whatever happens next: one callback per login
   clearAuthFlow(req, reply)
@@ -162,13 +166,13 @@ async function finishRedirectLogin(
     WIKI.models.flags.authDebug(
       `Provider refused the login for strategy ${flow.strategyId}: ${answer.error} ${answer.errorDescription ?? ''}`
     )
-    return reply.redirect(loginErrorUrl(redirect, 'ERR_LOGIN_FAILED'))
+    return reply.redirect(loginErrorUrl(targets, 'ERR_LOGIN_FAILED'))
   }
 
   const strategy = await WIKI.models.authentication.getStrategyById(flow.strategyId)
   const instance = WIKI.auth.strategies[flow.strategyId] as any
   if (!strategy?.isEnabled || typeof instance?.profile !== 'function') {
-    return reply.redirect(loginErrorUrl(redirect, 'ERR_LOGIN_FAILED'))
+    return reply.redirect(loginErrorUrl(targets, 'ERR_LOGIN_FAILED'))
   }
 
   try {
@@ -188,14 +192,21 @@ async function finishRedirectLogin(
       { siteId: flow.siteId, strategy, profile, ip: req.ip },
       req
     )
-    // -> The page the reader was sent here from, when there was one; otherwise the login and
-    //    first-login settings, which is what `result.redirect` is
-    return reply.redirect(redirect !== '/' ? redirect : result.redirect || '/')
+    /*
+      The page the reader was sent here from, when there was one; otherwise the login and first-login
+      settings, which is what `result.redirect` is -- unless those come to no more than the home
+      page, where a login made by choice goes back to the page it was made from. The same order as
+      `loginLandingFor` on the login screen.
+    */
+    const settings = result.redirect || '/'
+    return reply.redirect(
+      targets.redirect !== '/' ? targets.redirect : settings !== '/' ? settings : targets.from
+    )
   } catch (err: any) {
     WIKI.models.flags.authDebug(
       `Login through ${strategy.module} strategy ${strategy.id} failed: ${err.message}`
     )
-    return reply.redirect(loginErrorUrl(redirect, err.message))
+    return reply.redirect(loginErrorUrl(targets, err.message))
   }
 }
 
@@ -1184,7 +1195,7 @@ async function routes(app: FastifyInstance) {
    */
   app.get<{
     Params: { strategyId: string }
-    Querystring: { siteId?: string; redirect?: string }
+    Querystring: { siteId?: string; redirect?: string; from?: string }
   }>(
     '/auth/:strategyId/authorize',
     {
@@ -1213,6 +1224,12 @@ async function routes(app: FastifyInstance) {
               maxLength: 2048,
               description:
                 'The page the user was on their way to, sent back to once they are logged in in place of the login redirect settings of their groups and the site. A path on this wiki; anything else is ignored.'
+            },
+            from: {
+              type: 'string',
+              maxLength: 2048,
+              description:
+                'The page the user chose to log in from, sent back to once they are logged in only when the login redirect settings of their groups and the site leave it at the home page. A path on this wiki; anything else is ignored.'
             }
           }
         },
@@ -1238,6 +1255,7 @@ async function routes(app: FastifyInstance) {
         codeVerifier: nanoid(64),
         // -> Only a path on this wiki: an open redirect is how a login page is turned into a lure
         redirect: isLocalRedirectPath(req.query.redirect ?? '') ? req.query.redirect! : '/',
+        from: isLocalRedirectPath(req.query.from ?? '') ? req.query.from! : '/',
         startedAt: Temporal.Now.instant().toString({ smallestUnit: 'millisecond' })
       }
       req.session.authFlow = flow
@@ -1276,7 +1294,7 @@ async function routes(app: FastifyInstance) {
           : reply.type('text/html; charset=utf-8').send(target.html)
       } catch (err: any) {
         WIKI.logger.warn(`Could not start a login at ${strategy.module}: ${err.message}`)
-        return reply.redirect(loginErrorUrl(flow.redirect, err.message))
+        return reply.redirect(loginErrorUrl(flow, err.message))
       }
     }
   )

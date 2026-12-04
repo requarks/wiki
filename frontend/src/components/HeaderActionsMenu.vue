@@ -117,7 +117,7 @@
         </template>
         <!-- -> The header's Login button is one of the ones this menu stands in for, so a guest has to
                 find it in here -->
-        <w-item v-else clickable to="/login" @click="close">
+        <w-item v-else clickable :to="loginLocationFrom(route.fullPath)" @click="close">
           <w-item-section avatar>
             <w-icon name="la:sign-in-alt" class="text-primary" />
           </w-item-section>
@@ -130,9 +130,11 @@
 
 <script setup>
 import { ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
 import { useAppearanceCycle } from '@/composables/appearance'
+import { loginLocationFrom } from '@/helpers/loginRedirect'
 import { useLiveNoteStore } from '@/stores/liveNote'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useUserStore } from '@/stores/user'
@@ -153,6 +155,10 @@ import PageNewMenu from '@/components/PageNewMenu.vue'
 const liveNoteStore = useLiveNoteStore()
 const userStore = useUserStore()
 const notificationsStore = useNotificationsStore()
+
+// ROUTER
+
+const route = useRoute()
 
 // I18N
 

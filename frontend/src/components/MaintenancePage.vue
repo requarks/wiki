@@ -59,7 +59,7 @@
         color="primary"
         icon="mdi:login"
         :label="t('common.maintenance.login')"
-        to="/login" />
+        :to="loginLocationFrom(route.fullPath)" />
     </div>
   </main>
 </template>
@@ -67,9 +67,11 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 
 import { useMeta } from '@/composables/meta'
 import { renderBannerMarkdown } from '@/helpers/bannerMarkdown'
+import { loginLocationFrom } from '@/helpers/loginRedirect'
 
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
@@ -88,6 +90,10 @@ import { useUserStore } from '@/stores/user'
 
 const siteStore = useSiteStore()
 const userStore = useUserStore()
+
+// ROUTER
+
+const route = useRoute()
 
 // I18N
 

@@ -17,7 +17,12 @@ export const useCommonStore = defineStore('common', {
     routerLoading: false,
     locale: storedLocale() || 'en',
     desiredLocale: storedLocale(),
-    blocksLoaded: []
+    blocksLoaded: [],
+    /**
+     * The page the reader was last refused, as `App.vue` saw them leave it for the unauthorized
+     * screen -- which is what that screen's login goes back to. Null when it was loaded directly.
+     */
+    refusedPath: null
   }),
   getters: {},
   actions: {

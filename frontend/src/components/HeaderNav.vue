@@ -130,7 +130,7 @@
               color="white"
               :label="$t(`common.actions.login`)"
               :aria-label="$t(`common.actions.login`)"
-              to="/login"
+              :to="loginLocationFrom(route.fullPath)"
               padding="sm"
               no-caps />
           </template>
@@ -162,6 +162,7 @@ import { useAppearanceCycle } from '@/composables/appearance'
 import { holdChromeWhile } from '@/composables/collapsingChrome'
 import { confirmDiscardUnsaved } from '@/composables/editorBuffer'
 import { useMinWidth } from '@/composables/screen'
+import { loginLocationFrom } from '@/helpers/loginRedirect'
 import { splitLocalePath } from '@/helpers/pagePaths'
 
 import { useCommonStore } from '@/stores/common'

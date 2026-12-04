@@ -550,7 +550,7 @@ import { useDark } from '@/composables/dark'
 import { apiErrorMessage } from '@/helpers/apiError'
 import { copyToClipboard } from '@/helpers/clipboard'
 import { localizeError } from '@/helpers/localization'
-import { loginDestination, redirectTargetOr } from '@/helpers/loginRedirect'
+import { loginDestination, loginLandingFor, loginOrigin } from '@/helpers/loginRedirect'
 
 import { useAuthConfigStore } from '@/stores/authConfig'
 import { useCommonStore } from '@/stores/common'
@@ -895,14 +895,18 @@ async function fetchStrategies(showAll = false) {
 function authorizeUrl(str) {
   const params = new URLSearchParams({ siteId: siteStore.id })
   /*
-    The page the reader was sent here from, if any. The provider flow cannot come back through the
-    code below -- it lands on the callback route, which redirects -- so the destination travels with
-    the request and is handed back by the callback instead. Without one, the server falls back to the
-    login redirect settings.
+    The page the reader was sent here from, if any, and the page the login was made from. The
+    provider flow cannot come back through the code below -- it lands on the callback route, which
+    redirects -- so both travel with the request and the callback decides between them and the login
+    redirect settings the same way `loginLandingFor` does.
   */
   const destination = loginDestination()
   if (destination) {
     params.set('redirect', destination)
+  }
+  const origin = loginOrigin()
+  if (origin) {
+    params.set('from', origin)
   }
   return `/_api/auth/${str.id}/authorize?${params.toString()}`
 }
@@ -960,10 +964,11 @@ async function handleLoginResponse(resp) {
       })
       /*
         The page the reader was sent here from wins; a login somebody chose to make goes where the
-        server says, which is the first-login or login redirect of their groups or the site.
+        server says, which is the first-login or login redirect of their groups or the site -- or,
+        where that is only the home page, back to the page it was made from.
       */
       setTimeout(() => {
-        window.location.replace(loginDestination() ?? redirectTargetOr(resp.redirect))
+        window.location.replace(loginLandingFor(resp.redirect))
       }, 1000)
       break
     }

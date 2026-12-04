@@ -2,12 +2,16 @@
  * Where a login goes when it was on its way somewhere.
  *
  * A reader sent to the login screen because the page they asked for needs an account is sent back to
- * that page afterwards. The destination rides in the login URL as `?redirect=`, which is what keeps it
- * apart from a login somebody chose to make -- the Login button in the header goes to a plain
- * `/login`, and the site's Login Redirect and First-time Login Redirect settings (or a group's) decide
- * where that one lands. Those are the server's answer, `redirect` on a login response.
+ * that page afterwards. The destination rides in the login URL as `?redirect=`, and it wins over
+ * everything: the reader was on their way there.
  *
- * The same parameter is what the server hands back after a provider login that failed, so a second
+ * A login somebody chose to make -- the Login button in the header -- carries the page it was made
+ * from as `?from=` instead, which is weaker. The site's Login Redirect and First-time Login Redirect
+ * settings (or a group's) decide where that one lands, and only when they leave it at the home page
+ * does the reader go back to where they were. Those settings are the server's answer, `redirect` on a
+ * login response.
+ *
+ * Both parameters are what the server hands back after a provider login that failed, so a second
  * attempt still lands where the first was going.
  */
 
@@ -66,10 +70,34 @@ export function loginLocation(destination) {
     : { path: '/login' }
 }
 
+/**
+ * The login route for a reader choosing to log in from `origin`, the page they are on: back there
+ * afterwards, unless the login redirect settings name somewhere other than the home page.
+ */
+export function loginLocationFrom(origin) {
+  return isDestination(origin) ? { path: '/login', query: { from: origin } } : { path: '/login' }
+}
+
 /** The destination the current login screen was given, or null when it was opened on its own. */
 export function loginDestination() {
   const destination = new URLSearchParams(window.location.search).get('redirect')
   return isDestination(destination) ? destination : null
+}
+
+/** The page the current login screen was opened from by choice, or null when there is none. */
+export function loginOrigin() {
+  const origin = new URLSearchParams(window.location.search).get('from')
+  return isDestination(origin) ? origin : null
+}
+
+/**
+ * Where a login lands, given the server's answer: the destination the reader was on their way to,
+ * then the login redirect settings, then -- where those come to no more than the home page -- the
+ * page the login was made from.
+ */
+export function loginLandingFor(serverRedirect) {
+  const target = redirectTargetOr(serverRedirect)
+  return loginDestination() ?? (target === '/' ? loginOrigin() : null) ?? target
 }
 
 /**
