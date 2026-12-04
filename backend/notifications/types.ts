@@ -161,8 +161,9 @@ export interface NotificationCategory {
   /**
    * The page permissions a recipient must hold, every one of them, at the time they are told, on the
    * page the event is about. A comment category names `read:pages` beside `read:comments`, since a
-   * discussion quotes its page. Null when being a candidate is itself the grant — a reviewer is named
-   * by the rule.
+   * discussion quotes its page. Null only for an event about no page, where being a candidate is the
+   * whole grant. A category about a page always names at least `read:pages`: whatever made somebody a
+   * candidate — being named a reviewer included — is not leave to be told of a page they may not read.
    */
   access: readonly string[] | null
   groupKey: (event: NotificationEvent) => string
