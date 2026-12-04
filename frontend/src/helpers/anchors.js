@@ -80,12 +80,22 @@ function flash(el) {
   el.addEventListener('animationend', done)
 }
 
-/** The heading a `#slug` refers to, or null. */
+/**
+ * The heading a `#slug` refers to, or null.
+ *
+ * A fragment that matches nothing as written is tried again in lowercase, which is how every heading
+ * id is spelled (`slugifyHeading`). Links carried over from other wikis keep the heading's own
+ * capitals — HedgeDoc's `#Program-Notes` for what is `#program-notes` here — and an exact match is
+ * still tried first, so an id an author set by hand with capitals in it keeps winning.
+ */
 export function anchorTarget(hash) {
   const id = decodeURIComponent(String(hash ?? '').replace(/^#/, ''))
+  if (!id) {
+    return null
+  }
   // -> `getElementById` rather than a selector, which would have to escape a slug that is not a
   //    valid CSS identifier
-  return id ? document.getElementById(id) : null
+  return document.getElementById(id) ?? document.getElementById(id.toLowerCase())
 }
 
 /**
