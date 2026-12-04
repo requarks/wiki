@@ -9,6 +9,7 @@ import {
   htmlEscape,
   isPageUrl,
   markdownToPlainText,
+  normalizeNewPagePath,
   normalizePagePath,
   originOf,
   splitLocalePath
@@ -225,6 +226,60 @@ export function resolvePagePath(
     path: normalizePagePath(decodeUrlPath(below)) || HOME_PATH,
     isRoot: ROOT_PATHS.has(below)
   }
+}
+
+/**
+ * Where to send a request for a page path spelled as paths were before underscores became hyphens,
+ * or null to answer it as usual.
+ *
+ * Every page path written today goes through `normalizeNewPagePath`, and pages brought over from an
+ * older wiki were moved to that spelling — but links to the old one live on in other sites, in
+ * bookmarks and in search results, and the path they name now holds nothing. So a path that the
+ * normalizer would have written differently, and that has no page at it, is answered with a 301 to
+ * the path it WOULD have been written as, when a page is there.
+ *
+ * Only the not-found handler asks, which is to say only a hard navigation: a link inside the wiki is
+ * followed by the router and never reaches the server.
+ *
+ * - **The path as written wins.** A page that kept its `_` (one written before the rule, and never
+ *   moved since) is found first and served, so nothing that resolves today stops resolving.
+ * - **Only to a page this requester may see**, asked through `describePageForRequest` both times — the
+ *   same cut the document and the page route make. Otherwise the redirect itself would tell an
+ *   anonymous client that an unpublished or restricted page exists at the hyphenated path, which the
+ *   404 it gets instead deliberately does not.
+ * - **Never on a site closed for maintenance** (`restricted`), where the requester held back is shown
+ *   the maintenance page at every path and is told nothing about what is behind it.
+ * - **301.** Unlike the extension and locale redirects in `index.ts`, this one does not turn on a
+ *   setting: a new path never has an underscore, so the old spelling can never come to name a page of
+ *   its own that a cached redirect would be hiding.
+ *
+ * The locale prefix and the query string are carried over as they arrived.
+ */
+export async function legacyPathRedirect(
+  req: FastifyRequest,
+  siteId: string | undefined
+): Promise<string | null> {
+  const [urlPath, urlQuery] = req.raw.url!.split('?')
+  if (!siteId || !isPageUrl(urlPath!) || effectiveMaintenance(req, siteId) === 'restricted') {
+    return null
+  }
+  const { locale, path } = resolvePagePath(siteId, urlPath!)
+  const target = normalizeNewPagePath(path)
+  if (!target || target === path) {
+    return null
+  }
+  if (await WIKI.models.pages.describePageForRequest(siteId, { locale, path }, req)) {
+    return null
+  }
+  if (!(await WIKI.models.pages.describePageForRequest(siteId, { locale, path: target }, req))) {
+    return null
+  }
+  // -> The prefix as the request spelled it, so `/fr/old_name` lands on `/fr/old-name`
+  const locales = WIKI.sites[siteId]?.config?.locales
+  const split = splitLocalePath(urlPath!, WIKI.models.locales.urlPrefixesFor(locales?.active))
+  const prefix = split ? urlPath!.slice(0, urlPath!.length - split.path.length) : ''
+  const encoded = target.split('/').map(encodeURIComponent).join('/')
+  return `${prefix}/${encoded}${urlQuery ? `?${urlQuery}` : ''}`
 }
 
 /**

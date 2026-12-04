@@ -29,7 +29,8 @@ concatenated into a link or a file path without escaping.
   the underscore rule keep their `_` and must stay reachable. A move or rename that asks for a page's
   or folder's current name again gets exactly that name back (`pagePathToWrite(input, current)` in
   `helpers/common.ts`, `pathSegmentToWrite` in the frontend), so editing only a title never moves
-  anything.
+  anything. A hard navigation to an old spelling with no page at it is redirected to the page at its
+  written form, when there is one — see [The app shell and SEO](app-shell-seo.md).
 - **A permission check is asked of the path that will be STORED.** Rules are matched against stored
   paths, exactly, so a route that checks the path as the request spelled it and then hands it to a
   model that normalizes it lets `HR/Notice` past a DENY over `hr` and lands it at `hr/notice`. A write

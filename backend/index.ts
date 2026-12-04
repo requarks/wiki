@@ -37,7 +37,7 @@ import { runStartupChecks } from './core/startupChecks.ts'
 import { grantsScope, requiredScope } from './models/personalTokens.ts'
 import { SESSION_MAX_AGE_DAYS } from './models/sessions.ts'
 import { replayedKeyId } from './mcp/inject.ts'
-import { renderAppShell } from './helpers/appShell.ts'
+import { legacyPathRedirect, renderAppShell } from './helpers/appShell.ts'
 import {
   MAINTENANCE_HEADER,
   maintenanceRefusal,
@@ -963,6 +963,19 @@ async function initHTTPServer() {
       stop serving the app to a reader whose browser would have rendered the page anyway.
     */
     const siteId = WIKI.sitesMappings[req.hostname] || WIKI.sitesMappings['*']
+
+    // -> An old link to a path that had underscores, now at its hyphenated spelling. See
+    //    `legacyPathRedirect` for when this answers and why it is permanent. A failure is logged and
+    //    the request answered as if there were nothing to redirect to
+    try {
+      const legacyTarget = await legacyPathRedirect(req, siteId)
+      if (legacyTarget) {
+        return reply.redirect(legacyTarget, 301)
+      }
+    } catch (err: any) {
+      WIKI.logger.warn(`Cannot look up a hyphenated page for ${urlPath}: ${err.message}`)
+    }
+
     let doc = { html: shell, status: 200, robots: null as string | null }
     try {
       doc = await renderAppShell(req, siteId, shell)

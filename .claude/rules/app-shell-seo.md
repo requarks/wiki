@@ -80,6 +80,13 @@ document is whether the client will run the app, and each has its own function:
   on a **private wiki**, where the guests group denies everything by default: every page path answers
   404 to an anonymous client, which is the truthful answer and matches the empty sitemap such a site
   already serves.
+- **An old spelling of a page path is answered with a 301** before any document is built
+  (`legacyPathRedirect`, called from the not-found handler). A path that `normalizeNewPagePath` would
+  have written differently — `Old_Page`, `docs/_draft` — with no page at it, and a page at the path it
+  WOULD have been written as, redirects there, carrying the locale prefix and query string over. Both
+  lookups go through `describePageForRequest`, so a target the requester may not see gets the usual
+  404 rather than a redirect confirming it exists; nothing is redirected on a `restricted` site. Hard
+  navigations only — a link inside the wiki is the router's, and is not covered.
 - **Indexing is one header and never a tag.** `robotsTagFor` folds the site's **General → SEO**
   settings together with the document's own say — a page marked not searchable, a path with nothing
   public at it, and every URL that is not a page at all (`/_admin`, `/_search`: an interface, not
