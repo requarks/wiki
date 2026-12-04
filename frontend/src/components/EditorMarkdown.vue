@@ -804,7 +804,9 @@ async function uploadNoteImages(files) {
     try {
       const resp = await API_CLIENT.post(`sites/${siteStore.id}/notes/${props.noteKey}/images`, {
         headers: { 'content-type': file.type },
-        body: file
+        body: file,
+        // -> An upload takes as long as the reader's connection does, so nothing on this side gives up on it
+        timeout: false
       }).json()
       markup.push({ name: file.name, url: resp.url, isImage: true })
     } catch (err) {

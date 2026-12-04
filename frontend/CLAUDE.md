@@ -49,6 +49,9 @@ to the backend on **3000**, so the backend must be running too.
 - HTTP calls go through the `ky` client, reachable as the `API_CLIENT` global (declared in the oxlint
   config, so no import needed) — e.g. `await API_CLIENT.get('sites').json()`. It handles the `/_api`
   prefix; authentication is the session cookie, sent with every request.
+  ky gives up on a request after **10 seconds** unless told otherwise, so a request whose body is a
+  file the user picked passes `timeout: false` — on a slow uplink a few megabytes takes longer than
+  that, and the upload fails with "Request timed out" while the server is still happily receiving it.
 - Cross-component messaging uses the `EVENT_BUS` global (mitt).
 - State lives in Pinia option stores. For utilities and dates use `es-toolkit` and `Temporal` — see
   [Utilities and dates](../CLAUDE.md#utilities-and-dates).

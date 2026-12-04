@@ -101,7 +101,9 @@ onMounted(async () => {
         headers: {
           'content-type': item.file.type || 'application/octet-stream'
         },
-        body: item.file
+        body: item.file,
+        // -> An upload takes as long as the reader's connection does, so nothing on this side gives up on it
+        timeout: false
       }).json()
       if (resp?.ok === false) {
         throw new Error(resp.message || 'An unexpected error occured.')

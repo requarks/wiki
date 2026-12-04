@@ -298,7 +298,9 @@ async function importPackage() {
   try {
     const resp = await API_CLIENT.post(`sites/${adminStore.currentSiteId}/blocks/import`, {
       headers: { 'content-type': 'application/octet-stream' },
-      body: file
+      body: file,
+      // -> An upload takes as long as the reader's connection does, so nothing on this side gives up on it
+      timeout: false
     }).json()
     // -> The API client does not throw on 400, which is what a package that is not one comes back as,
     //    so a refusal arrives here as a parsed error. A key a built-in block already has is a 409 and

@@ -2341,7 +2341,9 @@ async function uploadNewFiles() {
             headers: {
               'content-type': fileToUpload.type || 'application/octet-stream'
             },
-            body: fileToUpload
+            body: fileToUpload,
+            // -> An upload takes as long as the reader's connection does, so nothing on this side gives up on it
+            timeout: false
           }).json()
           // -> The API client does not throw on 400, so a refused file comes back as a parsed error
           if (resp?.ok === false) {

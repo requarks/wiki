@@ -1001,7 +1001,9 @@ async function copyNoteImages(content, { path, locale }) {
           ...(folderPath ? { folderPath } : {})
         },
         headers: { 'content-type': blob.type || 'application/octet-stream' },
-        body: blob
+        body: blob,
+        // -> An upload takes as long as the reader's connection does, so nothing on this side gives up on it
+        timeout: false
       }).json()
       assetIds.push(resp.asset.id)
       // -> What the server stored, which the site's upload conflict behavior may have renamed

@@ -51,7 +51,9 @@ export async function uploadSiteImage(siteId, kind, file) {
     body: file,
     headers: {
       'content-type': file.type
-    }
+    },
+    // -> An upload takes as long as the reader's connection does, so nothing on this side gives up on it
+    timeout: false
   }).json()
   if (!resp?.ok) {
     throw new Error(resp?.message || 'An unexpected error occured.')
