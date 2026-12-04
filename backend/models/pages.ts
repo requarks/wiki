@@ -30,6 +30,9 @@ import type { StoragePageContent, StoragePageRef } from './storage.ts'
 import type { PageRatingsCache } from './pageRatings.ts'
 import type { LifecycleBanner } from './pageLifecycle.ts'
 
+/** The database, or a transaction on it — for a write that may have to be part of a bigger one. */
+type Executor = typeof WIKI.db | Parameters<Parameters<typeof WIKI.db.transaction>[0]>[0]
+
 /** What each editor produces, which is what the content column holds. */
 const EDITOR_CONTENT_TYPES: Record<string, string> = {
   markdown: 'markdown',
@@ -1682,10 +1685,17 @@ class Pages {
    * One page at a time rather than in bulk, because the groups they belong to are not the same group
    * and each has to be looked at for whether it still has anybody left in it. A folder move is a rare
    * and deliberate act, so the queries are worth the plainness.
+   *
+   * @param db The transaction the folder is being moved in, so that a move refused partway leaves the
+   *           pages in their groups
    */
-  async detachFromLocaleGroups(siteId: string, ids: string[]): Promise<void> {
+  async detachFromLocaleGroups(
+    siteId: string,
+    ids: string[],
+    db: Executor = WIKI.db
+  ): Promise<void> {
     for (const id of ids) {
-      await this.detachFromLocaleGroup(siteId, id)
+      await this.detachFromLocaleGroup(siteId, id, db)
     }
   }
 
@@ -1696,8 +1706,12 @@ class Pages {
    * translation OF is no longer a question this group answers. Distinct from setting the relations to
    * nothing, which is the group being dissolved by whoever was editing it.
    */
-  private async detachFromLocaleGroup(siteId: string, id: string): Promise<void> {
-    const rows = await WIKI.db
+  private async detachFromLocaleGroup(
+    siteId: string,
+    id: string,
+    db: Executor = WIKI.db
+  ): Promise<void> {
+    const rows = await db
       .select({ localeGroupId: pagesTable.localeGroupId })
       .from(pagesTable)
       .where(and(eq(pagesTable.siteId, siteId), eq(pagesTable.id, id)))
@@ -1706,18 +1720,18 @@ class Pages {
     if (!groupId) {
       return
     }
-    await WIKI.db
+    await db
       .update(pagesTable)
       .set({ localeGroupId: null })
       .where(and(eq(pagesTable.siteId, siteId), eq(pagesTable.id, id)))
     // -> And the group goes with it if this was the last relation anybody had, for the same reason
     //    `applyLocaleRelations` never writes a group of one
-    const remaining = await WIKI.db
+    const remaining = await db
       .select({ id: pagesTable.id })
       .from(pagesTable)
       .where(and(eq(pagesTable.siteId, siteId), eq(pagesTable.localeGroupId, groupId)))
     if (remaining.length < 2) {
-      await WIKI.db
+      await db
         .update(pagesTable)
         .set({ localeGroupId: null })
         .where(and(eq(pagesTable.siteId, siteId), eq(pagesTable.localeGroupId, groupId)))

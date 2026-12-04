@@ -190,6 +190,17 @@ const MAX_BROWSE = 500
 const MAX_NAME_ATTEMPTS = 100
 
 /**
+ * Whether a write was refused by `tree_folder_path_key` for putting a second folder at a path.
+ *
+ * Every folder write looks for one first, but another write can get there between that look and its
+ * own — and then this is how it hears. Drizzle wraps the driver's error, hence `cause`.
+ */
+function isFolderPathTaken(err: any): boolean {
+  const cause = err?.cause ?? err
+  return cause?.code === '23505' && cause?.constraint === 'tree_folder_path_key'
+}
+
+/**
  * The ltree path of a folder's *contents*, i.e. the value its children carry in `folderPath`.
  *
  * The folder's own name is a `fileName`, which is stored as written, so it is encoded on the way onto
@@ -922,12 +933,15 @@ class Tree {
     }
     const segments = written.split('/')
     const name = segments.pop()!
+    // -> Another request writing into the same new folder may create it between the look above and
+    //    this, and then that folder is the one wanted
     return this.createFolder({
       parentPath: segments.join('/'),
       pathName: name,
       title: name,
       locale: locale!,
-      siteId: siteId!
+      siteId: siteId!,
+      onConflict: 'reuse'
     })
   }
 
@@ -992,6 +1006,9 @@ class Tree {
    * @param parentPath Slash-separated path of the folder to create it in. The root when both are absent.
    * @param pathName The folder's own path segment. Normalized the way a page path is, so what the
    *                 folder ends up called may differ from what was asked for.
+   * @param onConflict What a folder already at that path means: `error` refuses, for somebody asking
+   *                   for a new folder; `reuse` returns it, for something that only needs one to be
+   *                   there. An asset in the way is refused either way.
    */
   async createFolder({
     parentId,
@@ -999,7 +1016,8 @@ class Tree {
     pathName,
     title,
     locale,
-    siteId
+    siteId,
+    onConflict = 'error'
   }: {
     parentId?: string | null
     parentPath?: string | null
@@ -1007,6 +1025,7 @@ class Tree {
     title: string
     locale: string
     siteId: string
+    onConflict?: 'error' | 'reuse'
   }): Promise<TreeRow> {
     // -> A folder name is a segment of every page path under it, so it is normalized the same way a
     //    page path is before it is held to what a segment may contain
@@ -1038,7 +1057,7 @@ class Tree {
     //    and the way into `/guide/…`. An asset is, since it is served at that URL itself — the same
     //    rule `resolveName` applies coming the other way.
     const existing = await WIKI.db
-      .select({ type: treeTable.type })
+      .select()
       .from(treeTable)
       .where(
         and(
@@ -1051,6 +1070,9 @@ class Tree {
       )
       .limit(1)
     if (existing.length > 0) {
+      if (existing[0].type === 'folder' && onConflict === 'reuse') {
+        return existing[0] as TreeRow
+      }
       throw new CustomError(
         'treeFolderDuplicate',
         existing[0].type === 'folder'
@@ -1110,55 +1132,105 @@ class Tree {
         const ancestorFullPath = ancestor.folderPath
           ? `${decodeTreePath(ancestor.folderPath)}/${ancestor.fileName}`
           : ancestor.fileName
-        const created = await WIKI.db
-          .insert(treeTable)
-          .values({
-            folderPath: ancestor.folderPath,
-            fileName: ancestor.fileName,
-            type: 'folder',
-            title: ancestor.fileName,
-            hash: generateHash(ancestorFullPath),
-            locale: effectiveLocale,
+        const created = await this.insertFolderOnce({
+          folderPath: ancestor.folderPath,
+          fileName: ancestor.fileName,
+          type: 'folder',
+          title: ancestor.fileName,
+          hash: generateHash(ancestorFullPath),
+          locale: effectiveLocale,
+          siteId,
+          meta: { children: 0 },
+          navigationId: await WIKI.models.navigation.ancestorNavId(
             siteId,
-            meta: { children: 0 },
-            navigationId: await WIKI.models.navigation.ancestorNavId(
-              siteId,
-              effectiveLocale,
-              ancestor.folderPath
-            )
-          })
-          .returning()
+            effectiveLocale,
+            ancestor.folderPath
+          )
+        })
+        // -> Another request made it first, and has counted it and seen to its menu
+        if (!created.isNew) {
+          continue
+        }
         await this.countTowardsFolderAt(siteId, effectiveLocale, ancestor.folderPath, 1)
         // -> A folder made along the way is as much a new folder as the one asked for, and each is
         //    seen before the next one down, whose parent menu it may have just become
-        await WIKI.models.navigationAutomation.folderCreated(siteId, automatedFolder(created[0]!))
+        await WIKI.models.navigationAutomation.folderCreated(siteId, automatedFolder(created.row))
       }
     }
 
     const fullPath = path ? `${decodeTreePath(path)}/${name}` : name
-    const inserted = await WIKI.db
-      .insert(treeTable)
-      .values({
-        folderPath: path,
-        fileName: name,
-        type: 'folder',
-        title,
-        hash: generateHash(fullPath),
-        locale: effectiveLocale,
-        siteId,
-        meta: { children: 0 },
-        // -> A folder has a sidebar of its own, shown at its path while there is no page there, and
-        //    starts on the menu its location inherits exactly as a page does
-        navigationId: await WIKI.models.navigation.ancestorNavId(siteId, effectiveLocale, path)
-      })
-      .returning()
+    const inserted = await this.insertFolderOnce({
+      folderPath: path,
+      fileName: name,
+      type: 'folder',
+      title,
+      hash: generateHash(fullPath),
+      locale: effectiveLocale,
+      siteId,
+      meta: { children: 0 },
+      // -> A folder has a sidebar of its own, shown at its path while there is no page there, and
+      //    starts on the menu its location inherits exactly as a page does
+      navigationId: await WIKI.models.navigation.ancestorNavId(siteId, effectiveLocale, path)
+    })
+    // -> Not there when it was looked for above, but created by another request since
+    if (!inserted.isNew) {
+      if (onConflict === 'reuse') {
+        return inserted.row
+      }
+      throw new CustomError(
+        'treeFolderDuplicate',
+        'A folder with this path name already exists.',
+        409
+      )
+    }
 
     await this.countTowardsFolderAt(siteId, effectiveLocale, path, 1)
-    await WIKI.models.navigationAutomation.folderCreated(siteId, automatedFolder(inserted[0]!))
+    await WIKI.models.navigationAutomation.folderCreated(siteId, automatedFolder(inserted.row))
 
-    WIKI.logger.debug(`Created folder ${inserted[0].id} successfully.`)
+    WIKI.logger.debug(`Created folder ${inserted.row.id} successfully.`)
     // -> Read back, since an automation giving it a menu has set its navigation mode since
-    return ((await this.getFolderById(inserted[0].id)) ?? inserted[0]) as TreeRow
+    return ((await this.getFolderById(inserted.row.id)) ?? inserted.row) as TreeRow
+  }
+
+  /**
+   * Insert a folder row unless a folder is already at its path.
+   *
+   * Requests writing into a folder that does not exist yet each go to create it, and a look before
+   * the insert cannot stop two of them both finding nothing: the copies came 0–6 ms apart (#8371).
+   * `tree_folder_path_key` is what settles it, across every instance on the database — the insert that
+   * loses does nothing, and reads back the folder that won.
+   *
+   * @returns The folder at that path, and whether this call is what created it
+   */
+  private async insertFolderOnce(
+    values: typeof treeTable.$inferInsert & { folderPath: string; locale: string; siteId: string }
+  ): Promise<{ row: TreeRow; isNew: boolean }> {
+    const [row] = await WIKI.db.insert(treeTable).values(values).onConflictDoNothing().returning()
+    if (row) {
+      return { row: row as TreeRow, isNew: true }
+    }
+    const [existing] = await WIKI.db
+      .select()
+      .from(treeTable)
+      .where(
+        and(
+          eq(treeTable.siteId, values.siteId),
+          eq(treeTable.locale, values.locale),
+          eq(treeTable.folderPath, values.folderPath),
+          eq(treeTable.fileName, values.fileName),
+          eq(treeTable.type, 'folder')
+        )
+      )
+      .limit(1)
+    if (!existing) {
+      // -> Deleted again in the moment between the two
+      throw new CustomError(
+        'treeFolderConflict',
+        'This folder was changed by somebody else while it was being created. Try again.',
+        409
+      )
+    }
+    return { row: existing as TreeRow, isNew: false }
   }
 
   /**
@@ -1296,42 +1368,64 @@ class Tree {
     WIKI.logger.debug(`Renaming folder ${folder.id} from ${oldPath} to ${newPath}...`)
 
     /*
-      Direct children carry the old path verbatim; deeper ones carry it as a prefix, and keep whatever
-      they had below it.
-
-      Scoped to this folder's locale, as everything below is: the tree holds every translation side by
-      side, so a path names one folder per locale, and without this renaming the English `/guides`
-      dragged the French one's children to a path their own folder row did not have.
+      The folder and everything under it change path together or not at all. The name was free when it
+      was looked for above, but a folder created or renamed onto it since is only refused by
+      `tree_folder_path_key`, and a rename refused after its contents moved would leave them under a
+      path their folder does not have. The folder's own row goes first so that such a refusal comes
+      before anything else is touched. Only the rows are rewritten in here: what is derived from them
+      reads them back afterwards, from connections that would not see them before the commit.
     */
-    await WIKI.db
-      .update(treeTable)
-      .set({ folderPath: newPath })
-      .where(
-        and(
-          eq(treeTable.siteId, folder.siteId),
-          eq(treeTable.locale, folder.locale),
-          eq(treeTable.folderPath, oldPath)
-        )
-      )
-    await WIKI.db
-      .update(treeTable)
-      .set({
-        folderPath: sql`${newPath}::ltree || subpath(${treeTable.folderPath}, nlevel(${newPath}::ltree))`
-      })
-      .where(
-        and(
-          eq(treeTable.siteId, folder.siteId),
-          eq(treeTable.locale, folder.locale),
-          sql`${treeTable.folderPath} <@ ${oldPath}::ltree`
-        )
-      )
-
     const fullPath = folder.folderPath ? `${decodeTreePath(folder.folderPath)}/${name}` : name
-    const updated = await WIKI.db
-      .update(treeTable)
-      .set({ fileName: name, title, hash: generateHash(fullPath), updatedAt: sql`now()` })
-      .where(eq(treeTable.id, folder.id))
-      .returning()
+    let updated: (typeof treeTable.$inferSelect)[]
+    try {
+      updated = await WIKI.db.transaction(async (tx) => {
+        const renamed = await tx
+          .update(treeTable)
+          .set({ fileName: name, title, hash: generateHash(fullPath), updatedAt: sql`now()` })
+          .where(eq(treeTable.id, folder.id))
+          .returning()
+        /*
+          Direct children carry the old path verbatim; deeper ones carry it as a prefix, and keep
+          whatever they had below it.
+
+          Scoped to this folder's locale, as everything below is: the tree holds every translation side
+          by side, so a path names one folder per locale, and without this renaming the English
+          `/guides` dragged the French one's children to a path their own folder row did not have.
+        */
+        await tx
+          .update(treeTable)
+          .set({ folderPath: newPath })
+          .where(
+            and(
+              eq(treeTable.siteId, folder.siteId),
+              eq(treeTable.locale, folder.locale),
+              eq(treeTable.folderPath, oldPath)
+            )
+          )
+        await tx
+          .update(treeTable)
+          .set({
+            folderPath: sql`${newPath}::ltree || subpath(${treeTable.folderPath}, nlevel(${newPath}::ltree))`
+          })
+          .where(
+            and(
+              eq(treeTable.siteId, folder.siteId),
+              eq(treeTable.locale, folder.locale),
+              sql`${treeTable.folderPath} <@ ${oldPath}::ltree`
+            )
+          )
+        return renamed
+      })
+    } catch (err: any) {
+      if (isFolderPathTaken(err)) {
+        throw new CustomError(
+          'treeFolderDuplicate',
+          'A folder with this path name already exists.',
+          409
+        )
+      }
+      throw err
+    }
 
     const movedPages = await this.refreshDescendantPaths(folder.siteId, folder.locale, newPath)
 
@@ -1810,60 +1904,81 @@ class Tree {
       )
     const pageIds = descendants.filter((row) => row.type === 'page').map((row) => row.id)
 
-    if (isLocaleChange && pageIds.length > 0) {
-      await WIKI.models.pages.detachFromLocaleGroups(siteId, pageIds)
-    }
-
-    // -> Direct children carry the old path verbatim; deeper ones carry it as a prefix, and keep
-    //    whatever they had below it
-    const movedLocale = isLocaleChange ? { locale: destinationLocale } : {}
-    await WIKI.db
-      .update(treeTable)
-      .set({ folderPath: newPath, ...movedLocale })
-      .where(
-        and(
-          eq(treeTable.siteId, siteId),
-          eq(treeTable.locale, folder.locale),
-          eq(treeTable.folderPath, oldPath)
-        )
-      )
-    await WIKI.db
-      .update(treeTable)
-      .set({
-        // -> What is dropped is however deep the OLD path was, which is what the row carries; a rename
-        //    can use either because the two are the same depth, and a move cannot
-        folderPath: sql`${newPath}::ltree || subpath(${treeTable.folderPath}, nlevel(${oldPath}::ltree))`,
-        ...movedLocale
-      })
-      .where(
-        and(
-          eq(treeTable.siteId, siteId),
-          eq(treeTable.locale, folder.locale),
-          sql`${treeTable.folderPath} <@ ${oldPath}::ltree`
-        )
-      )
-    if (isLocaleChange && pageIds.length > 0) {
-      // -> A page keeps its own copy of the locale, as it does of its path, and it is the one a
-      //    reader's request resolves against
-      await WIKI.db
-        .update(pagesTable)
-        .set({ locale: destinationLocale })
-        .where(and(eq(pagesTable.siteId, siteId), inArray(pagesTable.id, pageIds)))
-    }
-
+    /*
+      In one transaction, folder first, for the reason `renameFolder` gives: a folder that took this
+      path since it was looked for above is refused by `tree_folder_path_key`, and that has to undo the
+      whole move rather than strand what had already gone ahead. The pages leaving their translation
+      sets are part of it, since that is the first thing a move across locales changes.
+    */
     const fullPath = newParentPath
       ? `${decodeTreePath(newParentPath)}/${folder.fileName}`
       : folder.fileName
-    const updated = await WIKI.db
-      .update(treeTable)
-      .set({
-        folderPath: newParentPath,
-        locale: destinationLocale,
-        hash: generateHash(fullPath),
-        updatedAt: sql`now()`
+    let updated: (typeof treeTable.$inferSelect)[]
+    try {
+      updated = await WIKI.db.transaction(async (tx) => {
+        const moved = await tx
+          .update(treeTable)
+          .set({
+            folderPath: newParentPath,
+            locale: destinationLocale,
+            hash: generateHash(fullPath),
+            updatedAt: sql`now()`
+          })
+          .where(eq(treeTable.id, folder.id))
+          .returning()
+
+        if (isLocaleChange && pageIds.length > 0) {
+          await WIKI.models.pages.detachFromLocaleGroups(siteId, pageIds, tx)
+        }
+
+        // -> Direct children carry the old path verbatim; deeper ones carry it as a prefix, and keep
+        //    whatever they had below it
+        const movedLocale = isLocaleChange ? { locale: destinationLocale } : {}
+        await tx
+          .update(treeTable)
+          .set({ folderPath: newPath, ...movedLocale })
+          .where(
+            and(
+              eq(treeTable.siteId, siteId),
+              eq(treeTable.locale, folder.locale),
+              eq(treeTable.folderPath, oldPath)
+            )
+          )
+        await tx
+          .update(treeTable)
+          .set({
+            // -> What is dropped is however deep the OLD path was, which is what the row carries; a
+            //    rename can use either because the two are the same depth, and a move cannot
+            folderPath: sql`${newPath}::ltree || subpath(${treeTable.folderPath}, nlevel(${oldPath}::ltree))`,
+            ...movedLocale
+          })
+          .where(
+            and(
+              eq(treeTable.siteId, siteId),
+              eq(treeTable.locale, folder.locale),
+              sql`${treeTable.folderPath} <@ ${oldPath}::ltree`
+            )
+          )
+        if (isLocaleChange && pageIds.length > 0) {
+          // -> A page keeps its own copy of the locale, as it does of its path, and it is the one a
+          //    reader's request resolves against
+          await tx
+            .update(pagesTable)
+            .set({ locale: destinationLocale })
+            .where(and(eq(pagesTable.siteId, siteId), inArray(pagesTable.id, pageIds)))
+        }
+        return moved
       })
-      .where(eq(treeTable.id, folder.id))
-      .returning()
+    } catch (err: any) {
+      if (isFolderPathTaken(err)) {
+        throw new CustomError(
+          'treeFolderDuplicate',
+          'A folder with this path name already exists there.',
+          409
+        )
+      }
+      throw err
+    }
 
     const movedPages = await this.refreshDescendantPaths(siteId, destinationLocale, newPath)
 

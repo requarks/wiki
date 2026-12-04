@@ -1987,7 +1987,14 @@ export const tree = pgTable(
     index('tree_navigationMode_idx').on(table.navigationMode),
     index('tree_navigationId_idx').on(table.navigationId),
     index('tree_tags_idx').using('gin', table.tags),
-    index('tree_siteId_idx').on(table.siteId)
+    index('tree_siteId_idx').on(table.siteId),
+    // -> One folder per path. Requests writing into a folder that does not exist yet each go to create
+    //    it, and a look before the insert cannot stop two of them both finding nothing: this is what
+    //    does, and what `createFolder` inserts against. The path goes in as a digest for the reason
+    //    above — a unique index has to be a btree, and the encoded path can outgrow one.
+    uniqueIndex('tree_folder_path_key')
+      .on(table.siteId, table.locale, sql`md5(${table.folderPath}::text)`, table.fileName)
+      .where(sql`${table.type} = 'folder'`)
   ]
 )
 
