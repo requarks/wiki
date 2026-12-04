@@ -19,7 +19,7 @@ export const commentReply: NotificationCategory = {
   priority: 30,
   appliesTo: (event) => Boolean(event.data.parentId && event.data.parentAuthorId),
   recipients: (event, after) => only(event.data.parentAuthorId, after),
-  access: 'read:comments',
+  access: ['read:pages', 'read:comments'],
   groupKey: (event) => `reply:${event.data.parentId}`,
   entry: (event) => ({
     variant: event.data.variant,

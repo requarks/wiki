@@ -19,7 +19,7 @@ export const watchedPage: NotificationCategory = {
   defaults: { inApp: true, email: true },
   priority: 20,
   recipients: watchersOf,
-  access: 'read:pages',
+  access: ['read:pages'],
   // -> Per page, so a page saved forty times while nobody looked is one entry counting to forty
   groupKey: (event) => `watchedPage:${event.data.page!.id}`,
   entry: (event) => ({

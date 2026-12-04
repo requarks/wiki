@@ -20,7 +20,7 @@ export const mention: NotificationCategory = {
   priority: 40,
   appliesTo: (event) => (event.data.mentionHandles ?? []).length > 0,
   recipients: mentionedIn,
-  access: 'read:comments',
+  access: ['read:pages', 'read:comments'],
   // -> Per comment: two mentions in two comments are two things to answer
   groupKey: (event) => `mention:${event.data.commentId}`,
   entry: (event) => ({

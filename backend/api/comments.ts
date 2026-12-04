@@ -92,7 +92,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
  * governs them is `read:comments`, `write:comments` and `manage:comments`, which are PAGE rule
  * permissions and cannot be enforced by a hook that only reads the group-wide list. Every one of these
  * routes resolves the page first and asks `mayOnPage` about it — see `helpers/pageRules.ts` for how a
- * rule is chosen.
+ * rule is chosen. None of them means anything without `read:pages` on the page as well: a discussion
+ * quotes its page, so a page the caller may not read answers 404 to every route here (`pageVisible`).
  */
 async function routes(app: FastifyInstance) {
   /**
@@ -257,7 +258,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'List the comments of a page',
         description:
-          'Every comment on the page, oldest first and flat — the one level of nesting is assembled by the client from `parentId`, which keeps a reply beside the comment it answers however old that comment is.\n\nOnly for a site using the built-in provider; a site whose discussions live at a third party answers 404 here. Needs `read:comments` on the page, which the guests group may hold. A password-protected page answers 403 until the session has unlocked it (`POST …/unlock`), as every comment route does: the discussion is behind the password along with the body.\n\n`mentions` resolves the handles written in these comments, so that a mention is drawn as a link to the right person without a lookup per `@`.',
+          'Every comment on the page, oldest first and flat — the one level of nesting is assembled by the client from `parentId`, which keeps a reply beside the comment it answers however old that comment is.\n\nOnly for a site using the built-in provider; a site whose discussions live at a third party answers 404 here. Needs `read:pages` and `read:comments` on the page, which the guests group may hold; a page the caller may not read answers 404, as a page that is not live does. A password-protected page answers 403 until the session has unlocked it (`POST …/unlock`), as every comment route does: the discussion is behind the password along with the body.\n\n`mentions` resolves the handles written in these comments, so that a mention is drawn as a link to the right person without a lookup per `@`.',
         tags: ['Comments'],
         params: pageIdParam,
         response: {
@@ -395,7 +396,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Post a comment on a page',
         description:
-          'Needs `write:comments` on the page. A rule may grant it to the guests group, in which case a name and an email address are required of whoever is posting — the email is stored but never served, and is what the spam check is given.\n\nA comment that starts a thread may carry `annotations`: passages of the article, each with a note about it. That needs a signed-in account — an annotation is resolved later by its author, and a guest has no session to be recognized by. With at least one annotation the comment’s own `content` may be empty.\n\nThe site’s posting cooldown applies to everybody who is not a moderator, counted per account and per address for a guest; going over it answers 429 with `Retry-After`. With an Akismet key configured, a comment Akismet calls spam is refused.\n\nOn an idea of a feedback board that is Completed or Closed, only somebody holding `review:pages` or `manage:pages` on it may post.',
+          'Needs `read:pages` and `write:comments` on the page; a page the caller may not read answers 404. A rule may grant it to the guests group, in which case a name and an email address are required of whoever is posting — the email is stored but never served, and is what the spam check is given.\n\nA comment that starts a thread may carry `annotations`: passages of the article, each with a note about it. That needs a signed-in account — an annotation is resolved later by its author, and a guest has no session to be recognized by. With at least one annotation the comment’s own `content` may be empty.\n\nThe site’s posting cooldown applies to everybody who is not a moderator, counted per account and per address for a guest; going over it answers 429 with `Retry-After`. With an Akismet key configured, a comment Akismet calls spam is refused.\n\nOn an idea of a feedback board that is Completed or Closed, only somebody holding `review:pages` or `manage:pages` on it may post.',
         tags: ['Comments'],
         params: pageIdParam,
         body: {
@@ -635,7 +636,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Edit a comment',
         description:
-          'Whoever holds `manage:comments` on the page may edit any comment on it; everybody else may edit their own, and only while they still hold `write:comments` there.\n\nA guest cannot edit at all: there is no session that identifies them as the author, so `their own` has nothing to mean.\n\nOnly the comment’s own text changes here. Its annotations are edited one at a time, under `/annotations/:annotationId`, and while it has any the text may be empty.',
+          'Whoever holds `manage:comments` on the page may edit any comment on it; everybody else may edit their own, and only while they still hold `write:comments` there. Either way the caller has to be able to read the page — `read:pages` on it, and it live unless they may see it unpublished — or the comment answers 404.\n\nA guest cannot edit at all: there is no session that identifies them as the author, so `their own` has nothing to mean.\n\nOnly the comment’s own text changes here. Its annotations are edited one at a time, under `/annotations/:annotationId`, and while it has any the text may be empty.',
         tags: ['Comments'],
         params: commentIdParam,
         body: {
@@ -842,7 +843,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Edit the note of an annotation',
         description:
-          'The same rule as editing the comment it belongs to: `manage:comments` on the page edits any note, and the comment’s author edits their own while they still hold `write:comments` there. The passage it is about cannot change — an annotation on a different passage is a different annotation.',
+          'The same rule as editing the comment it belongs to: `manage:comments` on the page edits any note, and the comment’s author edits their own while they still hold `write:comments` there. As with the comment, the caller has to be able to read the page, or the annotation answers 404. The passage it is about cannot change — an annotation on a different passage is a different annotation.',
         tags: ['Comments'],
         params: annotationIdParam,
         body: {
@@ -1121,9 +1122,7 @@ async function requireBuiltInPage(
   // -> Carrying the site, since everything below asks a page rule about this page and a rule may be
   //    limited to particular sites
   const { isLive, isProtected, ...ref } = { ...row, siteId: req.params.siteId }
-  // -> A page that is not live is not there for its discussion either, on the page view's own terms
-  const unpublished = unpublishedFor(req)
-  if (!isLive && !(unpublished && unpublished(ref))) {
+  if (!pageVisible(req, ref, isLive)) {
     reply.notFound('This page does not exist.')
     return null
   }
@@ -1131,6 +1130,28 @@ async function requireBuiltInPage(
     return null
   }
   return ref
+}
+
+/**
+ * Whether the caller may see the page a discussion belongs to at all — asked before anything about
+ * the discussion itself, and answered 404 by every caller, so that a page the caller may not see is
+ * not confirmed to exist.
+ *
+ * A discussion is part of its page: comments quote it, annotations word for word, and talk about what
+ * it says. So `read:pages` on the page comes before `read:comments`, `write:comments` or
+ * `manage:comments` mean anything, as the profile listing (`comments.listByAuthor`) and the MCP tools
+ * (`loadReadablePage`) already ask. And a page that is not live is not there for its discussion
+ * either, on the page view's own terms. Both before the password, which would otherwise answer 403
+ * and say there is a page behind it.
+ */
+function pageVisible(req: FastifyRequest, ref: RulePageRef, isLive: boolean): boolean {
+  if (!isLive) {
+    const unpublished = unpublishedFor(req)
+    if (!unpublished || !unpublished(ref)) {
+      return false
+    }
+  }
+  return mayOnPage(req, 'read:pages', ref)
 }
 
 /**
@@ -1188,6 +1209,10 @@ async function requireWritableComment(
     locale: comment.locale,
     tags: comment.tags ?? []
   }
+  if (!pageVisible(req, page, comment.isLive)) {
+    reply.notFound('This comment does not exist.')
+    return null
+  }
   if (
     !passwordSatisfied(req, reply, {
       ...page,
@@ -1240,6 +1265,10 @@ async function requireAnnotation(
     path: annotation.path,
     locale: annotation.locale,
     tags: annotation.tags ?? []
+  }
+  if (!pageVisible(req, page, annotation.isLive)) {
+    reply.notFound('This annotation does not exist.')
+    return null
   }
   if (
     !passwordSatisfied(req, reply, {

@@ -18,7 +18,7 @@ export const pageLifecycle: NotificationCategory = {
   defaults: { inApp: true, email: true },
   priority: 25,
   recipients: ownersOf,
-  access: 'read:pages',
+  access: ['read:pages'],
   groupKey: (event) => `pageLifecycle:${event.data.page!.id}`,
   entry: (event) => ({
     variant: event.data.variant,

@@ -19,7 +19,7 @@ export const pageCreated: NotificationCategory = {
   defaults: { inApp: false, email: false },
   priority: 5,
   recipients: (_event, after) => optedInTo('pageCreated', after),
-  access: 'read:pages',
+  access: ['read:pages'],
   groupKey: (event) => `pageCreated:${event.data.page!.id}`,
   entry: (event) => ({
     variant: event.data.variant,

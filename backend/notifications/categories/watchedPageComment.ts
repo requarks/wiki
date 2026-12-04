@@ -25,7 +25,7 @@ export const watchedPageComment: NotificationCategory = {
   //    asked to hear about
   appliesTo: (event) => event.kind !== 'feedback:status' || Boolean(event.data.commentId),
   recipients: watchersOf,
-  access: 'read:comments',
+  access: ['read:pages', 'read:comments'],
   groupKey: (event) => `watchedComment:${event.data.page!.id}`,
   entry: (event) => ({
     variant: event.data.variant,

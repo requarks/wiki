@@ -50,7 +50,13 @@ all rather than a widget pointed at no account.
 **The built-in provider's permissions are PAGE rules**, not the group-wide list, so none of its routes
 declares `config.permissions` — every one resolves the page and asks `mayOnPage`. `read:comments` to
 see a discussion, `write:comments` to post and to edit or delete your own, `manage:comments` to edit or
-delete anybody's. The two are not interchangeable and neither implies the other.
+delete anybody's. The two are not interchangeable and neither implies the other. **None of them is
+asked without `read:pages` on the page first** (`pageVisible` in `api/comments.ts`, on every route
+that names a page, a comment or an annotation): a discussion quotes its page, annotations word for
+word, so a page the caller may not read — or one that is not live and they may not see unpublished —
+answers 404 to all of them, before the password is asked. The profile listing
+(`comments.listByAuthor`), the MCP tools (`loadReadablePage`) and the comment notifications
+(`access: ['read:pages', 'read:comments']`) ask the same pair.
 
 - **Guests can take part**, where a rule grants them `write:comments` — that is how a public wiki opens
   a discussion. A name and an email are required of them; the email is stored and never served, and is

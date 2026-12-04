@@ -24,7 +24,7 @@ export const feedbackStatus: NotificationCategory = {
   defaults: { inApp: true, email: true },
   priority: 45,
   recipients: submitterAndVotersOf,
-  access: 'read:pages',
+  access: ['read:pages'],
   // -> Per idea: two changes before the reader looks are one entry, showing where it is now
   groupKey: (event) => `feedbackStatus:${event.data.page!.id}`,
   entry: (event) => ({

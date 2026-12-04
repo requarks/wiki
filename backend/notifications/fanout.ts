@@ -277,8 +277,11 @@ async function deliverBatch(
   ids: string[]
 ): Promise<boolean> {
   let recipients = await recipientsAmong(event, ids)
-  if (category.access) {
-    recipients = recipients.filter((r) => ctx.mayAccess(event, category.access!, r.groupIds))
+  const access = category.access
+  if (access) {
+    recipients = recipients.filter((r) =>
+      access.every((permission) => ctx.mayAccess(event, permission, r.groupIds))
+    )
   }
   if (recipients.length < 1) {
     return false

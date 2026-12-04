@@ -159,10 +159,12 @@ export interface NotificationCategory {
    */
   recipients: (event: NotificationEvent, after: string | null) => AsyncIterable<string[]>
   /**
-   * The page permission a recipient must hold, at the time they are told, on the page the event is
-   * about. Null when being a candidate is itself the grant — a reviewer is named by the rule.
+   * The page permissions a recipient must hold, every one of them, at the time they are told, on the
+   * page the event is about. A comment category names `read:pages` beside `read:comments`, since a
+   * discussion quotes its page. Null when being a candidate is itself the grant — a reviewer is named
+   * by the rule.
    */
-  access: string | null
+  access: readonly string[] | null
   groupKey: (event: NotificationEvent) => string
   entry: (event: NotificationEvent) => NotificationEntry
 }

@@ -988,6 +988,8 @@ class Comments {
         // -> Whether the page is behind a password, which hides its discussion as well as its body
         //    until the session has unlocked it (`unlockedFor` in `api/pages.ts`)
         isProtected: sql<boolean>`${pagesTable.password} IS NOT NULL`.mapWith(Boolean),
+        // -> Whether the page is live, since a page that is not is its editors' alone, discussion and all
+        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean),
         allowComments: sql<boolean>`coalesce((${pagesTable.config} ->> 'allowComments')::boolean, true)`
       })
       .from(commentsTable)
@@ -1191,6 +1193,8 @@ class Comments {
         // -> Whether the page is behind a password, which hides its discussion as well as its body
         //    until the session has unlocked it (`unlockedFor` in `api/pages.ts`)
         isProtected: sql<boolean>`${pagesTable.password} IS NOT NULL`.mapWith(Boolean),
+        // -> Whether the page is live, since a page that is not is its editors' alone, discussion and all
+        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean),
         title: pagesTable.title
       })
       .from(annotationsTable)

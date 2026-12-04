@@ -18,7 +18,7 @@ export const pageDeleted: NotificationCategory = {
   defaults: { inApp: false, email: false },
   priority: 5,
   recipients: (_event, after) => optedInTo('pageDeleted', after),
-  access: 'read:pages',
+  access: ['read:pages'],
   groupKey: (event) => `pageDeleted:${event.data.page!.id}`,
   entry: (event) => ({
     variant: event.data.variant,
