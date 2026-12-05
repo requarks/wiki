@@ -2379,7 +2379,7 @@ class Users {
     }
 
     // Set Session Data
-    this.updateSession(user, strategyId, req)
+    await this.updateSession(user, strategyId, req)
 
     WIKI.models.flags.authDebug(
       `User ${user.id} <${user.email}> logged in with ${user.groups.length} group(s) and ${req?.session?.permissions?.length ?? 0} permission(s), redirecting to ${redirect}`
@@ -3118,7 +3118,17 @@ class Users {
     })
   }
 
-  updateSession(user: any, strategyId: string, req: any): void {
+  async updateSession(user: any, strategyId: string, req: any): Promise<void> {
+    /*
+      A new session id for the signed-in session, so that no cookie issued before the login carries
+      it -- otherwise a cookie planted in the victim's browser ahead of time (session fixation) is
+      signed in along with them. The session row is kept: `regenerate` moves it to a new generation,
+      and a cookie still naming the old one is refused (`compareAndSet`).
+
+      Only the page passwords already entered carry over. The rest of what an anonymous session holds
+      -- `authFlow`, `passkeyLogin` -- is spent by the login that got here.
+    */
+    await req.session.regenerate(['unlockedPages'])
     req.session.authenticated = true
     // -> Kept for the logout, which has to ask this strategy's module where to send the browser next
     req.session.strategyId = strategyId
