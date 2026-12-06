@@ -93,11 +93,25 @@ const gcsClient: ObjectStoreClient = {
 
   async remove(target, key) {
     // -> Not `ignoreNotFound`, which swallows any 404 and so a missing bucket too
+    const file = bucketFor(target).file(key)
     try {
-      await bucketFor(target).file(key).delete()
+      await file.delete()
     } catch (err: any) {
-      if (!isNotFound(err)) {
+      if (err?.code !== 404) {
         throw err
+      }
+      /*
+        `delete()` turns every 404 into a bare `Error('Not Found')` and drops the body that said
+        WHICH thing was missing, so the answer cannot tell a missing bucket from a missing object.
+        Asking for the object's metadata gets the service's own 404, message intact. Only paid on
+        removing a file that was already gone.
+      */
+      try {
+        await file.getMetadata()
+      } catch (probe: any) {
+        if (!isNotFound(probe)) {
+          throw probe
+        }
       }
     }
   },

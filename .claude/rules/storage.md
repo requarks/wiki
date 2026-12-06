@@ -237,7 +237,9 @@ misconfigured one reads healthy until something is actually asked of it.
   the one place nothing better is offered) so that `get`, `copy` and `remove` throw for the bucket.
   Read as a missing file, a deleted bucket would send every reader on to the next target and record
   nothing. That is also why Azure's `copy` asks `getProperties` rather than `exists()`, and GCS's
-  `remove` does not pass `ignoreNotFound`: both treat any 404 as a missing file.
+  `remove` does not pass `ignoreNotFound`: both treat any 404 as a missing file. GCS's
+  `delete()` reports every 404 as a bare `Not Found` without the service's message, so `remove`
+  follows one with `getMetadata()`, whose 404 still says whether it was the bucket.
 - **A changed configuration starts the state over.** `updateTarget` writes the never-asked state a new
   target is created with (`healthy`, no timestamp) when the stored config actually differs, which is
   the one write of `state` outside `recordState`. The old outcome describes the old bucket or
