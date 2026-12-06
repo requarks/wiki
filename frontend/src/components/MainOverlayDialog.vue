@@ -59,6 +59,10 @@ const overlays = {
     loader: () => import('./TableEditorOverlay.vue'),
     loadingComponent: LoadingGeneric
   }),
+  Tools: defineAsyncComponent({
+    loader: () => import('./ToolsOverlay.vue'),
+    loadingComponent: LoadingGeneric
+  }),
   Welcome: defineAsyncComponent({
     loader: () => import('./WelcomeOverlay.vue'),
     loadingComponent: LoadingGeneric

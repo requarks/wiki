@@ -15,7 +15,7 @@ const COLUMN = 240
 export default {
   key: 'tree',
   icon: 'mdi:file-tree-outline',
-  labelKey: 'fileman.graph.viewTree',
+  labelKey: 'tools.pageGraph.viewTree',
   budget: 500,
   maxChildren: 200,
   links: false,

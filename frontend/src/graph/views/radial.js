@@ -20,7 +20,7 @@ const edge = linkRadial()
 export default {
   key: 'radial',
   icon: 'mdi:radar',
-  labelKey: 'fileman.graph.viewRadial',
+  labelKey: 'tools.pageGraph.viewRadial',
   budget: 700,
   maxChildren: 250,
   links: false,

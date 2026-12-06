@@ -1,35 +1,49 @@
 <template>
   <div class="page-graph">
     <w-toolbar class="page-graph-toolbar">
-      <w-btn
-        class="mr-2"
-        flat
+      <!-- -> Finds nodes in the drawing: matches are ringed and everything else fades -->
+      <w-input
+        v-model="state.search"
+        class="page-graph-search mr-2"
         dense
-        no-caps
-        color="grey"
-        icon="la:arrow-left"
-        :label="isNarrow ? undefined : t('fileman.graph.back')"
-        :aria-label="t('fileman.graph.back')"
-        @click="emit('close')">
-        <w-tooltip v-if="isNarrow">{{ t('fileman.graph.back') }}</w-tooltip>
-      </w-btn>
-      <w-separator vertical class="page-graph-sep mr-2" />
+        clearable
+        :placeholder="t('tools.pageGraph.search')"
+        :aria-label="t('tools.pageGraph.search')"
+        autocomplete="off">
+        <template #prepend><w-icon name="la:search" /></template>
+      </w-input>
+      <!--
+        Same gate the file manager's locale button uses: with the site's locale menu off, switching
+        locale is not something a reader is offered anywhere, and with one locale there is no choice.
+      -->
+      <w-select
+        v-if="localeOptions.length > 1"
+        v-model="state.locale"
+        class="page-graph-locale mr-2"
+        dense
+        emit-value
+        map-options
+        :options="localeOptions"
+        :aria-label="t('tools.pageGraph.locale')" />
       <w-btn-toggle
         class="page-graph-views"
         :model-value="state.view"
         :options="viewOptions"
-        :aria-label="t('fileman.graph.views')"
+        :aria-label="t('tools.pageGraph.views')"
         depth
         no-caps
         toggle-color="primary"
         @update:model-value="switchView" />
       <w-space />
-      <span v-if="search && state.status === 'ready'" class="page-graph-matches" aria-live="polite">
-        {{ t('fileman.graph.matches', { count: state.matchCount }, state.matchCount) }}
+      <span
+        v-if="state.search && state.status === 'ready'"
+        class="page-graph-matches"
+        aria-live="polite">
+        {{ t('tools.pageGraph.matches', { count: state.matchCount }, state.matchCount) }}
       </span>
       <span v-if="state.truncated" class="page-graph-truncated">
         <w-icon name="la:exclamation-triangle" size="sm" />
-        {{ t('fileman.graph.truncated') }}
+        {{ t('tools.pageGraph.truncated') }}
       </span>
       <!--
         Up one level from the section the graph is zoomed into. Only there at all below the top: at the
@@ -43,30 +57,32 @@
         no-caps
         color="grey"
         icon="la:level-up-alt"
-        :label="isNarrow ? undefined : t('fileman.graph.parentLevel')"
-        :aria-label="t('fileman.graph.parentLevel')"
+        :label="isNarrow ? undefined : t('tools.pageGraph.parentLevel')"
+        :aria-label="t('tools.pageGraph.parentLevel')"
         @click="graph?.focusOn(parentLevel.id)">
         <w-tooltip>{{ parentLevel.title }}</w-tooltip>
       </w-btn>
       <w-btn
+        v-if="!isNarrow"
         flat
         dense
         round
         color="grey"
         icon="la:search-minus"
-        :aria-label="t('fileman.graph.zoomOut')"
+        :aria-label="t('tools.pageGraph.zoomOut')"
         @click="graph?.zoomOut()">
-        <w-tooltip>{{ t('fileman.graph.zoomOut') }}</w-tooltip>
+        <w-tooltip>{{ t('tools.pageGraph.zoomOut') }}</w-tooltip>
       </w-btn>
       <w-btn
+        v-if="!isNarrow"
         flat
         dense
         round
         color="grey"
         icon="la:search-plus"
-        :aria-label="t('fileman.graph.zoomIn')"
+        :aria-label="t('tools.pageGraph.zoomIn')"
         @click="graph?.zoomIn()">
-        <w-tooltip>{{ t('fileman.graph.zoomIn') }}</w-tooltip>
+        <w-tooltip>{{ t('tools.pageGraph.zoomIn') }}</w-tooltip>
       </w-btn>
       <w-btn
         flat
@@ -74,9 +90,9 @@
         round
         color="grey"
         icon="mdi:fit-to-screen-outline"
-        :aria-label="t('fileman.graph.fit')"
+        :aria-label="t('tools.pageGraph.fit')"
         @click="graph?.fit()">
-        <w-tooltip>{{ t('fileman.graph.fit') }}</w-tooltip>
+        <w-tooltip>{{ t('tools.pageGraph.fit') }}</w-tooltip>
       </w-btn>
     </w-toolbar>
 
@@ -88,16 +104,16 @@
 
       <div v-if="state.status === 'loading'" class="page-graph-state">
         <w-spinner color="primary" size="64px" />
-        <span class="text-primary">{{ t('fileman.graph.loading') }}</span>
+        <span class="text-primary">{{ t('tools.pageGraph.loading') }}</span>
       </div>
       <div v-else-if="state.status === 'error'" class="page-graph-state">
         <w-icon name="la:exclamation-triangle" size="xl" color="negative" />
-        <span>{{ t('fileman.graph.loadFailed') }}</span>
-        <w-btn flat no-caps color="primary" :label="t('fileman.graph.retry')" @click="load" />
+        <span>{{ t('tools.pageGraph.loadFailed') }}</span>
+        <w-btn flat no-caps color="primary" :label="t('tools.pageGraph.retry')" @click="load" />
       </div>
       <div v-else-if="state.status === 'empty'" class="page-graph-state">
         <img src="/_assets/icons/carbon-copy-empty-box.svg" alt="" />
-        <span>{{ t('fileman.graph.empty') }}</span>
+        <span>{{ t('tools.pageGraph.empty') }}</span>
       </div>
 
       <!--
@@ -118,10 +134,10 @@
         </div>
         <div class="page-graph-card-facts">
           <span v-if="!state.card.isPublished" class="page-graph-chip is-draft">{{
-            t('fileman.graph.unpublished')
+            t('tools.pageGraph.unpublished')
           }}</span>
           <span v-if="state.card.isRedirect" class="page-graph-chip">{{
-            t('fileman.graph.redirect')
+            t('tools.pageGraph.redirect')
           }}</span>
           <span v-if="state.card.stub === 'external'" class="page-graph-chip">{{
             localeName(state.card.locale)
@@ -133,11 +149,11 @@
           class="page-graph-card-links">
           <span class="is-out">
             <span class="page-graph-swatch is-out" />
-            {{ t('fileman.graph.linksOut', { count: state.card.linksOut }, state.card.linksOut) }}
+            {{ t('tools.pageGraph.linksOut', { count: state.card.linksOut }, state.card.linksOut) }}
           </span>
           <span class="is-in">
             <span class="page-graph-swatch is-in" />
-            {{ t('fileman.graph.linksIn', { count: state.card.linksIn }, state.card.linksIn) }}
+            {{ t('tools.pageGraph.linksIn', { count: state.card.linksIn }, state.card.linksIn) }}
           </span>
         </div>
         <div v-if="state.card.actions.length > 0" class="page-graph-card-actions">
@@ -157,26 +173,28 @@
       </div>
 
       <div v-if="state.status === 'ready'" class="page-graph-legend" aria-hidden="true">
-        <span><i class="page-graph-key is-page" />{{ t('fileman.graph.legendPage') }}</span>
-        <span><i class="page-graph-key is-folder" />{{ t('fileman.graph.legendSection') }}</span>
+        <span><i class="page-graph-key is-page" />{{ t('tools.pageGraph.legendPage') }}</span>
+        <span><i class="page-graph-key is-folder" />{{ t('tools.pageGraph.legendSection') }}</span>
         <span
           ><i class="page-graph-key is-collapsed">9</i
-          >{{ t('fileman.graph.legendCollapsed') }}</span
+          >{{ t('tools.pageGraph.legendCollapsed') }}</span
         >
         <span v-if="hasDrafts"
-          ><i class="page-graph-key is-draft" />{{ t('fileman.graph.unpublished') }}</span
+          ><i class="page-graph-key is-draft" />{{ t('tools.pageGraph.unpublished') }}</span
         >
         <template v-if="currentView.links">
-          <span><i class="page-graph-line is-out" />{{ t('fileman.graph.legendOut') }}</span>
-          <span><i class="page-graph-line is-in" />{{ t('fileman.graph.legendIn') }}</span>
+          <span><i class="page-graph-line is-out" />{{ t('tools.pageGraph.legendOut') }}</span>
+          <span><i class="page-graph-line is-in" />{{ t('tools.pageGraph.legendIn') }}</span>
           <span
-            ><i class="page-graph-line is-relation" />{{ t('fileman.graph.legendRelation') }}</span
+            ><i class="page-graph-line is-relation" />{{
+              t('tools.pageGraph.legendRelation')
+            }}</span
           >
-          <span><i class="page-graph-line is-redirect" />{{ t('fileman.graph.redirect') }}</span>
+          <span><i class="page-graph-line is-redirect" />{{ t('tools.pageGraph.redirect') }}</span>
         </template>
       </div>
       <div v-if="state.status === 'ready'" class="page-graph-hint" aria-hidden="true">
-        {{ t('fileman.graph.hint') }}
+        {{ t('tools.pageGraph.hint') }}
       </div>
     </div>
   </div>
@@ -184,9 +202,11 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
 import { useMinWidth } from '@/composables/screen'
+import { usePageStore } from '@/stores/page'
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
@@ -195,39 +215,28 @@ import { buildModel } from '@/graph/model'
 import { DEFAULT_GRAPH_VIEW, GRAPH_VIEWS, graphView } from '@/graph/views'
 
 /**
- * The file manager's graph view: every page of a locale the reader may see, as a tree, a radial tree,
- * or a ring of pages with the links between them drawn across it.
+ * Visualize Pages: every page of a locale the reader may see, as a tree, a radial tree, or a ring of
+ * pages with the links between them drawn across it.
  *
  * This component is the chrome. The drawing is `graph/engine.js`, which owns its SVG outright -- see
  * the header there for why -- and is handed the data and the view, and reports back what it is
- * showing. Everything d3 is behind this component, which the file manager loads only when the view is
- * first opened.
+ * showing. Everything d3 is behind this component, loaded only when the tool is first opened.
+ *
+ * Open to guests: `GET …/tree/graph` asks `read:pages` of every page, so a reader is shown exactly
+ * the pages they could open anyway, and drafts only where they may edit them.
  */
 
-const props = defineProps({
-  /** Which locale's pages are drawn. */
-  locale: {
-    type: String,
-    required: true
-  },
-  /** What the header's search field holds, matched against every title and path. */
-  search: {
-    type: String,
-    default: ''
-  }
-})
-
-const emit = defineEmits(['close', 'open'])
-
 const { t } = useI18n()
+const router = useRouter()
+const pageStore = usePageStore()
 const siteStore = useSiteStore()
 const userStore = useUserStore()
 
 /**
- * Which view was open last. Per browser, like the file list's own view options: it is how somebody
- * likes to look at a wiki, not something about the wiki.
+ * Which view was open last. Per browser: it is how somebody likes to look at a wiki, not something
+ * about the wiki.
  */
-const VIEW_KEY = 'wiki.fileman.graphView'
+const VIEW_KEY = 'tools.pageGraph.view'
 
 const ACTION_ICONS = {
   open: 'la:external-link-alt',
@@ -236,10 +245,10 @@ const ACTION_ICONS = {
   more: 'la:plus-circle'
 }
 const ACTION_LABELS = {
-  open: 'fileman.graph.actionOpen',
-  zoom: 'fileman.graph.actionZoom',
-  up: 'fileman.graph.actionUp',
-  more: 'fileman.graph.actionMore'
+  open: 'tools.pageGraph.actionOpen',
+  zoom: 'tools.pageGraph.actionZoom',
+  up: 'tools.pageGraph.actionUp',
+  more: 'tools.pageGraph.actionMore'
 }
 
 /** How long the card outlives the pointer leaving its node, for the pointer to get into it. */
@@ -263,6 +272,10 @@ let cardTimer = null
 let loadCount = 0
 
 const state = reactive({
+  /** Which locale's pages are drawn: the page in front of the reader's, to begin with. */
+  locale: siteStore.isActiveLocale(pageStore.locale) ? pageStore.locale : siteStore.locales.primary,
+  /** Matched against every title and path. */
+  search: '',
   status: 'loading',
   view: storedView(),
   trail: [],
@@ -278,11 +291,11 @@ const parentLevel = computed(() => (state.trail.length > 1 ? state.trail.at(-2) 
 
 /*
   The toolbar is one line at every width, and these are what give way to keep it one: the view names
-  below 1200px, where the three of them stop fitting beside everything else, and the Back and Parent
-  Level labels on a phone.
+  below 1500px, where the three of them stop fitting beside the search and the overlay's 300px list,
+  and on a phone the Parent Level label and the zoom buttons, which a pinch does as well.
   Wrapping instead put the toolbar on two and three lines, with its controls stranded at the top of it.
 */
-const isWide = useMinWidth(1200)
+const isWide = useMinWidth(1500)
 const isAtLeastSm = useMinWidth(600)
 const isNarrow = computed(() => !isAtLeastSm.value)
 
@@ -298,12 +311,19 @@ const viewOptions = computed(() =>
 
 const hasDrafts = ref(false)
 
+/** Empty unless there is a choice: the locale menu on, and more than one locale to pick from. */
+const localeOptions = computed(() =>
+  siteStore.locales.showMenu && siteStore.locales.active.length > 1
+    ? siteStore.locales.active.map((lc) => ({ label: localeName(lc.code), value: lc.code }))
+    : []
+)
+
 const cardPath = computed(() => {
   const card = state.card
   if (!card) {
     return ''
   }
-  return `${siteStore.localeUrlPrefix(card.locale ?? props.locale)}/${card.path}`
+  return `${siteStore.localeUrlPrefix(card.locale ?? state.locale)}/${card.path}`
 })
 
 const cardPageCount = computed(() => {
@@ -314,7 +334,7 @@ const cardPageCount = computed(() => {
   // -> For a section, how much is in it; a lone page is one page and says nothing
   if (card.isCollapsed || card.stub === 'locale' || card.pages > (card.isPage ? 1 : 0)) {
     const count = card.isPage && !card.isCollapsed ? card.pages - 1 : card.pages
-    return count > 0 ? t('fileman.graph.pageCount', { count }, count) : ''
+    return count > 0 ? t('tools.pageGraph.pageCount', { count }, count) : ''
   }
   return ''
 })
@@ -355,15 +375,15 @@ function ensureGraph() {
   }
   graph = createGraph(canvas.value, {
     labels: {
-      graph: t('fileman.graph.title'),
-      elsewhere: t('fileman.graph.elsewhere'),
-      unpublished: t('fileman.graph.unpublished'),
-      more: (count) => t('fileman.graph.more', { count }, count),
-      pages: (count) => t('fileman.graph.pageCount', { count }, count),
+      graph: t('tools.pageGraph.title'),
+      elsewhere: t('tools.pageGraph.elsewhere'),
+      unpublished: t('tools.pageGraph.unpublished'),
+      more: (count) => t('tools.pageGraph.more', { count }, count),
+      pages: (count) => t('tools.pageGraph.pageCount', { count }, count),
       locale: localeName
     },
     reduceMotion,
-    onOpen: (page) => emit('open', page),
+    onOpen: openPage,
     onChange(change) {
       state.trail = change.trail
       state.matchCount = change.matchCount
@@ -386,13 +406,13 @@ async function load() {
   state.card = null
   try {
     const reply = await API_CLIENT.get(`sites/${siteStore.id}/tree/graph`, {
-      searchParams: { locale: props.locale }
+      searchParams: { locale: state.locale }
     }).json()
     // -> A locale switched while this was in flight: the later request owns the view
     if (run !== loadCount) {
       return
     }
-    model = buildModel(reply, { rootTitle: siteStore.title || t('fileman.graph.site') })
+    model = buildModel(reply, { rootTitle: siteStore.title || t('tools.pageGraph.site') })
     state.truncated = model.truncated
     hasDrafts.value = reply.pages.some((page) => !page.isPublished)
     if (model.pageCount < 1) {
@@ -403,7 +423,7 @@ async function load() {
     state.status = 'ready'
     await nextFrame()
     const g = ensureGraph()
-    g.setSearch(props.search, { silent: true })
+    g.setSearch(state.search, { silent: true })
     g.setData(model, currentView.value)
   } catch (err) {
     if (run === loadCount) {
@@ -427,6 +447,12 @@ function switchView(key) {
   graph?.setView(currentView.value)
 }
 
+/** A page picked in the graph: off to it, and the overlay out of the way. */
+function openPage({ locale, path }) {
+  router.push(`${siteStore.localeUrlPrefix(locale)}/${path}`)
+  siteStore.$patch({ overlay: '' })
+}
+
 function keepCard() {
   clearTimeout(cardTimer)
 }
@@ -448,12 +474,12 @@ function runCardAction(action) {
 }
 
 watch(
-  () => props.locale,
+  () => state.locale,
   () => load()
 )
 
 watch(
-  () => props.search,
+  () => state.search,
   (query) => graph?.setSearch(query)
 )
 
@@ -484,14 +510,22 @@ onBeforeUnmount(() => {
   --pg-light: 46%;
   --pg-edge-light: 55%;
 
+  /*
+    The tool's whole body, filling what the overlay leaves below the tool's title (`fill` in the
+    catalogue) -- a card like every tool's, but one the drawing runs to the edges of.
+  */
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 420px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
   color: var(--pg-ink);
   background-color: var(--pg-bg);
 
   @at-root .body--dark & {
+    border-color: rgba(255, 255, 255, 0.14);
     --pg-out: #fbbf24;
     --pg-in: #38bdf8;
     --pg-ink: #e0e0e0;
@@ -503,15 +537,13 @@ onBeforeUnmount(() => {
 
   &-toolbar {
     flex: 0 0 auto;
-    min-height: 50px;
     /*
-      Optical centring, the same correction WInput makes: Roboto's ascent exceeds its descent, so
-      labels centred by their boxes render 1-3px above the bar's middle (more at 125% scaling, and
-      icons follow the text they sit in). The keycaps, which fill the bar down to its border, made
-      it plain. Four pixels on top move every control down two; the bar does not grow, since its
-      min-height already leaves the room.
+      The same room above the controls as below them, with the bar as tall as that makes it. The
+      search field and the locale select fill 36px and the keycaps 39px with their skirt, which the
+      toggle's own margin reserves (`&-views` below), so the skirt is what the bottom is measured
+      to. A 50px bar left them 3px of it, with the select's shadow and the skirt touching the border.
     */
-    padding-top: 4px;
+    padding-block: 8px;
 
     @at-root .body--light & {
       background-color: $grey-1;
@@ -523,11 +555,15 @@ onBeforeUnmount(() => {
     }
   }
 
-  /* -> Shorter than the bar, so it divides the two controls rather than the bar itself */
-  &-sep {
+  /* -> Gives way first when the bar runs short, down to what still shows a few letters */
+  &-search {
+    flex: 0 1 240px;
+    min-width: 110px;
+  }
+
+  &-locale {
     flex: 0 0 auto;
-    align-self: center;
-    height: 24px;
+    min-width: 140px;
   }
 
   /*

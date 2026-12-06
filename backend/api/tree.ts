@@ -422,7 +422,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get the page graph',
         description:
-          "Every page of one locale the caller may read, the folders they sit in, and the links between them — what the file manager's graph view draws.\n\nA page that is not live — a draft, or a scheduled page outside its publishing window — is included only for a signed-in caller who may also edit it (`write:pages` or `manage:pages`), and is marked with `isPublished: false`. A link is included only when the caller may see both of its ends. Links reaching a page in another locale bring that page along, so the far end can be named.",
+          "Every page of one locale the caller may read, the folders they sit in, and the links between them — what the Visualize Pages tool draws.\n\nA page that is not live — a draft, or a scheduled page outside its publishing window — is included only for a signed-in caller who may also edit it (`write:pages` or `manage:pages`), and is marked with `isPublished: false`. A link is included only when the caller may see both of its ends. Links reaching a page in another locale bring that page along, so the far end can be named.",
         tags: ['Tree'],
         params: siteIdParam,
         querystring: {

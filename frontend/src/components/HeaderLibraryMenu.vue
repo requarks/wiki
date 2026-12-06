@@ -33,6 +33,14 @@
         <blueprint-icon icon="tags" />
         <w-item-section class="pr-2">{{ t('tags.title') }}</w-item-section>
       </w-item>
+      <!--
+        -> For everyone, as Tags is: the tools run in the browser and need nothing of the wiki. The
+           one that does (broken links) is listed only to an account, and answered by the server.
+      -->
+      <w-item clickable @click="openTools">
+        <blueprint-icon icon="administrative-tools" />
+        <w-item-section class="pr-2">{{ t('tools.title') }}</w-item-section>
+      </w-item>
     </w-list>
   </w-menu>
 </template>
@@ -47,7 +55,8 @@ import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
 /**
- * The header's Library menu: the File Manager, the Glossary, recent live notes and the Tags page.
+ * The header's Library menu: the File Manager, the Glossary, recent live notes, the Tags page and
+ * the Tools overlay.
  *
  * Its own component, like `PageNewMenu`, because it is opened from two places -- the folder button on
  * a wide header, and a submenu of the overflow menu below 900px. `navigate` is emitted as a row acts,
@@ -100,5 +109,10 @@ function openFileManager() {
 function openGlossary() {
   emit('navigate')
   siteStore.openGlossary()
+}
+
+function openTools() {
+  emit('navigate')
+  siteStore.openTools()
 }
 </script>

@@ -31,7 +31,7 @@ const edge = linkRadial()
 export default {
   key: 'relational',
   icon: 'mdi:graph-outline',
-  labelKey: 'fileman.graph.viewRelational',
+  labelKey: 'tools.pageGraph.viewRelational',
   budget: 800,
   maxChildren: 300,
   links: true,

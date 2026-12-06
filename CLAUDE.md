@@ -75,8 +75,9 @@ before working in an area — and add to it there, not here:
   `config.maintenance` on routes), `block-config` (an admin's per-site block defaults and locks)
   `cli` (the management CLI, `backend/cli.ts`), `confluence-import` (Import from Confluence:
   both backup formats, who decides paths and who decides content), `dokuwiki-import` (Import from
-  DokuWiki: the data directory as the source, namespaces as folders) and `xwiki-import` (Import from
-  XWiki: the XAR as the source, spaces as folders, references keyed alike on both sides).
+  DokuWiki: the data directory as the source, namespaces as folders), `xwiki-import` (Import from
+  XWiki: the XAR as the source, spaces as folders, references keyed alike on both sides) and `tools`
+  (the Tools overlay: the catalogue, lazy-loaded tools, the broken link finder).
 - **Procedures** — `.claude/skills/`: `throwaway-instance` boots, scripts and tears down a
   disposable instance.
 

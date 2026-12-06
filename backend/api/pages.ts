@@ -2875,6 +2875,122 @@ async function routes(app: FastifyInstance) {
   )
 
   /**
+   * LIST BROKEN LINKS
+   *
+   * The red links of every page on a site that the caller may edit, for the Tools overlay's broken
+   * link finder. A repair is an edit, so the pages are the ones the caller could make it on.
+   */
+  app.get<{ Params: { siteId: string } }>(
+    '/sites/:siteId/pages/brokenLinks',
+    {
+      config: {
+        scope: 'pages'
+      },
+      /*
+        No route-level `permissions`: `write:pages` ON EACH PAGE decides whether it is listed, checked
+        below one page at a time.
+      */
+      schema: {
+        summary: 'List the broken links on the pages the caller may edit',
+        description:
+          "Every link on this site's pages that points at no page at all — what a page draws as a red link — grouped by the page it is written on, and only for pages the caller holds `write:pages` on. A page that is not live is listed under the page view's rule: to a signed-in requester (or a personal access token) and never to a request acting as no user.\n\nA link is broken here exactly when it carries the broken-link class in the page's own render, so nothing is told that the render does not already say. Links leaving the wiki and links to uploaded files are not resolved and are never listed.",
+        tags: ['Pages'],
+        params: siteIdParam,
+        response: {
+          200: {
+            description: 'Pages with broken links, by locale and path',
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+                locale: { type: 'string' },
+                path: { type: 'string' },
+                title: { type: 'string' },
+                icon: {
+                  type: 'string',
+                  description:
+                    "The page's own icon as an Iconify reference, or empty where it has none."
+                },
+                editor: { type: 'string' },
+                url: {
+                  type: 'string',
+                  description: 'Where the page is, as a path on this site.'
+                },
+                links: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      href: {
+                        type: 'string',
+                        description: 'The link as the page writes it, which is what a repair edits.'
+                      },
+                      kind: {
+                        type: 'string',
+                        description:
+                          'How the link addresses its target: by path, by alias or by id.'
+                      },
+                      targetSiteId: { type: 'string', format: 'uuid' },
+                      targetLocale: { type: 'string', nullable: true },
+                      targetPath: { type: 'string', nullable: true }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req) => {
+      const siteId = req.params.siteId
+      // -> Settled without a query for whoever may edit nothing here, which is most readers
+      if (
+        !WIKI.models.groups.grantsAnywhere(
+          WIKI.models.groups.actorForRequest(req),
+          'write:pages',
+          siteId
+        )
+      ) {
+        return []
+      }
+
+      const unpublished = unpublishedFor(req)
+      const pages = new Map<string, any>()
+      for (const link of await WIKI.models.pageLinks.brokenOnSite(siteId)) {
+        let page = pages.get(link.pageId)
+        if (page === undefined) {
+          const ref = { siteId, locale: link.locale, path: link.path, tags: link.tags }
+          const listed =
+            (link.isLive || (unpublished && unpublished(ref))) && mayOnPage(req, 'write:pages', ref)
+          page = listed
+            ? {
+                id: link.pageId,
+                locale: link.locale,
+                path: link.path,
+                title: link.title,
+                icon: link.icon ?? '',
+                editor: link.editor,
+                url: WIKI.models.pages.urlFor(siteId, link.locale, link.path),
+                links: []
+              }
+            : null
+          pages.set(link.pageId, page)
+        }
+        page?.links.push({
+          href: link.href,
+          kind: link.kind,
+          targetSiteId: link.targetSiteId,
+          targetLocale: link.targetLocale,
+          targetPath: link.targetPath
+        })
+      }
+      return [...pages.values()].filter(Boolean)
+    }
+  )
+
+  /**
    * PAGE USER PERMISSIONS
    */
   app.post<{ Params: { siteId: string }; Body: { path: string; locale?: string } }>(

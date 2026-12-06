@@ -11,7 +11,7 @@ import { liveCondition } from '../helpers/publishing.ts'
  * Page graph model
  *
  * Every page of one locale, the folders they sit in, and what links them together — the data behind
- * the file manager's graph view. One read of three tables, assembled here rather than in the client,
+ * the Visualize Pages tool. One read of three tables, assembled here rather than in the client,
  * because the client may not be told about a page it cannot read, and which pages those are is only
  * known after the rows are in hand (see `visibility` below).
  *

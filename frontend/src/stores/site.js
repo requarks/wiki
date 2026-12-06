@@ -533,6 +533,19 @@ export const useSiteStore = defineStore('site', {
         }
       })
     },
+    /**
+     * @param {object} [opts]
+     * @param {?string} [opts.tool] The tool to open on, by its id in `tools/index.js`. Absent, the
+     *        one this browser last used.
+     */
+    openTools(opts) {
+      this.$patch({
+        overlay: 'Tools',
+        overlayOpts: {
+          tool: opts?.tool ?? null
+        }
+      })
+    },
     async loadSite(hostname) {
       try {
         // -> The locale descriptors come alongside rather than after, so the selector's label is

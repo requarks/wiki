@@ -1,4 +1,5 @@
-import { and, eq, inArray, ne, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { pageLinks as pageLinksTable, pages as pagesTable } from '../db/schema.ts'
 import { liveCondition } from '../helpers/publishing.ts'
 import { linksFromRender, markBrokenLinks, resolveLink } from '../helpers/pageLinks.ts'
@@ -95,6 +96,24 @@ export interface OutboundLink extends PageLinkRow {
   targetPageTags: string[] | null
   /** Whether the resolved page is live. False for a red link, which has no page to be live. */
   targetIsLive: boolean
+}
+
+/** A link that points at no page, with the page it is written on — `brokenOnSite`. */
+export interface BrokenLink {
+  pageId: string
+  locale: string
+  path: string
+  title: string
+  icon: string | null
+  editor: string
+  tags: string[]
+  /** Whether the page the link is written on is live, which decides who may be told it exists. */
+  isLive: boolean
+  href: string
+  kind: PageLinkKind
+  targetSiteId: string
+  targetLocale: string | null
+  targetPath: string | null
 }
 
 /**
@@ -479,6 +498,65 @@ class PageLinks {
           ? WIKI.sites[row.siteId].hostname
           : null
     })) as Backlink[]
+  }
+
+  /**
+   * Every link on a site's pages that points at no page at all, with the page it is written on.
+   *
+   * The site-wide form of the red-link question `outboundFor` answers for one page, and the same
+   * join: a link is broken when nothing is at the other end of it, and the three page kinds are the
+   * only ones that can be (an asset is recorded but never resolved). The links may point anywhere on
+   * the instance; it is the pages they are WRITTEN on that are held to the site.
+   *
+   * Nothing here asks who may see a row: which of these pages the caller may know about, and edit,
+   * is a page rule the route resolves. That is what `tags` and `isLive` are here for.
+   */
+  async brokenOnSite(siteId: string): Promise<BrokenLink[]> {
+    const target = alias(pagesTable, 'brokenLinkTarget')
+    const rows = await WIKI.db
+      .select({
+        pageId: pagesTable.id,
+        locale: pagesTable.locale,
+        path: pagesTable.path,
+        title: pagesTable.title,
+        icon: pagesTable.icon,
+        editor: pagesTable.editor,
+        tags: pagesTable.tags,
+        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean),
+        href: pageLinksTable.href,
+        kind: pageLinksTable.kind,
+        targetSiteId: pageLinksTable.targetSiteId,
+        targetLocale: pageLinksTable.targetLocale,
+        targetPath: pageLinksTable.targetPath
+      })
+      .from(pageLinksTable)
+      .innerJoin(pagesTable, eq(pagesTable.id, pageLinksTable.pageId))
+      .leftJoin(
+        target,
+        or(
+          and(
+            eq(pageLinksTable.kind, 'page'),
+            eq(target.siteId, pageLinksTable.targetSiteId),
+            eq(target.locale, pageLinksTable.targetLocale),
+            eq(target.path, pageLinksTable.targetPath)
+          ),
+          and(
+            eq(pageLinksTable.kind, 'pageId'),
+            sql`${target.id}::text = ${pageLinksTable.targetRef}`
+          ),
+          and(
+            eq(pageLinksTable.kind, 'alias'),
+            eq(target.siteId, pageLinksTable.targetSiteId),
+            eq(target.alias, pageLinksTable.targetRef)
+          )
+        )
+      )
+      .where(
+        and(eq(pagesTable.siteId, siteId), ne(pageLinksTable.kind, 'asset'), isNull(target.id))
+      )
+      .orderBy(pagesTable.locale, pagesTable.path, pageLinksTable.href)
+
+    return rows.map((row: any) => ({ ...row, tags: row.tags ?? [] })) as BrokenLink[]
   }
 
   /**
