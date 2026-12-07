@@ -317,6 +317,7 @@ async function routes(app: FastifyInstance) {
         includeStorageOperations?: boolean
         showParentLink?: boolean
         showFolderPages?: boolean
+        truncateItems?: boolean
       }
       locales?: {
         primary?: string

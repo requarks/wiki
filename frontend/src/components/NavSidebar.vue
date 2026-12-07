@@ -3,7 +3,10 @@
           right one only while the sidebar is on the left; see the stylesheet -->
   <w-scroll-area
     class="sidebar-nav"
-    :class="siteStore.sidebarSide(commonStore.locale) === `right` ? `sidebar-nav--flipped` : ``"
+    :class="{
+      'sidebar-nav--flipped': siteStore.sidebarSide(commonStore.locale) === `right`,
+      'sidebar-nav--truncate': siteStore.navigation.truncateItems
+    }"
     :thumb-style="thumbStyle"
     :bar-style="barStyle">
     <!--
@@ -23,7 +26,9 @@
           <w-item-section side
             ><w-icon :name="page.icon || `la:file-alt`" color="white"
           /></w-item-section>
-          <w-item-section class="wrap-anywhere text-white">{{ page.title }}</w-item-section>
+          <w-item-section class="wrap-anywhere text-white" :title="fullLabel(page.title)">{{
+            page.title
+          }}</w-item-section>
         </w-item>
       </w-list>
     </nav>
@@ -51,6 +56,7 @@
         <w-item-label
           class="sidebar-nav-header text-caption wrap-anywhere"
           v-if="item.type === `header`"
+          :title="fullLabel(item.label)"
           header
           >{{ item.label }}</w-item-label
         >
@@ -66,7 +72,9 @@
           <!-- reference is drawn by w-icon like everywhere else -->
           <template #header>
             <w-item-section side><w-icon :name="item.icon" color="white" /></w-item-section>
-            <w-item-section class="wrap-anywhere text-white">{{ item.label }}</w-item-section>
+            <w-item-section class="wrap-anywhere text-white" :title="fullLabel(item.label)">{{
+              item.label
+            }}</w-item-section>
           </template>
           <w-list clickable dense dark>
             <w-item
@@ -74,15 +82,19 @@
               v-bind="destination(itemChild)"
               :key="itemChild.id">
               <w-item-section side><w-icon :name="itemChild.icon" color="white" /></w-item-section>
-              <w-item-section class="wrap-anywhere text-white">{{
-                itemChild.label
-              }}</w-item-section>
+              <w-item-section
+                class="wrap-anywhere text-white"
+                :title="fullLabel(itemChild.label)"
+                >{{ itemChild.label }}</w-item-section
+              >
             </w-item>
           </w-list>
         </w-expansion-item>
         <w-item v-else-if="item.type === `link`" v-bind="destination(item)">
           <w-item-section side><w-icon :name="item.icon" color="white" /></w-item-section>
-          <w-item-section class="wrap-anywhere text-white">{{ item.label }}</w-item-section>
+          <w-item-section class="wrap-anywhere text-white" :title="fullLabel(item.label)">{{
+            item.label
+          }}</w-item-section>
         </w-item>
         <!--
           Two ways in on one row, where the item links to the page at the target menu's location too:
@@ -95,7 +107,9 @@
                   sit in the split row's box -->
           <w-item class="sidebar-nav-split__link" dense :to="pageHref(item.targetPage)">
             <w-item-section side><w-icon :name="item.icon" color="white" /></w-item-section>
-            <w-item-section class="wrap-anywhere text-white">{{ item.label }}</w-item-section>
+            <w-item-section class="wrap-anywhere text-white" :title="fullLabel(item.label)">{{
+              item.label
+            }}</w-item-section>
           </w-item>
           <w-item
             class="sidebar-nav-split__menu"
@@ -112,7 +126,9 @@
           clickable
           @click="siteStore.openNavigationMenu(item.targetNavId)">
           <w-item-section side><w-icon :name="item.icon" color="white" /></w-item-section>
-          <w-item-section class="wrap-anywhere text-white">{{ item.label }}</w-item-section>
+          <w-item-section class="wrap-anywhere text-white" :title="fullLabel(item.label)">{{
+            item.label
+          }}</w-item-section>
           <w-item-section side><w-icon name="mdi:chevron-right" color="white" /></w-item-section>
         </w-item>
         <w-separator v-else-if="item.type === `separator`" dark />
@@ -282,6 +298,15 @@ const parentHref = computed(() => {
 })
 
 /**
+ * The label again, as a native tooltip, while the site draws every item on one line: a label cut short
+ * by its ellipsis can still be read in full by hovering it. Nothing otherwise -- a wrapped label is
+ * already all there.
+ */
+function fullLabel(label) {
+  return siteStore.navigation.truncateItems ? label : undefined
+}
+
+/**
  * Where a `menu` item's link goes: the page at its target's location, in the locale being read. The
  * server sends the page's own path, which for a locale's home page is `home` -- served at the root.
  */
@@ -382,6 +407,22 @@ $sidebar-overlay-max: 1199.98px;
   &-list > .w-separator {
     margin-top: 10px;
     margin-bottom: 10px;
+  }
+
+  /*
+    The site's "Truncate Menu Items to Fit on Single Line": every label on one line, cut short with an
+    ellipsis, in place of the `wrap-anywhere` it otherwise wraps by. The main section is a flex column,
+    and an ellipsis is drawn only by a block box around its own text -- a text node in a flex container
+    is wrapped in an anonymous item that `text-overflow` never reaches -- so it is made a block here.
+    The section already has `min-width: 0` and the rest of the row, which is the width it is cut to.
+    Unlayered, so it beats the Tailwind `flex` class on the section.
+  */
+  &--truncate .w-item-section--main,
+  &--truncate .sidebar-nav-header {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   /*

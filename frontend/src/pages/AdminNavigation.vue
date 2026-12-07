@@ -221,6 +221,19 @@
                 :aria-label="t(`admin.navigation.showParentLink`)" />
             </w-item-section>
           </w-item>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon class="self-start" icon="width" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.navigation.truncateItems`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.navigation.truncateItemsHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.truncateItems"
+                :aria-label="t(`admin.navigation.truncateItems`)" />
+            </w-item-section>
+          </w-item>
         </w-card>
         <w-card class="pb-2">
           <w-card-header>
@@ -333,7 +346,8 @@ const state = reactive({
     deleteOrphanedMenus: false,
     includeStorageOperations: false,
     showParentLink: false,
-    showFolderPages: false
+    showFolderPages: false,
+    truncateItems: false
   }
 })
 
@@ -504,11 +518,12 @@ async function saveConfig() {
     if (!resp?.ok) {
       throw new Error(resp?.message || 'An unexpected error occured.')
     }
-    // -> The sidebar draws "Go up" and "In this folder" off these, so the site being read follows
-    //    the save at once
+    // -> The sidebar draws "Go up", "In this folder" and its labels' wrapping off these, so the
+    //    site being read follows the save at once
     if (adminStore.currentSiteId === siteStore.id) {
       siteStore.navigation.showParentLink = Boolean(state.config.showParentLink)
       siteStore.navigation.showFolderPages = Boolean(state.config.showFolderPages)
+      siteStore.navigation.truncateItems = Boolean(state.config.truncateItems)
     }
     notify({
       type: 'positive',

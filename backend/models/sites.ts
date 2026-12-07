@@ -296,7 +296,8 @@ class Sites {
           deleteOrphanedMenus: true,
           includeStorageOperations: true,
           showParentLink: true,
-          showFolderPages: true
+          showFolderPages: true,
+          truncateItems: false
         },
         assets: {
           logo: false,
@@ -779,7 +780,8 @@ class Sites {
           deleteOrphanedMenus: true,
           includeStorageOperations: true,
           showParentLink: true,
-          showFolderPages: true
+          showFolderPages: true,
+          truncateItems: false
         },
         assets: {
           logo: false,

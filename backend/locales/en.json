@@ -1240,6 +1240,8 @@
   "admin.navigation.showParentLinkHint": "Show a \"Go up\" link at the top of every navigation menu other than the root menu, leading to the page or folder above the one the menu belongs to. In a menu opened from a menu item, the \"Go back\" link takes its place.",
   "admin.navigation.subtitle": "Manage the navigation menus of your wiki site",
   "admin.navigation.title": "Navigation",
+  "admin.navigation.truncateItems": "Truncate Menu Items to Fit on Single Line",
+  "admin.navigation.truncateItemsHint": "Always display each menu item on a single line, cutting a label too long to fit short with an ellipsis. Off, a long label wraps onto the next line.",
   "admin.navigation.updateLabelsOnRename": "Update Link Labels on Page/Folder Title Change",
   "admin.navigation.updateLabelsOnRenameHint": "When the title of a page or folder changes, rename the links pointing to it whose label was exactly the previous title. Likewise when the icon of a page changes, for the links still showing the previous icon. A label or icon edited to something else is kept as is.",
   "admin.notifications.backlog": "Backlog",

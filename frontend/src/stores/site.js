@@ -284,7 +284,8 @@ export const useSiteStore = defineStore('site', {
     */
     navigation: {
       showParentLink: false,
-      showFolderPages: false
+      showFolderPages: false,
+      truncateItems: false
     },
     /*
       Where "Go up" leads from the base menu on screen -- `{ locale, path }`, or null where there is
@@ -621,7 +622,8 @@ export const useSiteStore = defineStore('site', {
         },
         navigation: {
           showParentLink: Boolean(siteInfo.navigation.showParentLink),
-          showFolderPages: Boolean(siteInfo.navigation.showFolderPages)
+          showFolderPages: Boolean(siteInfo.navigation.showFolderPages),
+          truncateItems: Boolean(siteInfo.navigation.truncateItems)
         },
         /*
           Flattened to one boolean apiece: what this store is asked is whether an editor is on, and
