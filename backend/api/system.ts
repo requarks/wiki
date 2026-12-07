@@ -175,11 +175,6 @@ async function routes(app: FastifyInstance) {
             description: 'System Info',
             type: 'object',
             properties: {
-              activeWorkers: {
-                type: 'number',
-                description:
-                  'Jobs running right now on every instance combined, one worker slot each.'
-              },
               assetsSize: {
                 type: 'number',
                 description: 'Combined size of every asset across all sites, in bytes.'
@@ -254,6 +249,10 @@ async function routes(app: FastifyInstance) {
                 type: 'string',
                 format: 'date-time'
               },
+              liveNotesTotal: {
+                type: 'number',
+                description: 'Live notes across all sites.'
+              },
               loginsPastDay: {
                 type: 'number'
               },
@@ -295,7 +294,6 @@ async function routes(app: FastifyInstance) {
     async () => {
       const assetsTotals = await WIKI.models.assets.totals()
       return {
-        activeWorkers: await WIKI.models.jobs.countActive(),
         assetsSize: assetsTotals.bytes,
         assetsTotal: assetsTotals.count,
         commentsTotal: await WIKI.models.comments.countAll(),
@@ -316,6 +314,7 @@ async function routes(app: FastifyInstance) {
         isSchedulerHealthy: await WIKI.models.jobs.isHealthy(),
         latestVersion: WIKI.config.update.version,
         latestVersionReleaseDate: WIKI.config.update.versionDate,
+        liveNotesTotal: await WIKI.models.liveNotes.countAll(),
         loginsPastDay: await WIKI.db.$count(
           usersTable,
           gte(usersTable.lastLoginAt, sql`NOW() - INTERVAL '1 DAY'`)

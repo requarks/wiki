@@ -368,6 +368,16 @@ class LiveNotes {
   }
 
   /**
+   * How many notes exist across every site, for the admin dashboard.
+   *
+   * A count and nothing else, so no key leaves the table. Includes notes nobody has typed in yet,
+   * until `purgeUntouched` removes them.
+   */
+  async countAll(): Promise<number> {
+    return WIKI.db.$count(liveNotesTable)
+  }
+
+  /**
    * A page of the notes one account created on a site, newest first, for the My Notes tab at `/_notes`.
    *
    * The one listing that carries keys, and only because every note in it is the caller's own: its

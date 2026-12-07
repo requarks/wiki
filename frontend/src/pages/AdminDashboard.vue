@@ -282,10 +282,10 @@
       <div class="col-span-12 sm:col-span-6 lg:col-span-3">
         <w-card>
           <w-card-section class="admin-dashboard-card">
-            <img src="/_assets/icons/fluent-comments.svg" />
+            <img src="/_assets/icons/fluent-pencil-drawing.svg" />
             <div>
-              <strong>{{ t('admin.comments.title') }}</strong>
-              <span>{{ adminStore.info.commentsTotal }}</span>
+              <strong>{{ t('admin.dashboard.liveNotes') }}</strong>
+              <span>{{ adminStore.info.liveNotesTotal }}</span>
             </div>
           </w-card-section>
           <w-separator />
@@ -294,10 +294,10 @@
               flat
               wrap
               :color="actionColor"
-              icon="la:comments"
-              :label="t(`common.actions.manage`)"
+              icon="la:cog"
+              :label="t(`admin.general.title`)"
               :disable="!userStore.can(`manage:sites`)"
-              :to="`/_admin/` + adminStore.currentSiteId + `/comments`" />
+              :to="`/_admin/` + adminStore.currentSiteId + `/general`" />
           </w-card-actions>
         </w-card>
       </div>
@@ -344,10 +344,10 @@
       <div class="col-span-12 sm:col-span-6 lg:col-span-3">
         <w-card>
           <w-card-section class="admin-dashboard-card">
-            <img src="/_assets/icons/fluent-bot.svg" />
+            <img src="/_assets/icons/fluent-comments.svg" />
             <div>
-              <strong>{{ t('admin.dashboard.activeWorkers') }}</strong>
-              <span>{{ adminStore.info.activeWorkers }}</span>
+              <strong>{{ t('admin.comments.title') }}</strong>
+              <span>{{ adminStore.info.commentsTotal }}</span>
             </div>
           </w-card-section>
           <w-separator />
@@ -356,10 +356,10 @@
               flat
               wrap
               :color="actionColor"
-              icon="la:tasks"
-              :label="t(`admin.scheduler.title`)"
-              :disable="!userStore.can(`manage:system`)"
-              to="/_admin/scheduler" />
+              icon="la:comments"
+              :label="t(`common.actions.manage`)"
+              :disable="!userStore.can(`manage:sites`)"
+              :to="`/_admin/` + adminStore.currentSiteId + `/comments`" />
           </w-card-actions>
         </w-card>
       </div>
