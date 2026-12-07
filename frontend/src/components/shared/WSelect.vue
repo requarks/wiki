@@ -363,6 +363,10 @@ const props = defineProps({
    * trimmed text instead of closing the popup. The caller decides what that means — adding it to
    * `options` and to the selection, typically — because only the caller knows whether the thing is
    * allowed to exist.
+   *
+   * Typing highlights an option only when its label IS the query (case aside), so a suggestion that
+   * merely contains it -- "Laser Printer" under "Printer" -- is never what Enter commits unless it was
+   * arrowed to. The caller may therefore be handed text it already has, and has to dedupe.
    */
   create: {
     type: Boolean,
@@ -475,6 +479,27 @@ watch(filteredOptions, (options) => {
   if (activeIndex.value >= options.length) {
     activeIndex.value = options.length > 0 ? 0 : -1
   }
+})
+
+/*
+  On a field that can create, what is typed is the value unless an option is exactly it. The cursor
+  used to stay on the first suggestion while typing narrowed the list beneath it, so Enter on "Printer"
+  picked "Laser Printer" and the new tag could not be made at all. An exact match that is already
+  selected is left alone too: Enter would toggle it OFF, and the caller ignores a duplicate anyway.
+*/
+watch(query, (value) => {
+  if (!props.create || !props.useInput) {
+    return
+  }
+  const needle = value.trim().toLowerCase()
+  if (!needle) {
+    return
+  }
+  const exact = filteredOptions.value.findIndex(
+    (opt) => opt.label.toLowerCase() === needle && !(props.multiple && isSelected(opt.value))
+  )
+  activeIndex.value = exact
+  cursorByKeyboard.value = false
 })
 
 const selectedValues = computed(() => {
