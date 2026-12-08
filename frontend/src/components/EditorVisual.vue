@@ -381,6 +381,26 @@
                 <w-tooltip anchor="top middle" self="bottom middle">{{ t(item.label) }}</w-tooltip>
               </w-btn>
               <w-separator vertical inset />
+              <!--
+                The classes the content stylesheet gives a table, the same menu as the table editor
+                overlay's Styling one: independent switches, and a menu that stays open for all of them.
+              -->
+              <w-btn dense flat padding="xs" icon="mdi:palette">
+                <w-menu anchor="bottom left" self="top left">
+                  <div class="flex flex-col gap-3 p-4">
+                    <w-checkbox
+                      v-for="option of TABLE_STYLE_CLASSES"
+                      :key="option.value"
+                      :model-value="active.tableClasses"
+                      :val="option.value"
+                      :label="t(option.label)"
+                      @update:model-value="applyTableClasses" />
+                  </div>
+                </w-menu>
+                <w-tooltip anchor="top middle" self="bottom middle">{{
+                  t('editor.tableEditor.styling')
+                }}</w-tooltip>
+              </w-btn>
               <w-btn dense flat padding="xs" icon="mdi:dots-horizontal">
                 <w-menu auto-close anchor="bottom left" self="top left">
                   <w-list dense padding>
@@ -505,6 +525,8 @@ import {
   findTable,
   insertTable as insertTableCommand,
   listKind,
+  setTableClasses,
+  tableClasses,
   markActive,
   nodeActive,
   toggleAlert,
@@ -516,6 +538,7 @@ import { applyImageEdit, applyImageSrc, findImage, imageClasses } from '@/editor
 import { applyLink, removeLink } from '@/editor/visual/links'
 import { chooseSlashItem, highlightSlashItem } from '@/editor/visual/slash'
 import { ALERT_KINDS, schema } from '@/editor/visual/schema'
+import { TABLE_STYLE_CLASSES } from '@/helpers/markdownTable'
 
 import { lift, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands'
 import { liftListItem, sinkListItem } from 'prosemirror-schema-list'
@@ -586,7 +609,9 @@ const active = reactive({
   blockquote: false,
   alert: '',
   list: '',
-  table: false
+  table: false,
+  /** The classes on the table the caret is in, for the table bar's Styling menu. */
+  tableClasses: []
 })
 
 const headingIcons = [
@@ -744,6 +769,19 @@ const tableMoreActions = tableActions
   .filter((item, idx, list) => !item.divider || idx < list.length - 1)
 
 const tableBar = reactive({ shown: false, top: 0, left: 0 })
+
+/*
+  A tick in the table bar's Styling menu, which hands back the table's whole class list with one class
+  added or taken out -- hand-written classes the menu has no box for included, so they stay. Not through
+  `run`: that puts the focus back in the document, and the menu stays open for the next tick, so the
+  focus belongs in the menu until it closes.
+*/
+function applyTableClasses(classes) {
+  if (!editor) {
+    return
+  }
+  setTableClasses(classes)(editor.view.state, editor.view.dispatch)
+}
 
 /**
  * Put the table bar over the top-left corner of the table the caret is in, or take it away.
@@ -961,6 +999,7 @@ function refreshActive() {
   active.blockquote = nodeActive(state, schema.nodes.blockquote)
   active.list = listKind(state)
   active.table = nodeActive(state, schema.nodes.table)
+  active.tableClasses = tableClasses(state)
   placeTableBar()
 
   const { $from } = state.selection

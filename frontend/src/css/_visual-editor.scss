@@ -256,9 +256,10 @@
     `width: 100%`, and on top of the `display: block` from `_page-contents.scss` that stretches the box
     -- border, shadow and all -- across the pane while the cells inside keep their natural width, so a
     new table shows its columns and then an empty band to the right edge. Qualified with `.ProseMirror`
-    to outrank that stylesheet whichever order the two load in.
+    to outrank that stylesheet whichever order the two load in. Not for a table styled Full Width,
+    which is meant to span the column as it does in the article.
   */
-  &.ProseMirror table {
+  &.ProseMirror table:not(.table-full-width) {
     width: max-content;
   }
 
@@ -294,6 +295,26 @@
 
   tr:first-child:not(:has(> td)) ~ tr:nth-child(odd) > td {
     background-color: var(--content-table-row-alt);
+  }
+
+  /*
+    The extra cell a Full Width table draws at the end of each row (`full-width-table` in
+    `_page-contents.scss`), banded the way the rows above are: the article counts it within `tbody`,
+    which here would colour the head's one as a body row and put every band after it one row out.
+  */
+  table.table-full-width {
+    tr:first-child:not(:has(> td))::after {
+      border-bottom-color: var(--content-table-head-rule);
+      background-color: transparent;
+    }
+
+    tr:first-child:not(:has(> td)) ~ tr:nth-child(even)::after {
+      background-color: var(--content-table-row);
+    }
+
+    tr:first-child:not(:has(> td)) ~ tr:nth-child(odd)::after {
+      background-color: var(--content-table-row-alt);
+    }
   }
 
   /* The colour only; the geometry is in `prosemirror-tables`' own stylesheet. */

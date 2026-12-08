@@ -23,6 +23,22 @@ const MIN_WIDTH = 3
 /** Cycled through by the editor's per-column button, in this order. */
 export const ALIGNMENTS = ['left', 'center', 'right']
 
+/*
+  The classes a table can be styled with, and what each one does to it: the Styling menu of the table
+  editor overlay and of the visual editor's table bar both list these. Every one of them is defined in
+  `css/_page-contents.scss` -- this list is the UI for those rules, so a class added there needs a line
+  here to be reachable, and a line here naming a class that is not there does nothing at all.
+
+  A class an author wrote by hand that is not in this list is left alone rather than stripped: it stays
+  with the table and goes back out with it, it simply has no box of its own to tick.
+*/
+export const TABLE_STYLE_CLASSES = [
+  { value: 'table-vertical-middle', label: 'editor.tableEditor.styleVerticalMiddle' },
+  { value: 'table-leading-col', label: 'editor.tableEditor.styleLeadingCol' },
+  { value: 'table-code-nohighlight', label: 'editor.tableEditor.styleCodeNoHighlight' },
+  { value: 'table-full-width', label: 'editor.tableEditor.styleFullWidth' }
+]
+
 /** A delimiter row's cell, and nothing else: dashes, with a colon at either end or both. */
 const DELIMITER_CELL = /^:?-+:?$/
 

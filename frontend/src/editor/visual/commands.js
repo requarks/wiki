@@ -340,6 +340,45 @@ export function findTable(state) {
 }
 
 /**
+ * The classes on the table the caret is in -- the `{.class}` line under it -- or none outside a table.
+ *
+ * @param {import('prosemirror-state').EditorState} state
+ * @returns {string[]}
+ */
+export function tableClasses(state) {
+  const pos = findTable(state)
+  const value = pos === null ? null : state.doc.nodeAt(pos).attrs.mdAttrs?.class
+  return value ? value.split(/\s+/).filter(Boolean) : []
+}
+
+/**
+ * Replace the classes on the table the caret is in, keeping its id and anything else on its `{…}` line
+ * where they were. No classes and nothing else leaves no line at all.
+ *
+ * @param {string[]} classes
+ */
+export function setTableClasses(classes) {
+  return (state, dispatch) => {
+    const pos = findTable(state)
+    if (pos === null) {
+      return false
+    }
+    if (dispatch) {
+      const node = state.doc.nodeAt(pos)
+      const attrs = { ...node.attrs.mdAttrs }
+      if (classes.length > 0) {
+        attrs.class = classes.join(' ')
+      } else {
+        delete attrs.class
+      }
+      const mdAttrs = Object.keys(attrs).length > 0 ? attrs : null
+      dispatch(state.tr.setNodeMarkup(pos, null, { ...node.attrs, mdAttrs }))
+    }
+    return true
+  }
+}
+
+/**
  * Ticking a task item by clicking its checkbox.
  *
  * There is no checkbox element to listen on: the box is the item's `::before` (`.visual-task-item` in
