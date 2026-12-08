@@ -324,6 +324,7 @@ class Sites {
           showPageProgress: true,
           pageTransitions: true,
           underlineLinks: false,
+          collapseHeaderOnScroll: false,
           baseFont: 'roboto',
           contentFont: 'roboto'
         },
@@ -882,6 +883,7 @@ class Sites {
           showPageProgress: true,
           pageTransitions: true,
           underlineLinks: false,
+          collapseHeaderOnScroll: false,
           baseFont: 'roboto',
           contentFont: 'roboto'
         },

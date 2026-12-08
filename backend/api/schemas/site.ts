@@ -586,6 +586,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
             description:
               "Underline every link in page content for every reader of the site, regardless of what each reader's own Underline Links setting says."
           },
+          collapseHeaderOnScroll: {
+            type: 'boolean',
+            description:
+              "Collapse the breadcrumbs and shrink the page header while scrolling down a page on a desktop, for every reader of the site, regardless of what each reader's own Collapse Header on Scroll setting says. On a phone or a tablet the header always collapses."
+          },
           baseFont: {
             type: 'string'
           },

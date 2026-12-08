@@ -262,7 +262,8 @@ export const useSiteStore = defineStore('site', {
       showPrintBtn: true,
       showPageProgress: true,
       pageTransitions: true,
-      underlineLinks: false
+      underlineLinks: false,
+      collapseHeaderOnScroll: false
     },
     sideDialogShown: false,
     sideDialogComponent: '',

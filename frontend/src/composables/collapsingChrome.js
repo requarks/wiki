@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
+import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
 /**
@@ -35,7 +36,9 @@ import { useUserStore } from '@/stores/user'
     the page header comes down a size, keeping its description.
 
     And only for a reader who asked for it -- Collapse Header on Scroll, under Accessibility in their
-    profile, off to start with (`userStore.collapseHeaderOnScroll`). On a screen with room to spare, a
+    profile, off to start with (`userStore.collapseHeaderOnScroll`) -- or on a site whose theme turns it
+    on for every reader (`siteStore.theme.collapseHeaderOnScroll`, Admin -> Theme), which the reader's
+    own setting cannot turn back off. On a screen with room to spare, a
     header growing and shrinking at every change of direction is a distraction that buys little, where
     on a phone or a tablet the room it gives back is a third of the screen, so there it is not asked.
 
@@ -97,11 +100,16 @@ const wantsCollapsed = ref(false)
 const holds = reactive(new Set())
 
 /**
- * Whether this size collapses at all -- on a desktop, only by the reader's choice. Read off the store
- * inside the getter, which first runs once the app is mounted: at import time there may not be a pinia
- * to ask yet.
+ * Whether this size collapses at all -- on a desktop, only by the reader's choice or the site's. Read
+ * off the stores inside the getter, which first runs once the app is mounted: at import time there may
+ * not be a pinia to ask yet.
  */
-const isAllowed = computed(() => tier.value !== 'desktop' || useUserStore().collapseHeaderOnScroll)
+const isAllowed = computed(
+  () =>
+    tier.value !== 'desktop' ||
+    useUserStore().collapseHeaderOnScroll ||
+    useSiteStore().theme.collapseHeaderOnScroll
+)
 
 /** Whether the chrome is collapsed: the breadcrumbs away and the page header shrunk. */
 const isCollapsed = computed(() => isAllowed.value && wantsCollapsed.value && holds.size === 0)

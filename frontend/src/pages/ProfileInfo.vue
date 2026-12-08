@@ -208,15 +208,29 @@
     </w-item>
     <div class="w-section-header mt-6">{{ t('profile.accessibility') }}</div>
     <!-- -> A desktop's choice only: on a phone or a tablet the chrome always gives way, since there it is
-            a third of the screen -- see `composables/collapsingChrome.js` -->
+            a third of the screen -- see `composables/collapsingChrome.js`. Shown on and locked while
+            the site's theme collapses it for every reader: the stored preference is left as it is, and
+            is what applies again once the site turns it off -->
     <w-item tag="label">
       <blueprint-icon icon="navigation-toolbar-top" />
       <w-item-section>
         <w-item-label>{{ t(`profile.collapseHeaderOnScroll`) }}</w-item-label>
-        <w-item-label caption>{{ t(`profile.collapseHeaderOnScrollHint`) }}</w-item-label>
+        <w-item-label caption>{{
+          t(
+            siteStore.theme.collapseHeaderOnScroll
+              ? `profile.collapseHeaderOnScrollSiteHint`
+              : `profile.collapseHeaderOnScrollHint`
+          )
+        }}</w-item-label>
       </w-item-section>
       <w-item-section avatar>
         <w-toggle
+          v-if="siteStore.theme.collapseHeaderOnScroll"
+          :model-value="true"
+          disable
+          :aria-label="t(`profile.collapseHeaderOnScroll`)" />
+        <w-toggle
+          v-else
           v-model="state.config.collapseHeaderOnScroll"
           :aria-label="t(`profile.collapseHeaderOnScroll`)" />
       </w-item-section>
