@@ -38,7 +38,11 @@
         <span class="opacity-70">{{ t('tools.meetingPlanner.pickHint') }}</span>
       </div>
       <div class="tool-meet-rows">
-        <div v-for="row of rows" :key="row.zone" class="tool-meet-row">
+        <div
+          v-for="row of rows"
+          :key="row.zone"
+          class="tool-meet-row"
+          :class="{ 'is-base': row.zone === state.baseZone }">
           <div class="tool-meet-zone">
             <div class="tool-meet-time">
               {{ row.time }}
@@ -157,28 +161,40 @@ const allZones = computed(() => [
   ...state.zones.filter((zone) => zone !== state.baseZone)
 ])
 
+/** The meeting seen from each zone, the base zone first. */
+const meeting = computed(() =>
+  wall.value ? meetingIn(state.baseZone, wall.value, allZones.value) : []
+)
+
+/**
+ * The rows as drawn: west to east by the offset in force at the meeting, so the strips step along
+ * in order, and by name where two zones share an offset.
+ */
 const rows = computed(() => {
   if (!wall.value) {
     return []
   }
   const date = wall.value.toPlainDate()
-  return meetingIn(state.baseZone, wall.value, allZones.value).map((row) => ({
-    ...row,
-    strip: dayStrip(state.baseZone, date, row.zone)
-  }))
+  return meeting.value
+    .map((row) => ({ ...row, strip: dayStrip(state.baseZone, date, row.zone) }))
+    .sort(
+      (a, b) =>
+        a.local.offsetNanoseconds - b.local.offsetNanoseconds || a.zone.localeCompare(b.zone)
+    )
 })
 
 /** The hour of the base zone's day the meeting starts in. */
 const selectedIndex = computed(() => {
-  const first = rows.value[0]
-  if (!first) {
+  const base = rows.value.find((row) => row.zone === state.baseZone)
+  if (!base) {
     return -1
   }
-  const start = first.strip[0].instant
-  return Math.floor(first.local.since(start, { largestUnit: 'hour' }).total('hour'))
+  const start = base.strip[0].instant
+  return Math.floor(base.local.since(start, { largestUnit: 'hour' }).total('hour'))
 })
 
-const summary = computed(() => (rows.value.length > 0 ? summaryLine(rows.value) : ''))
+/** Base zone first, as an invitation reads, regardless of how the rows are ordered. */
+const summary = computed(() => (meeting.value.length > 0 ? summaryLine(meeting.value) : ''))
 
 function dayLabel(offset) {
   return t(
@@ -243,10 +259,12 @@ watch(
   border-radius: 3px;
 }
 
+/* -> Rows padded and pulled back out by the same, so the base row's tint has room without moving it */
 .tool-meet-rows {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.2rem;
+  margin: 0 -0.5rem;
 }
 
 /* -> Zone beside its strip where the panel is wide enough, above it where it is not */
@@ -255,6 +273,17 @@ watch(
   grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem 1rem;
   align-items: center;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+
+  /* -> The runtime theme colour, not `$primary`, so a re-themed site tints in its own hue */
+  &.is-base {
+    background-color: color-mix(in srgb, var(--color-primary) 7%, transparent);
+
+    .body--dark & {
+      background-color: color-mix(in srgb, var(--color-primary) 16%, transparent);
+    }
+  }
 
   @container (min-width: 640px) {
     grid-template-columns: 13rem minmax(0, 1fr);

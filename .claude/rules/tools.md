@@ -33,8 +33,12 @@ on the left, the selected tool on the right.
   answer is shown in one), and the `.tool-card`, `.tool-card-title`, `.tool-stack`, `.tool-grid`,
   `.tool-row` and `.tool-error` classes in the overlay's stylesheet. `.tool-grid` is a container
   query on the panel, since the sidebar takes width a viewport breakpoint would not know about.
+- **No field in a tool is offered to a password manager.** The overlay does
+  `provide('wNoAutofill', true)`, which every `WInput` inside it reads as its `noAutofill` prop:
+  `autocomplete` plus each vendor's opt-out attribute. A new tool's fields are covered without
+  asking; don't add `autocomplete` to them by hand.
 - **No new dependencies without a reason the platform cannot meet.** Everything since the first
-  batch -- the IPv6, AS, DNS, encoding, JWT, X.509, Structured Fields, JSON Patch and authoring
+  batch -- the IPv6, AS, DNS, encoding, JWT, X.509, Structured Fields, JSON Patch and Packet Diagram
   tools -- is native APIs (`URL`, `TextEncoder`, `Intl`, `normalize`, WebCrypto, BigInt, Temporal)
   and hand-written parsers held to their RFCs' own test vectors. A tool that would need a library or
   a network call (DNS over HTTPS, an external link checker, a BibXML lookup) is a decision for the

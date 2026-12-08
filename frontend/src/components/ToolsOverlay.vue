@@ -114,7 +114,7 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, provide, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { deburr } from 'es-toolkit/string'
 
@@ -138,6 +138,12 @@ import LoadingGeneric from './LoadingGeneric.vue'
 
 /** Where the last tool opened is remembered, per browser, so the overlay reopens on it. */
 const LAST_TOOL_STORAGE_KEY = 'tools.last'
+
+/*
+  Every field of every tool is kept from browsers and password managers (see `noAutofill` on
+  `WInput`): the bcrypt, TOTP, key and Wi-Fi password fields look like logins to them, and none is.
+*/
+provide('wNoAutofill', true)
 
 // STORES
 

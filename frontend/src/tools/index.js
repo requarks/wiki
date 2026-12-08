@@ -26,7 +26,6 @@ export const TOOL_CATEGORIES = [
   'formats',
   'generators',
   'network',
-  'authoring',
   'content'
 ]
 
@@ -234,6 +233,13 @@ export const TOOLS = [
     component: () => import('./ToolCrontab.vue')
   },
   {
+    id: 'packetDiagram',
+    category: 'generators',
+    icon: 'la:th',
+    keywords: 'packet header diagram ascii art figure bits fields rfc protocol format',
+    component: () => import('./ToolPacketDiagram.vue')
+  },
+  {
     id: 'password',
     category: 'generators',
     icon: 'la:key',
@@ -299,30 +305,6 @@ export const TOOLS = [
     icon: 'la:server',
     keywords: 'dns txt record split spf dmarc dkim ds dnskey dnssec key tag digest zone',
     component: () => import('./ToolDnsRecord.vue')
-  },
-
-  // AUTHORING
-  {
-    id: 'packetDiagram',
-    category: 'authoring',
-    icon: 'la:th',
-    keywords: 'packet header diagram ascii art figure bits fields rfc protocol format',
-    component: () => import('./ToolPacketDiagram.vue')
-  },
-  {
-    id: 'bcp14',
-    category: 'authoring',
-    icon: 'la:spell-check',
-    keywords: 'bcp14 bcp 14 rfc2119 rfc8174 keywords must should may requirements boilerplate',
-    component: () => import('./ToolBcp14.vue')
-  },
-  {
-    id: 'textCheck',
-    category: 'authoring',
-    icon: 'la:text-width',
-    keywords:
-      'idnits line length 72 columns tabs ascii non-ascii whitespace reflow wrap draft text',
-    component: () => import('./ToolTextCheck.vue')
   },
 
   // CONTENT MANAGEMENT

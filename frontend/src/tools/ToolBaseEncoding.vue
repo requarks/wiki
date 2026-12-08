@@ -135,8 +135,8 @@ const state = reactive({
   inputType: 'text',
   pad: true,
   scheme: 'base64',
-  encodeInput: 'Hello, IETF!',
-  decodeInput: 'SGVsbG8sIElFVEYh'
+  encodeInput: 'Hello, world!',
+  decodeInput: 'SGVsbG8sIHdvcmxkIQ=='
 })
 
 const modeOptions = computed(() => [

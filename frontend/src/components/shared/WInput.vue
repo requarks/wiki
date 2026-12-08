@@ -336,8 +336,16 @@ const hasError = computed(() => Boolean(errorMessage.value))
   value it does honour, because a field being filled with an EXISTING password is exactly what it
   says this is not. Every other type reads `off`, which they all honour.
 */
+/*
+  An ancestor can opt out every field inside it at once with `provide('wNoAutofill', true)` -- the
+  Tools overlay does, since nothing in it is ever a login, and a password manager that offers to fill
+  a bcrypt or TOTP field with the reader's own credential is noise at best. The prop still applies
+  on its own; this only adds to it.
+*/
+const noAutofillAround = inject('wNoAutofill', false)
+
 const autofillAttrs = computed(() =>
-  props.noAutofill
+  props.noAutofill || noAutofillAround
     ? {
         autocomplete: props.type === 'password' ? 'new-password' : 'off',
         'data-1p-ignore': 'true',
