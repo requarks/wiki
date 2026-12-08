@@ -1527,7 +1527,7 @@
   "admin.security.rateLimitMax": "Max Attempts",
   "admin.security.rateLimitMaxHint": "How many attempts a client may make within the time window below.",
   "admin.security.rateLimitMaxSuffix": "attempts",
-  "admin.security.rateLimitProxyWarn": "Behind a reverse proxy, turn on \"Trust X-Forwarded-* Proxy Headers\" above — without it every visitor looks like the proxy and shares one limit.",
+  "admin.security.rateLimitProxyWarn": "Behind a reverse proxy, turn on \"Trust X-Forwarded-* Proxy Headers\" in the Security card — without it every visitor looks like the proxy and shares one limit.",
   "admin.security.rateLimitRecommended": "Keeping rate limiting enabled is highly recommended: without it, passwords, second factors and page passwords can be guessed as fast as the server will answer.",
   "admin.security.rateLimitWindow": "Time Window",
   "admin.security.rateLimitWindowHint": "How long attempts are counted over, as a duration — 30s, 5m, 2h, 1d. Going over the limit within it earns a ban.",

@@ -210,94 +210,27 @@
           </template>
         </w-card>
         <!-- ----------------------- -->
-        <!-- Rate Limiting -->
+        <!-- OUTBOUND REQUESTS -->
         <!-- ----------------------- -->
         <w-card class="pb-2 mt-4">
-          <w-card-header>{{ t('admin.security.rateLimit') }}</w-card-header>
-          <!--
-            First thing in the card, and in the same red the security warning above uses: both say
-            something that decides whether the settings under them do what they look like they do.
-          -->
-          <w-item class="pt-0">
+          <w-card-header>{{ t('admin.security.outboundRequests') }}</w-card-header>
+          <w-item>
+            <blueprint-icon icon="firewall" top />
             <w-item-section>
-              <w-card class="bg-negative text-white rounded" flat>
-                <w-card-section class="items-center" horizontal>
-                  <w-card-section class="flex-none pr-0">
-                    <w-icon name="la:exclamation-triangle" size="lg" />
-                  </w-card-section>
-                  <w-card-section class="text-caption">
-                    <!-- -> With `trustProxy` off behind a proxy every request carries the proxy's
-                         address, so one visitor going over the limit takes everybody with them -->
-                    <div v-if="!state.config.trustProxy">
-                      {{ t('admin.security.rateLimitProxyWarn') }}
-                    </div>
-                    <div :class="{ 'mt-1': !state.config.trustProxy }">
-                      {{ t('admin.security.rateLimitRecommended') }}
-                    </div>
-                  </w-card-section>
-                </w-card-section>
-              </w-card>
+              <w-item-label>{{ t(`admin.security.privateFetchAllowList`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.privateFetchAllowListHint`)
+              }}</w-item-label>
+              <w-input
+                class="mt-2"
+                dense
+                type="textarea"
+                :rows="3"
+                v-model="state.privateFetchAllowListText"
+                :placeholder="t(`admin.security.privateFetchAllowListPlaceholder`)"
+                :aria-label="t(`admin.security.privateFetchAllowList`)" />
             </w-item-section>
           </w-item>
-          <w-item tag="label">
-            <blueprint-icon icon="filtration" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.security.rateLimitEnabled`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.security.rateLimitEnabledHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle
-                v-model="state.config.authRateLimitEnabled"
-                :aria-label="t(`admin.security.rateLimitEnabled`)" />
-            </w-item-section>
-          </w-item>
-          <template v-if="state.config.authRateLimitEnabled">
-            <w-separator class="my-2" inset />
-            <w-item>
-              <blueprint-icon icon="pin-pad" />
-              <w-item-section>
-                <w-item-label>{{ t(`admin.security.rateLimitMax`) }}</w-item-label>
-                <w-item-label caption>{{ t(`admin.security.rateLimitMaxHint`) }}</w-item-label>
-              </w-item-section>
-              <w-item-section style="flex: 0 0 200px">
-                <w-input
-                  v-model.number="state.config.authRateLimitMax"
-                  dense
-                  :suffix="t(`admin.security.rateLimitMaxSuffix`)"
-                  :aria-label="t(`admin.security.rateLimitMax`)" />
-              </w-item-section>
-            </w-item>
-            <w-separator class="my-2" inset />
-            <w-item>
-              <blueprint-icon icon="timer" />
-              <w-item-section>
-                <w-item-label>{{ t(`admin.security.rateLimitWindow`) }}</w-item-label>
-                <w-item-label caption>{{ t(`admin.security.rateLimitWindowHint`) }}</w-item-label>
-              </w-item-section>
-              <w-item-section style="flex: 0 0 200px">
-                <w-input
-                  v-model="state.config.authRateLimitWindow"
-                  dense
-                  :placeholder="t(`admin.security.durationPlaceholder`)"
-                  :aria-label="t(`admin.security.rateLimitWindow`)" />
-              </w-item-section>
-            </w-item>
-            <w-separator class="my-2" inset />
-            <w-item>
-              <blueprint-icon icon="denied" />
-              <w-item-section>
-                <w-item-label>{{ t(`admin.security.rateLimitBan`) }}</w-item-label>
-                <w-item-label caption>{{ t(`admin.security.rateLimitBanHint`) }}</w-item-label>
-              </w-item-section>
-              <w-item-section style="flex: 0 0 200px">
-                <w-input
-                  v-model="state.config.authRateLimitBan"
-                  dense
-                  :placeholder="t(`admin.security.durationPlaceholder`)"
-                  :aria-label="t(`admin.security.rateLimitBan`)" />
-              </w-item-section>
-            </w-item>
-          </template>
         </w-card>
       </div>
       <div class="col-span-12 lg:col-span-6">
@@ -430,27 +363,94 @@
           </template>
         </w-card>
         <!-- ----------------------- -->
-        <!-- OUTBOUND REQUESTS -->
+        <!-- Rate Limiting -->
         <!-- ----------------------- -->
         <w-card class="pb-2 mt-4">
-          <w-card-header>{{ t('admin.security.outboundRequests') }}</w-card-header>
-          <w-item>
-            <blueprint-icon icon="firewall" top />
+          <w-card-header>{{ t('admin.security.rateLimit') }}</w-card-header>
+          <!--
+            First thing in the card, and in the same red as the Security card's warning: both say
+            something that decides whether the settings under them do what they look like they do.
+          -->
+          <w-item class="pt-0">
             <w-item-section>
-              <w-item-label>{{ t(`admin.security.privateFetchAllowList`) }}</w-item-label>
-              <w-item-label caption>{{
-                t(`admin.security.privateFetchAllowListHint`)
-              }}</w-item-label>
-              <w-input
-                class="mt-2"
-                dense
-                type="textarea"
-                :rows="3"
-                v-model="state.privateFetchAllowListText"
-                :placeholder="t(`admin.security.privateFetchAllowListPlaceholder`)"
-                :aria-label="t(`admin.security.privateFetchAllowList`)" />
+              <w-card class="bg-negative text-white rounded" flat>
+                <w-card-section class="items-center" horizontal>
+                  <w-card-section class="flex-none pr-0">
+                    <w-icon name="la:exclamation-triangle" size="lg" />
+                  </w-card-section>
+                  <w-card-section class="text-caption">
+                    <!-- -> With `trustProxy` off behind a proxy every request carries the proxy's
+                         address, so one visitor going over the limit takes everybody with them -->
+                    <div v-if="!state.config.trustProxy">
+                      {{ t('admin.security.rateLimitProxyWarn') }}
+                    </div>
+                    <div :class="{ 'mt-1': !state.config.trustProxy }">
+                      {{ t('admin.security.rateLimitRecommended') }}
+                    </div>
+                  </w-card-section>
+                </w-card-section>
+              </w-card>
             </w-item-section>
           </w-item>
+          <w-item tag="label">
+            <blueprint-icon icon="filtration" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.rateLimitEnabled`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.security.rateLimitEnabledHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.authRateLimitEnabled"
+                :aria-label="t(`admin.security.rateLimitEnabled`)" />
+            </w-item-section>
+          </w-item>
+          <template v-if="state.config.authRateLimitEnabled">
+            <w-separator class="my-2" inset />
+            <w-item>
+              <blueprint-icon icon="pin-pad" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.rateLimitMax`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.security.rateLimitMaxHint`) }}</w-item-label>
+              </w-item-section>
+              <w-item-section style="flex: 0 0 200px">
+                <w-input
+                  v-model.number="state.config.authRateLimitMax"
+                  dense
+                  :suffix="t(`admin.security.rateLimitMaxSuffix`)"
+                  :aria-label="t(`admin.security.rateLimitMax`)" />
+              </w-item-section>
+            </w-item>
+            <w-separator class="my-2" inset />
+            <w-item>
+              <blueprint-icon icon="timer" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.rateLimitWindow`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.security.rateLimitWindowHint`) }}</w-item-label>
+              </w-item-section>
+              <w-item-section style="flex: 0 0 200px">
+                <w-input
+                  v-model="state.config.authRateLimitWindow"
+                  dense
+                  :placeholder="t(`admin.security.durationPlaceholder`)"
+                  :aria-label="t(`admin.security.rateLimitWindow`)" />
+              </w-item-section>
+            </w-item>
+            <w-separator class="my-2" inset />
+            <w-item>
+              <blueprint-icon icon="denied" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.rateLimitBan`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.security.rateLimitBanHint`) }}</w-item-label>
+              </w-item-section>
+              <w-item-section style="flex: 0 0 200px">
+                <w-input
+                  v-model="state.config.authRateLimitBan"
+                  dense
+                  :placeholder="t(`admin.security.durationPlaceholder`)"
+                  :aria-label="t(`admin.security.rateLimitBan`)" />
+              </w-item-section>
+            </w-item>
+          </template>
         </w-card>
       </div>
       <div class="col-span-12">
