@@ -77,8 +77,6 @@
               depth />
             <w-btn
               push
-              color="white"
-              text-color="black"
               padding="0"
               icon="mdi:clear-circle-multiple-outline"
               v-if="state.selectedTags.length > 0"
@@ -958,8 +956,10 @@ $bar-gradient-dark: linear-gradient(to bottom, $bar-gradient-top-dark, $bar-bg-d
     padding: $bar-padding-y 1rem;
 
     /*
-      In the toggle's own language: `push` gives WBtn the same 7px corner and the same ledge, and the
-      white-on-black pair is what the segments' unselected halves carry.
+      In the toggle's own language: `push` gives WBtn the same 7px corner and the same ledge, and its
+      colours are what the segments' unselected halves carry in each theme. Set here rather than
+      through WBtn's `color` / `text-color`, which it writes as inline styles that no theme rule can
+      reach -- black on white that way stayed black on white in dark mode.
 
       Its BOX is stated outright -- the band's shared control height, and the width the button already
       stood at -- rather than left to grow out of an icon plus padding, which is what lets the icon
@@ -978,6 +978,16 @@ $bar-gradient-dark: linear-gradient(to bottom, $bar-gradient-top-dark, $bar-bg-d
       /* stylelint-disable-next-line declaration-no-important */
       min-height: $bar-control-height !important;
       width: $clear-width;
+
+      @at-root .body--light & {
+        background-color: #fff;
+        color: #000;
+      }
+      /* -> The dark toggle's unselected face and ink (`--w-depth-top1` / `--w-depth-ink` in WBtnToggle) */
+      @at-root .body--dark & {
+        background-color: #3a3d44;
+        color: #ecedef;
+      }
     }
 
     /*
