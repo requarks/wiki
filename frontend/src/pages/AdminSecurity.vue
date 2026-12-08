@@ -65,23 +65,6 @@
             </w-item-section>
           </w-item>
           <w-item tag="label">
-            <blueprint-icon icon="maximize-window" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.security.disallowIframe`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.security.disallowIframeHint`) }}</w-item-label>
-              <w-item-label class="text-caption text-negative flex items-center">
-                <w-icon class="mr-1" name="la:exclamation-triangle" size="xs" />
-                {{ t('admin.security.restartRequired') }}
-              </w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle
-                v-model="state.config.disallowIframe"
-                :aria-label="t(`admin.security.disallowIframe`)" />
-            </w-item-section>
-          </w-item>
-          <w-separator class="my-2" inset />
-          <w-item tag="label">
             <blueprint-icon icon="do-not-touch" />
             <w-item-section>
               <w-item-label>{{ t(`admin.security.enforceSameOriginReferrerPolicy`) }}</w-item-label>
@@ -140,6 +123,48 @@
                 :aria-label="t(`admin.security.trustProxy`)" />
             </w-item-section>
           </w-item>
+        </w-card>
+        <!-- ----------------------- -->
+        <!-- Embedding -->
+        <!-- ----------------------- -->
+        <w-card class="pb-2 mt-4">
+          <w-card-header>{{ t('admin.security.framing') }}</w-card-header>
+          <w-item>
+            <blueprint-icon icon="maximize-window" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.framingMode`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.security.framingModeHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section style="flex: 0 0 240px">
+              <w-select
+                v-model="state.config.framing.mode"
+                :options="framingModes"
+                option-value="value"
+                option-label="text"
+                emit-value
+                map-options
+                dense
+                :aria-label="t(`admin.security.framingMode`)" />
+            </w-item-section>
+          </w-item>
+          <template v-if="state.config.framing.mode === `ORIGINS`">
+            <w-separator class="my-2" inset />
+            <w-item>
+              <blueprint-icon icon="website" top />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.framingOrigins`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.security.framingOriginsHint`) }}</w-item-label>
+                <w-input
+                  class="mt-2"
+                  dense
+                  type="textarea"
+                  :rows="3"
+                  v-model="state.framingOriginsText"
+                  :placeholder="t(`admin.security.framingOriginsPlaceholder`)"
+                  :aria-label="t(`admin.security.framingOrigins`)" />
+              </w-item-section>
+            </w-item>
+          </template>
         </w-card>
         <!-- ----------------------- -->
         <!-- HSTS -->
@@ -428,19 +453,277 @@
           </w-item>
         </w-card>
       </div>
+      <div class="col-span-12">
+        <!-- ----------------------- -->
+        <!-- Content Security Policy -->
+        <!-- ----------------------- -->
+        <w-card class="pb-2">
+          <w-card-header>{{ t('admin.security.csp') }}</w-card-header>
+          <w-item class="pt-0">
+            <w-item-section>
+              <w-card class="bg-info text-white rounded" flat>
+                <w-card-section class="items-center" horizontal>
+                  <w-card-section class="flex-none pr-0">
+                    <w-icon name="la:info-circle" size="lg" />
+                  </w-card-section>
+                  <w-card-section class="text-caption">
+                    {{ t('admin.security.cspInfo') }}
+                  </w-card-section>
+                </w-card-section>
+              </w-card>
+            </w-item-section>
+          </w-item>
+          <w-item>
+            <blueprint-icon icon="security-configuration" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.cspMode`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.security.cspModeHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section class="flex-none">
+              <w-btn-toggle
+                v-model="state.config.csp.mode"
+                depth
+                no-caps
+                toggle-color="primary"
+                :options="cspModes"
+                :aria-label="t(`admin.security.cspMode`)" />
+            </w-item-section>
+          </w-item>
+          <w-separator class="my-2" inset />
+          <div class="flex flex-wrap items-center gap-2 px-4 py-2">
+            <w-btn-toggle
+              :model-value="state.cspView"
+              no-caps
+              toggle-color="secondary"
+              :options="cspViews"
+              :aria-label="t(`admin.security.csp`)"
+              @update:model-value="setCspView" />
+            <w-space />
+            <w-btn
+              flat
+              no-caps
+              color="primary"
+              icon="la:magic"
+              :label="t(`admin.security.cspRecommended`)"
+              @click="useRecommendedPolicy" />
+          </div>
+          <!-- Simple: one row per directive most policies are made of -->
+          <template v-if="state.cspView === `simple`">
+            <template v-for="(directive, idx) of simpleDirectives" :key="directive.name">
+              <w-separator v-if="idx > 0" class="my-2" inset />
+              <w-item>
+                <blueprint-icon :icon="directive.icon" top />
+                <w-item-section>
+                  <w-item-label>
+                    {{ t(`admin.security.cspDirective.${directive.key}`) }}
+                    <code class="ml-1 text-caption text-grey">{{ directive.name }}</code>
+                  </w-item-label>
+                  <w-item-label caption>{{
+                    t(`admin.security.cspDirective.${directive.key}Hint`)
+                  }}</w-item-label>
+                  <template v-if="state.config.csp.directives[directive.name]">
+                    <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <w-checkbox
+                        v-for="token of directive.presets"
+                        :key="token"
+                        :model-value="hasToken(directive.name, token)"
+                        :label="token"
+                        @update:model-value="(on) => toggleToken(directive.name, token, on)" />
+                    </div>
+                    <w-input
+                      class="mt-2"
+                      dense
+                      :model-value="state.cspOther[directive.name] ?? ``"
+                      :label="t(`admin.security.cspOtherSources`)"
+                      @update:model-value="(value) => setOtherSources(directive.name, value)" />
+                  </template>
+                  <w-item-label v-else caption class="mt-1 text-grey italic">
+                    {{
+                      directive.followsDefault && state.config.csp.directives[`default-src`]
+                        ? t(`admin.security.cspFollowsDefault`)
+                        : t(`admin.security.cspUnrestricted`)
+                    }}
+                  </w-item-label>
+                </w-item-section>
+                <w-item-section avatar top>
+                  <w-toggle
+                    :model-value="!!state.config.csp.directives[directive.name]"
+                    :aria-label="`${t(`admin.security.cspRestrict`)}: ${directive.name}`"
+                    @update:model-value="(on) => setRestricted(directive.name, on)" />
+                </w-item-section>
+              </w-item>
+            </template>
+            <w-separator class="my-2" inset />
+            <w-item tag="label">
+              <blueprint-icon icon="security-ssl" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.cspUpgradeInsecure`) }}</w-item-label>
+                <w-item-label caption>{{
+                  t(`admin.security.cspUpgradeInsecureHint`)
+                }}</w-item-label>
+              </w-item-section>
+              <w-item-section avatar>
+                <w-toggle
+                  :model-value="!!state.config.csp.directives[`upgrade-insecure-requests`]"
+                  :aria-label="t(`admin.security.cspUpgradeInsecure`)"
+                  @update:model-value="setUpgradeInsecure" />
+              </w-item-section>
+            </w-item>
+            <w-item v-if="otherDirectives.length > 0">
+              <w-item-section>
+                <w-item-label caption class="text-warning">
+                  {{ t('admin.security.cspAlsoInPolicy', { names: otherDirectives.join(', ') }) }}
+                </w-item-label>
+              </w-item-section>
+            </w-item>
+          </template>
+          <!-- Advanced: the policy as text -->
+          <w-item v-else>
+            <blueprint-icon icon="code" top />
+            <w-item-section>
+              <w-item-label caption>{{ t(`admin.security.cspAdvancedHint`) }}</w-item-label>
+              <w-input
+                class="mt-2 admin-security-policy"
+                dense
+                type="textarea"
+                :rows="10"
+                :model-value="state.cspText"
+                placeholder="default-src 'self';"
+                :aria-label="t(`admin.security.csp`)"
+                @update:model-value="setCspText" />
+            </w-item-section>
+          </w-item>
+          <!-- What goes out -->
+          <w-separator class="my-2" inset />
+          <w-item>
+            <blueprint-icon icon="html" top />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.cspPreview`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.security.cspPreviewHint`) }}</w-item-label>
+              <w-item-label v-if="state.preview.message" class="mt-2 text-caption text-negative">
+                {{ t('admin.security.cspPreviewInvalid', { message: state.preview.message }) }}
+              </w-item-label>
+              <div v-for="site of state.preview.sites" :key="site.id" class="mt-3">
+                <div class="text-body2 font-medium">
+                  {{ site.title }} <span class="text-caption text-grey">{{ site.hostname }}</span>
+                </div>
+                <pre
+                  v-if="site.xFrameOptions"
+                  class="admin-security-header"><strong>X-Frame-Options:</strong> {{ site.xFrameOptions }}</pre>
+                <pre
+                  v-if="site.header"
+                  class="admin-security-header"><strong>Content-Security-Policy:</strong> {{ site.header }}</pre>
+                <pre
+                  v-if="site.reportOnlyHeader"
+                  class="admin-security-header"><strong>Content-Security-Policy-Report-Only:</strong> {{ site.reportOnlyHeader }}</pre>
+                <w-expansion-item
+                  v-if="state.config.csp.mode !== `OFF`"
+                  dense
+                  :label="t('admin.security.cspAutoSources', { site: site.title })">
+                  <div class="px-4 pb-2">
+                    <div
+                      v-for="req of site.requirements"
+                      :key="`${req.kind}:${req.key}`"
+                      class="mt-2 text-caption">
+                      <w-chip dense square :label="t(`admin.security.cspKind.${req.kind}`)" />
+                      <strong v-if="req.kind !== `wiki`" class="ml-1">{{ req.title }}</strong>
+                      <div v-for="(sources, name) of req.sources" :key="name" class="ml-4">
+                        <code>{{ name }}</code> {{ sources.map(displaySource).join(' ') }}
+                      </div>
+                    </div>
+                  </div>
+                </w-expansion-item>
+              </div>
+            </w-item-section>
+          </w-item>
+          <!-- What browsers reported -->
+          <w-separator class="my-2" inset />
+          <w-item>
+            <blueprint-icon icon="activity-feed" top />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.cspReports`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.security.cspReportsHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section class="flex-none" top>
+              <div class="flex gap-2">
+                <w-btn
+                  flat
+                  icon="la:redo-alt"
+                  color="secondary"
+                  :aria-label="t(`common.actions.refresh`)"
+                  :loading="state.reportsLoading"
+                  @click="loadReports">
+                  <w-tooltip>{{ t(`common.actions.refresh`) }}</w-tooltip>
+                </w-btn>
+                <w-btn
+                  flat
+                  no-caps
+                  icon="la:trash-alt"
+                  color="negative"
+                  :label="t(`admin.security.cspReportsClear`)"
+                  :disable="state.reports.length < 1"
+                  @click="clearReports" />
+              </div>
+            </w-item-section>
+          </w-item>
+          <div class="px-4 pb-2">
+            <w-banner
+              v-if="state.reports.length < 1"
+              rounded
+              dense
+              :class="dark.isActive ? `bg-dark-3 text-grey-4` : `bg-grey-2 text-grey-8`">
+              {{ t('admin.security.cspReportsNone') }}
+            </w-banner>
+            <w-table v-else :rows="state.reports" :columns="reportColumns" row-key="id" flat>
+              <template #body-cell-lastSeenAt="props">
+                <w-td :props="props">{{ userStore.formatDateTime(t, props.value) }}</w-td>
+              </template>
+              <template #body-cell-blocked="props">
+                <w-td :props="props">
+                  <code>{{ props.value }}</code>
+                  <w-chip
+                    dense
+                    square
+                    class="ml-2"
+                    :color="props.row.disposition === `enforce` ? `negative` : `warning`"
+                    text-color="white"
+                    :label="
+                      props.row.disposition === `enforce`
+                        ? t(`admin.security.cspReportBlocked`)
+                        : t(`admin.security.cspReportReported`)
+                    " />
+                </w-td>
+              </template>
+              <template #body-cell-page="props">
+                <w-td :props="props">
+                  <div class="break-all">{{ props.row.documentUrl }}</div>
+                  <small v-if="props.row.sourceFile" class="text-grey break-all">
+                    {{ props.row.sourceFile
+                    }}{{ props.row.lineNumber ? `:${props.row.lineNumber}` : '' }}
+                  </small>
+                </w-td>
+              </template>
+            </w-table>
+          </div>
+        </w-card>
+      </div>
     </div>
   </w-page>
 </template>
 
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { computed, onMounted, reactive } from 'vue'
+import { computed, onMounted, reactive, watch } from 'vue'
+import { debounce } from 'es-toolkit/function'
 
 import { useMeta } from '@/composables/meta'
 import { notify } from '@/composables/notify'
 import { loading } from '@/composables/loading'
+import { useDark } from '@/composables/dark'
 
 import { useSiteStore } from '@/stores/site'
+import { useUserStore } from '@/stores/user'
+import { formatCspPolicy, parseCspPolicy } from '@/helpers/csp'
 
 import { filesize } from 'filesize'
 import filesizeParser from 'filesize-parser'
@@ -449,6 +732,9 @@ import { apiErrorMessage } from '@/helpers/apiError'
 // STORES
 
 const siteStore = useSiteStore()
+const userStore = useUserStore()
+
+const dark = useDark()
 
 // I18N
 
@@ -467,13 +753,12 @@ const state = reactive({
   config: {
     corsConfig: '',
     corsMode: 'OFF',
-    cspDirectives: '',
-    disallowIframe: false,
+    csp: { mode: 'OFF', directives: {} },
     disallowOpenRedirect: false,
-    enforceCsp: false,
     enforceHsts: false,
     enforceSameOriginReferrerPolicy: false,
     forceAssetDownload: false,
+    framing: { mode: 'NONE', origins: [] },
     hstsDuration: 0,
     trustProxy: false,
     authRateLimitEnabled: true,
@@ -486,7 +771,18 @@ const state = reactive({
   },
   humanUploadMaxFileSize: '0',
   // -> A list in the API, one entry per line here
-  privateFetchAllowListText: ''
+  privateFetchAllowListText: '',
+  framingOriginsText: '',
+  // -> Which view edits the policy. Both edit `config.csp.directives`; neither keeps a copy of its own
+  //    beyond the text being typed into it
+  cspView: 'simple',
+  /** The advanced view's text, as typed. */
+  cspText: '',
+  /** The simple view's "other sources" field per directive, as typed. */
+  cspOther: {},
+  preview: { message: '', sites: [] },
+  reports: [],
+  reportsLoading: false
 })
 
 // COMPUTED
@@ -498,6 +794,162 @@ const privateFetchAllowListEntries = computed(() =>
     .map((entry) => entry.trim())
     .filter(Boolean)
 )
+
+/** The origins textarea as the API wants it. */
+const framingOrigins = computed(() =>
+  state.framingOriginsText
+    .split(/[\n,\s]/)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+)
+
+const framingModes = computed(() => [
+  { value: 'NONE', text: t('admin.security.framingModeNone') },
+  { value: 'SELF', text: t('admin.security.framingModeSelf') },
+  { value: 'ORIGINS', text: t('admin.security.framingModeOrigins') }
+])
+
+const cspModes = computed(() => [
+  { value: 'OFF', label: t('admin.security.cspModeOff') },
+  { value: 'REPORT_ONLY', label: t('admin.security.cspModeReportOnly') },
+  { value: 'ENFORCE', label: t('admin.security.cspModeEnforce') }
+])
+
+const cspViews = computed(() => [
+  { value: 'simple', label: t('admin.security.cspSimple'), icon: 'la:sliders-h' },
+  { value: 'advanced', label: t('admin.security.cspAdvanced'), icon: 'la:code' }
+])
+
+/**
+ * The directives the simple view has a row for, with the sources it offers as checkboxes.
+ * `followsDefault` marks the fetch directives, which take `default-src` when absent; `base-uri` and
+ * `form-action` do not, and are unrestricted when absent regardless of what `default-src` says. A source
+ * that is not one of these goes in the row's "other sources" field, so every policy is shown in full;
+ * only a directive with no row at all is left to the advanced view (`otherDirectives`).
+ */
+const simpleDirectives = [
+  { name: 'default-src', key: 'defaultSrc', icon: 'asterisk', presets: ["'self'", "'none'"] },
+  {
+    name: 'script-src',
+    followsDefault: true,
+    key: 'scriptSrc',
+    icon: 'code',
+    presets: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "'strict-dynamic'"]
+  },
+  {
+    name: 'style-src',
+    followsDefault: true,
+    key: 'styleSrc',
+    icon: 'css',
+    presets: ["'self'", "'unsafe-inline'"]
+  },
+  {
+    name: 'img-src',
+    followsDefault: true,
+    key: 'imgSrc',
+    icon: 'image',
+    presets: ["'self'", 'https:', 'data:', 'blob:']
+  },
+  {
+    name: 'font-src',
+    followsDefault: true,
+    key: 'fontSrc',
+    icon: 'fonts-app',
+    presets: ["'self'", 'https:', 'data:']
+  },
+  {
+    name: 'connect-src',
+    followsDefault: true,
+    key: 'connectSrc',
+    icon: 'cellular-network',
+    presets: ["'self'", 'https:']
+  },
+  {
+    name: 'media-src',
+    followsDefault: true,
+    key: 'mediaSrc',
+    icon: 'video-playlist',
+    presets: ["'self'", 'https:', 'blob:']
+  },
+  {
+    name: 'frame-src',
+    followsDefault: true,
+    key: 'frameSrc',
+    icon: 'web-design',
+    presets: ["'self'", 'https:']
+  },
+  {
+    name: 'object-src',
+    followsDefault: true,
+    key: 'objectSrc',
+    icon: 'plugin',
+    presets: ["'none'", "'self'"]
+  },
+  { name: 'base-uri', key: 'baseUri', icon: 'link', presets: ["'self'", "'none'"] },
+  { name: 'form-action', key: 'formAction', icon: 'enter', presets: ["'self'"] }
+]
+
+/** What a directive starts on when its row is switched on. */
+const RESTRICT_DEFAULTS = {
+  'object-src': ["'none'"]
+}
+
+/**
+ * A starting point that suits most wikis: the wiki's own origin for everything, images and media
+ * from any secure site since pages embed them, no plugins, and no rewriting of where links or forms
+ * go. What the wiki and each site's features need is added to it by the server as it is sent.
+ */
+const RECOMMENDED_POLICY = {
+  'default-src': ["'self'"],
+  'img-src': ["'self'", 'https:', 'data:'],
+  'media-src': ["'self'", 'https:'],
+  'object-src': ["'none'"],
+  'base-uri': ["'self'"],
+  'form-action': ["'self'"]
+}
+
+/** Directives in the policy that the simple view has no row for. */
+const otherDirectives = computed(() =>
+  Object.keys(state.config.csp.directives).filter(
+    (name) => name !== 'upgrade-insecure-requests' && !simpleDirectives.some((d) => d.name === name)
+  )
+)
+
+const reportColumns = computed(() => [
+  {
+    name: 'lastSeenAt',
+    field: 'lastSeenAt',
+    label: t('admin.security.cspReportsField.lastSeen'),
+    align: 'left',
+    style: 'width: 180px'
+  },
+  {
+    name: 'directive',
+    field: 'directive',
+    label: t('admin.security.cspReportsField.directive'),
+    align: 'left',
+    style: 'width: 160px'
+  },
+  {
+    name: 'blocked',
+    field: 'blocked',
+    label: t('admin.security.cspReportsField.blocked'),
+    align: 'left'
+  },
+  {
+    name: 'count',
+    field: 'count',
+    label: t('admin.security.cspReportsField.count'),
+    align: 'right',
+    style: 'width: 80px'
+  },
+  {
+    name: 'page',
+    field: 'documentUrl',
+    label: t('admin.security.cspReportsField.page'),
+    align: 'left'
+  }
+])
 
 const hstsDurations = [
   { value: 300, text: '5 minutes' },
@@ -517,6 +969,127 @@ const corsModes = [
 
 // METHODS
 
+/** A source as the preview lists it: the nonce placeholder the server sends is not a real one. */
+function displaySource(source) {
+  return source === "'nonce'" ? "'nonce-…'" : source
+}
+
+function directivePresets(name) {
+  return simpleDirectives.find((d) => d.name === name)?.presets ?? []
+}
+
+/** Refill the simple view's "other sources" fields from the policy, as after a load. */
+function syncOtherSources() {
+  const other = {}
+  for (const { name, presets } of simpleDirectives) {
+    other[name] = (state.config.csp.directives[name] ?? [])
+      .filter((source) => !presets.includes(source))
+      .join(' ')
+  }
+  state.cspOther = other
+}
+
+function hasToken(name, token) {
+  return (state.config.csp.directives[name] ?? []).includes(token)
+}
+
+function toggleToken(name, token, on) {
+  const sources = (state.config.csp.directives[name] ?? []).filter((s) => s !== token)
+  state.config.csp.directives[name] = on ? [token, ...sources] : sources
+}
+
+function setOtherSources(name, value) {
+  state.cspOther[name] = value
+  const presets = directivePresets(name)
+  state.config.csp.directives[name] = [
+    ...(state.config.csp.directives[name] ?? []).filter((source) => presets.includes(source)),
+    ...value.split(/\s+/).filter(Boolean)
+  ]
+}
+
+function setRestricted(name, on) {
+  if (on) {
+    state.config.csp.directives[name] = [...(RESTRICT_DEFAULTS[name] ?? ["'self'"])]
+    state.cspOther[name] = ''
+  } else {
+    delete state.config.csp.directives[name]
+  }
+}
+
+function setUpgradeInsecure(on) {
+  if (on) {
+    state.config.csp.directives['upgrade-insecure-requests'] = []
+  } else {
+    delete state.config.csp.directives['upgrade-insecure-requests']
+  }
+}
+
+function setCspText(value) {
+  state.cspText = value
+  state.config.csp.directives = parseCspPolicy(value)
+}
+
+function setCspView(view) {
+  if (view === 'advanced') {
+    state.cspText = formatCspPolicy(state.config.csp.directives)
+  } else {
+    syncOtherSources()
+  }
+  state.cspView = view
+}
+
+function useRecommendedPolicy() {
+  state.config.csp.directives = structuredClone(RECOMMENDED_POLICY)
+  state.cspText = formatCspPolicy(state.config.csp.directives)
+  syncOtherSources()
+}
+
+/**
+ * Ask the server what the policy being edited would send on each site. Not saved: the point is to
+ * see the effect of a change before applying it, with what each site's features add to it.
+ */
+const refreshPreview = debounce(async () => {
+  try {
+    const resp = await API_CLIENT.post('system/security/csp-preview', {
+      json: {
+        csp: state.config.csp,
+        framing: { ...state.config.framing, origins: framingOrigins.value }
+      }
+    }).json()
+    state.preview = { message: resp.message ?? '', sites: resp.sites ?? [] }
+  } catch (err) {
+    state.preview = { message: apiErrorMessage(err), sites: state.preview.sites }
+  }
+}, 400)
+
+async function loadReports() {
+  state.reportsLoading = true
+  try {
+    state.reports = await API_CLIENT.get('system/security/csp-reports').json()
+  } catch (err) {
+    notify({
+      type: 'negative',
+      message: t('admin.security.cspReportsLoadFailed'),
+      caption: apiErrorMessage(err)
+    })
+  }
+  state.reportsLoading = false
+}
+
+async function clearReports() {
+  try {
+    await API_CLIENT.delete('system/security/csp-reports').json()
+    state.reports = []
+    notify({ type: 'positive', message: t('admin.security.cspReportsCleared') })
+  } catch (err) {
+    notify({
+      type: 'negative',
+      message: t('admin.security.cspReportsClearFailed'),
+      caption: apiErrorMessage(err)
+    })
+  }
+}
+
 async function load() {
   state.loading++
   loading.show()
@@ -524,6 +1097,9 @@ async function load() {
     const { privateFetchAllowList, ...resp } = await API_CLIENT.get('system/security').json()
     state.config = { ...state.config, ...resp }
     state.privateFetchAllowListText = (privateFetchAllowList ?? []).join('\n')
+    state.framingOriginsText = (resp.framing?.origins ?? []).join('\n')
+    state.cspText = formatCspPolicy(state.config.csp.directives)
+    syncOtherSources()
     state.humanUploadMaxFileSize = filesize(state.config.uploadMaxFileSize ?? 0, {
       base: 2,
       standard: 'jedec'
@@ -556,7 +1132,8 @@ async function save() {
       json: {
         ...state.config,
         uploadMaxFileSize,
-        privateFetchAllowList: privateFetchAllowListEntries.value
+        privateFetchAllowList: privateFetchAllowListEntries.value,
+        framing: { ...state.config.framing, origins: framingOrigins.value }
       }
     }).json()
     if (!resp?.ok) {
@@ -569,7 +1146,7 @@ async function save() {
     await load()
   } catch (err) {
     // -> ky throws above 400 — the server rejects combinations that would store a setting doing
-    //    nothing, e.g. enforcing a CSP with no directives
+    //    nothing, e.g. enforcing a CSP with no directives, and a policy a browser would misread
     notify({
       type: 'negative',
       message: t('admin.security.saveFailed'),
@@ -581,9 +1158,37 @@ async function save() {
 
 // MOUNTED
 
+// WATCHERS
+
+watch(
+  () => [state.config.csp, state.config.framing, state.framingOriginsText],
+  () => refreshPreview(),
+  { deep: true }
+)
+
 onMounted(() => {
   load()
+  loadReports()
 })
 </script>
 
-<style lang="scss"></style>
+<style lang="scss">
+.admin-security-policy textarea {
+  font-family: var(--font-mono, monospace);
+}
+
+.admin-security-header {
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.05);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+
+  body.body--dark &,
+  .w-dark-surface & {
+    background-color: rgba(255, 255, 255, 0.06);
+  }
+}
+</style>

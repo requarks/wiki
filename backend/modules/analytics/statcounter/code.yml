@@ -8,3 +8,9 @@ head: |
   <script type="text/javascript" src="https://www.statcounter.com/counter/counter.js" async></script>
   <noscript><div class="statcounter"><img class="statcounter" src="https://c.statcounter.com/{{attr:projectId}}/0/{{attr:securityToken}}/1/" alt="" referrerpolicy="no-referrer-when-downgrade"></div></noscript>
   <!-- End StatCounter -->
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['https://*.statcounter.com']
+  img-src: ['https://*.statcounter.com']
+  connect-src: ['https://*.statcounter.com']

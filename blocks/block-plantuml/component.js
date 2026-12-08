@@ -79,6 +79,12 @@ Bob --> Alice : hi
       single fence is parsed as an atom there, so there is no caret to put inside it.
     */
     contentEditor: 'code',
+    /*
+      What the block loads from outside the wiki, added to the Content-Security-Policy of a site
+      that has it switched on. `{{origin:prop}}` is the origin of that prop as the site sets it.
+    */
+    // -> The server renders the diagram: fetched as SVG, shown as an image
+    csp: { 'connect-src': ['{{origin:server}}'], 'img-src': ['{{origin:server}}'] },
     props: [
       {
         name: 'server',

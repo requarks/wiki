@@ -9,3 +9,9 @@ head: |
       s.parentNode.insertBefore(hm, s);
     })();
   </script>
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['https://hm.baidu.com']
+  img-src: ['https://hm.baidu.com']
+  connect-src: ['https://hm.baidu.com']

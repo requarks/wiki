@@ -13,3 +13,10 @@ body: |
       reaction: {{bool:reaction}}
     })
   </script>
+# The sources the widget loads from and talks to, added to the site's Content-Security-Policy
+# while it is the site's provider. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['{{origin:clientUrl}}']
+  style-src: ['{{origin:styleUrl}}']
+  connect-src: ['{{origin:serverURL}}']
+  img-src: ['{{origin:serverURL}}']

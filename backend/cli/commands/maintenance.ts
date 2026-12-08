@@ -34,13 +34,23 @@ export const resetSecurity: Command = {
   summary: 'Turn off the Content Security Policy and reset CORS',
   description:
     'For a wiki whose interface no longer loads because of a Content Security Policy or CORS ' +
-    'setting. Turns CSP enforcement off (keeping the directives, to fix and turn back on) and sets ' +
-    'CORS back to its default. Instances read these when they start, so restart them afterwards.',
+    'setting. Turns the policy off (keeping the directives, to fix and turn back on) and sets CORS ' +
+    'back to its default. The policy is read per request and is off at once; CORS is read when an ' +
+    'instance starts, so restart them afterwards if it changed.',
   options: {},
   async run(ctx) {
     const security = WIKI.config.security ?? {}
+    const cspMode = security.csp?.mode ?? 'OFF'
     ctx.heading('Security headers')
-    ctx.line(`  Content Security Policy: ${security.enforceCsp ? chalk.yellow('enforced') : 'off'}`)
+    ctx.line(
+      `  Content Security Policy: ${
+        cspMode === 'ENFORCE'
+          ? chalk.yellow('enforced')
+          : cspMode === 'REPORT_ONLY'
+            ? 'report only'
+            : 'off'
+      }`
+    )
     ctx.line(`  CORS mode: ${security.corsMode}`)
     if (security.enforceHsts) {
       ctx.line(
@@ -49,22 +59,29 @@ export const resetSecurity: Command = {
         )
       )
     }
-    if (!security.enforceCsp && security.corsMode === 'OFF') {
-      ctx.success('Nothing to reset: CSP is not enforced and CORS is at its default.')
+    if (cspMode === 'OFF' && security.corsMode === 'OFF') {
+      ctx.success('Nothing to reset: the CSP is off and CORS is at its default.')
       return
     }
 
-    await ctx.confirmWrite('Turn CSP enforcement off and reset CORS?')
+    await ctx.confirmWrite('Turn the CSP off and reset CORS?')
 
-    WIKI.config.security = { ...security, enforceCsp: false, corsMode: 'OFF' }
+    const corsChanged = security.corsMode !== 'OFF'
+    WIKI.config.security = {
+      ...security,
+      csp: { ...security.csp, mode: 'OFF' },
+      corsMode: 'OFF'
+    }
     // -> Emits `reloadConfig`, which `cli.ts` forwards to the running instances
     if (!(await WIKI.configSvc.saveToDb(['security']))) {
       throw new Error('The settings could not be saved.')
     }
-    await ctx.audit('admin', 'updateSecurity', { enforceCsp: false, corsMode: 'OFF' })
+    await ctx.audit('admin', 'updateSecurity', { csp: { mode: 'OFF' }, corsMode: 'OFF' })
     ctx.line()
     ctx.success(
-      'Saved. Restart every instance for the headers to change: they are set up as the server starts.'
+      corsChanged
+        ? 'Saved. The CSP is off from the next page load; restart every instance for CORS to change, since it is set up as the server starts.'
+        : 'Saved. The CSP is off from the next page load.'
     )
   }
 }

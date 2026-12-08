@@ -11,3 +11,12 @@ bodyStart: |
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id={{attr:containerId}}"
   height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   <!-- End Google Tag Manager (noscript) -->
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+# What the container itself loads is configured at Google, so it cannot be declared here: a tag
+# Tag Manager adds beyond Google Analytics needs its sources added to the policy by hand.
+csp:
+  script-src: ['https://*.googletagmanager.com']
+  img-src: ['https://*.google-analytics.com', 'https://*.googletagmanager.com']
+  connect-src: ['https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com']
+  frame-src: ['https://www.googletagmanager.com']

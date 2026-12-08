@@ -72,7 +72,8 @@ before working in an area — and add to it there, not here:
   `personal-access-tokens` (`config.scope`, `requestUser(req)`), `content-fixes` (Check and Fix
   Content: the fixes, the browser-driven run, one commit per run), `image-editor` (the file
   manager's image editor and resize), `maintenance` (a site's read-only / restricted mode,
-  `config.maintenance` on routes), `block-config` (an admin's per-site block defaults and locks)
+  `config.maintenance` on routes), `csp` (the Content-Security-Policy and framing headers, the nonce,
+  what features add to the policy), `block-config` (an admin's per-site block defaults and locks)
   `cli` (the management CLI, `backend/cli.ts`), `confluence-import` (Import from Confluence:
   both backup formats, who decides paths and who decides content), `dokuwiki-import` (Import from
   DokuWiki: the data directory as the source, namespaces as folders), `xwiki-import` (Import from

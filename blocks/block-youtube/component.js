@@ -124,6 +124,12 @@ export class BlockYoutubeElement extends LitElement {
     name: 'YouTube Player',
     description: 'Embeds a YouTube video.',
     icon: 'youtube',
+    /*
+      What the block loads from outside the wiki, added to the Content-Security-Policy of a site
+      that has it switched on. `{{origin:prop}}` is the origin of that prop as the site sets it.
+    */
+    // -> The player, from either of the two hosts a link may name
+    csp: { 'frame-src': ['https://www.youtube.com', 'https://www.youtube-nocookie.com'] },
     props: [
       {
         name: 'url',

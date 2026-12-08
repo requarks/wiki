@@ -1,2 +1,8 @@
 head: |
   <script defer data-site="{{attr:siteId}}" src="{{attr:scriptUrl}}"></script>
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['{{origin:scriptUrl}}']
+  connect-src: ['{{origin:scriptUrl}}']
+  img-src: ['{{origin:scriptUrl}}']

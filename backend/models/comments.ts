@@ -16,6 +16,8 @@ import {
 } from '../helpers/common.ts'
 import type { ModuleProp } from '../helpers/common.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
+import { readDeclaredSources, resolveDeclaredSources } from '../helpers/csp.ts'
+import type { CspDirectives } from '../helpers/csp.ts'
 import { liveCondition } from '../helpers/publishing.ts'
 import type { AccessActor } from './groups.ts'
 
@@ -155,6 +157,12 @@ export interface CommentsDefinition {
   requires: string[]
   /** The markup each slot contributes, before any value is substituted into it. */
   code: Record<Slot, string>
+  /**
+   * The sources the widget loads from and talks to, by CSP directive, as `code.yml` declares them
+   * under `csp` — with `{{origin:prop}}` placeholders still in. Empty for the built-in provider,
+   * which is the wiki itself. See `cspSourcesFor`.
+   */
+  csp: CspDirectives
   /** Whether this is the provider implemented by the wiki itself. See `BUILTIN_PROVIDER`. */
   isBuiltIn: boolean
 }
@@ -376,6 +384,7 @@ const BUILTIN: CommentsDefinition = {
   ...BUILTIN_DEFINITION,
   props: sortProps(parseModuleProps(BUILTIN_DEFINITION.props)),
   code: { head: '', main: '', body: '' },
+  csp: {},
   isBuiltIn: true
 }
 
@@ -453,6 +462,7 @@ class Comments {
               main: typeof code?.main === 'string' ? code.main.trim() : '',
               body: typeof code?.body === 'string' ? code.body.trim() : ''
             },
+            csp: readDeclaredSources(code?.csp),
             isBuiltIn: false
           })
         } catch (err: any) {
@@ -712,6 +722,28 @@ class Comments {
       code,
       cooldownSeconds: 0,
       maxLength: COMMENT_MAX_LENGTH
+    }
+  }
+
+  /**
+   * What the site's comment widget needs from the Content-Security-Policy, or null when it draws
+   * none — comments off, the built-in provider, or a provider missing a required prop. The same
+   * decision `publicConfigFor` makes, since a widget that is never mounted loads nothing.
+   */
+  cspSourcesFor(siteId: string): { key: string; title: string; sources: CspDirectives } | null {
+    const key = this.isAllowed(siteId) ? this.selectedProvider(siteId) : ''
+    const definition = key ? this.getDefinition(key) : null
+    if (!definition || definition.isBuiltIn) {
+      return null
+    }
+    const config = this.configFor(siteId, key)
+    if (this.missingRequired(definition, config).length > 0) {
+      return null
+    }
+    return {
+      key,
+      title: definition.title,
+      sources: resolveDeclaredSources(definition.csp, config)
     }
   }
 

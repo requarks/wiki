@@ -80,6 +80,11 @@ less, it is reporting to nothing, so the provider is skipped and the admin area 
 instead. A `num` placeholder that is not a number drops its whole snippet for the same reason — a bare
 `var x=;` would take every other script on the page with it.
 
+**`code.yml` also declares what the snippet needs from the Content-Security-Policy**, under `csp`:
+directive to sources, with `{{origin:prop}}` for a provider whose host is configured (Matomo, a
+self-hosted Plausible). A provider that serves a tag has them added to the site's policy — see
+[Content-Security-Policy](csp.md). A new provider declares them, or a site enforcing a policy blocks it.
+
 **Nothing here can be `sensitive`.** Every value is rendered into a document served to the public, so
 a prop that had to be kept out of a browser could not be used by a provider in the first place. This
 is why `api/analytics.ts` is the one module-prop surface with no `maskSensitiveProps` on the way out.

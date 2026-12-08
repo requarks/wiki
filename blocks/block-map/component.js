@@ -33,6 +33,12 @@ export class BlockMapElement extends LitElement {
     name: 'Map',
     description: 'Shows a location on an OpenStreetMap map.',
     icon: 'geography',
+    /*
+      What the block loads from outside the wiki, added to the Content-Security-Policy of a site
+      that has it switched on. `{{origin:prop}}` is the origin of that prop as the site sets it.
+    */
+    // -> The tiles the map is drawn from
+    csp: { 'img-src': ['https://tile.openstreetmap.org'] },
     props: [
       {
         name: 'lat',

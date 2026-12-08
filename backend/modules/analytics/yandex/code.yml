@@ -14,3 +14,10 @@ head: |
   </script>
   <noscript><div><img src="https://mc.yandex.ru/watch/{{attr:tagNumber}}" style="position:absolute; left:-9999px;" alt=""></div></noscript>
   <!-- /Yandex.Metrica counter -->
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['https://mc.yandex.ru', 'https://yastatic.net']
+  img-src: ['https://mc.yandex.ru', 'https://mc.yandex.com']
+  connect-src: ['https://mc.yandex.ru', 'https://mc.yandex.com']
+  frame-src: ['https://mc.yandex.ru', 'https://mc.yandex.com']

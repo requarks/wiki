@@ -37,7 +37,7 @@ import { runStartupChecks } from './core/startupChecks.ts'
 import { grantsScope, requiredScope } from './models/personalTokens.ts'
 import { SESSION_MAX_AGE_DAYS } from './models/sessions.ts'
 import { replayedKeyId } from './mcp/inject.ts'
-import { legacyPathRedirect, renderAppShell } from './helpers/appShell.ts'
+import { legacyPathRedirect, renderAppShell, shellWithNonce } from './helpers/appShell.ts'
 import {
   MAINTENANCE_HEADER,
   maintenanceRefusal,
@@ -50,7 +50,7 @@ import {
   splitLocalePath,
   stripPageExtension
 } from './helpers/common.ts'
-import { corsOrigin, parseCspDirectives } from './helpers/security.ts'
+import { corsOrigin } from './helpers/security.ts'
 
 const nanoid = customAlphabet('1234567890abcdef', 10)
 
@@ -71,6 +71,7 @@ const SERVER_ROUTE_SEGMENTS = new Set([
   '_assets',
   '_blocks',
   '_collab',
+  '_csp',
   '_files',
   '_icons',
   '_mcp',
@@ -387,15 +388,16 @@ async function initHTTPServer() {
 
   // -> Every setting below comes from the admin area's security view, and every one of them is read
   //    once, here, so a change takes effect on the next restart. Not every setting in that view is:
-  //    `trustProxy` above and `forceAssetDownload` and the rate limit elsewhere are read per request,
-  //    which is why the view marks the restart on the individual options rather than on the page.
+  //    `trustProxy` above, `forceAssetDownload` and the rate limit elsewhere, and the CSP and framing
+  //    settings below are read per request, which is why the view marks the restart on the
+  //    individual options rather than on the page.
   const security = WIKI.config.security
 
   app.register(fastifyHelmet, {
-    contentSecurityPolicy:
-      security.enforceCsp && security.cspDirectives
-        ? { directives: parseCspDirectives(security.cspDirectives), useDefaults: false }
-        : false,
+    // -> Both sent per response instead, from the settings as they are now: the app shell's by its
+    //    route, every other response's by the hook below. See `security.documentPolicy`
+    contentSecurityPolicy: false,
+    xFrameOptions: false,
     strictTransportSecurity:
       security.enforceHsts && security.hstsDuration > 0
         ? {
@@ -403,11 +405,30 @@ async function initHTTPServer() {
             includeSubDomains: true
           }
         : false,
-    // -> Helmet's own default is `sameorigin`, which is also what this setting turned off means
-    xFrameOptions: { action: security.disallowIframe ? 'deny' : 'sameorigin' },
     referrerPolicy: security.enforceSameOriginReferrerPolicy
       ? { policy: 'same-origin' }
       : { policy: 'no-referrer' }
+  })
+
+  /*
+    The framing setting on every response but the app shell's document, which sets its own
+    (`security.documentPolicy`): `X-Frame-Options` everywhere, as helmet sent it before the setting
+    could name origins, and `frame-ancestors` on HTML for a list of origins. See
+    `security.responseFramingHeaders`.
+  */
+  app.addHook('onSend', async (_req, reply, payload) => {
+    const type = reply.getHeader('content-type')
+    const policy = reply.getHeader('content-security-policy')
+    const headers = WIKI.models.security.responseFramingHeaders(
+      typeof type === 'string' ? type : '',
+      typeof policy === 'string' ? policy : null
+    )
+    for (const [name, value] of Object.entries(headers)) {
+      if (name === 'Content-Security-Policy' || !reply.hasHeader(name)) {
+        reply.header(name, value)
+      }
+    }
+    return payload
   })
 
   app.register(fastifyCors, {
@@ -888,6 +909,7 @@ async function initHTTPServer() {
   app.register(import('./api/index.ts'), { prefix: '/_api' })
   app.register(import('./controllers/blocks.ts'), { prefix: '/_blocks' })
   app.register(import('./controllers/collab.ts'), { prefix: '/_collab' })
+  app.register(import('./controllers/csp.ts'), { prefix: '/_csp' })
   app.register(import('./controllers/files.ts'), { prefix: '/_files' })
   app.register(import('./controllers/site.ts'), { prefix: '/_site' })
   app.register(import('./controllers/icons.ts'), { prefix: '/_icons' })
@@ -976,9 +998,13 @@ async function initHTTPServer() {
       WIKI.logger.warn(`Cannot look up a hyphenated page for ${urlPath}: ${err.message}`)
     }
 
+    // -> The Content-Security-Policy and framing headers, and the nonce this document's scripts carry
+    const policy = await WIKI.models.security.documentPolicy(siteId)
+    shell = shellWithNonce(shell, policy.nonce)
+
     let doc = { html: shell, status: 200, robots: null as string | null }
     try {
-      doc = await renderAppShell(req, siteId, shell)
+      doc = await renderAppShell(req, siteId, shell, policy.nonce)
     } catch (err: any) {
       WIKI.logger.warn(
         `Cannot describe ${urlPath} for a client that will not render it: ${err.message}`
@@ -987,6 +1013,7 @@ async function initHTTPServer() {
     if (doc.robots) {
       reply.header('X-Robots-Tag', doc.robots)
     }
+    reply.headers(policy.headers)
     return reply
       .code(doc.status)
       .header('Cache-Control', 'no-store')

@@ -12,3 +12,8 @@ body: |
     s.async = true
     document.head.appendChild(s)
   </script>
+# The sources the widget loads from and talks to, added to the site's Content-Security-Policy
+# while it is the site's provider. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['{{origin:discourseUrl}}']
+  frame-src: ['{{origin:discourseUrl}}']

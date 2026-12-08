@@ -7,7 +7,8 @@ paths:
 # Management CLI
 
 `backend/cli.ts` is maintenance and recovery from the server's own shell — `reset-password`,
-`set-hostname`, `list-admins`, `grant-admin`, `enable-user`, `reset-security`, `flush-caches`,
+`set-hostname`, `list-admins`, `grant-admin`, `enable-user`, `reset-security` (turns the CSP off — see
+[Content-Security-Policy](csp.md)), `flush-caches`,
 `info`. Run as `backend/cli.ts <command>` (the shebang adds `--no-experimental-webstorage`), or
 `npm run cli -- <command>` from `backend/`. Paths come from the file's own location, so it runs from
 any working directory, including `docker exec` / `kubectl exec` into the image.

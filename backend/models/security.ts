@@ -1,5 +1,23 @@
+import crypto from 'node:crypto'
+import { isEqual } from 'es-toolkit/predicate'
 import { parseIpRange } from '../helpers/network.ts'
-import { CORS_MODES, parseCspDirectives } from '../helpers/security.ts'
+import { CORS_MODES } from '../helpers/security.ts'
+import {
+  CSP_MODES,
+  CSP_REPORT_PATH,
+  FRAMING_MODES,
+  NONCE_TOKEN,
+  combineSources,
+  framingDirective,
+  framingXFrameOptions,
+  isFramingOrigin,
+  normalizeFramingOrigin,
+  normalizeCspDirectives,
+  serializeCspPolicy,
+  validateCspDirectives,
+  withRequirements
+} from '../helpers/csp.ts'
+import type { CspDirectives } from '../helpers/csp.ts'
 
 /** Fields stored in the `security` settings blob. */
 export const SECURITY_FIELDS = [
@@ -9,13 +27,12 @@ export const SECURITY_FIELDS = [
   'authRateLimitWindow',
   'corsConfig',
   'corsMode',
-  'cspDirectives',
-  'disallowIframe',
+  'csp',
   'disallowOpenRedirect',
-  'enforceCsp',
   'enforceHsts',
   'enforceSameOriginReferrerPolicy',
   'forceAssetDownload',
+  'framing',
   'hstsDuration',
   'privateFetchAllowList',
   'trustProxy',
@@ -28,15 +45,109 @@ export const SECURITY_FIELDS = [
 const DURATION_PATTERN = /^\d+[smhdwy]$/
 
 /**
+ * What the app itself needs from a policy, on every site — added to the administrator's policy where
+ * it restricts the resource concerned (`withRequirements`), so that no policy can be written that
+ * stops the wiki's own interface from loading.
+ *
+ * - Scripts from the wiki, plus the per-response nonce that every inline script in the document and
+ *   every script the app creates later carries (analytics tags, theme injections, a page's own
+ *   script, a comment widget's). `'wasm-unsafe-eval'` compiles WebAssembly and nothing else: the
+ *   image resizer uses it, and falls back to far slower JavaScript without it.
+ * - Inline styles: rendered content carries `style` attributes (table alignment, a colour from the
+ *   Visual editor), and the theme's CSS override, a page's own CSS and several editors are `<style>`
+ *   elements. There is no nonce for a `style` attribute.
+ * - `data:` and `blob:` images, fonts, media and workers: avatars and uploads being previewed, the
+ *   image editor, the formula fonts, the code editor's workers.
+ * - The wiki's own frames, and its own address for everything it fetches — including the websockets
+ *   live editing uses, which `'self'` covers.
+ */
+const WIKI_REQUIREMENTS: CspDirectives = {
+  'script-src': ["'self'", NONCE_TOKEN, "'wasm-unsafe-eval'"],
+  'style-src': ["'self'", "'unsafe-inline'"],
+  'img-src': ["'self'", 'data:', 'blob:'],
+  'font-src': ["'self'", 'data:'],
+  'connect-src': ["'self'"],
+  'media-src': ["'self'", 'blob:'],
+  'worker-src': ["'self'", 'blob:'],
+  'frame-src': ["'self'"],
+  'manifest-src': ["'self'"],
+  'form-action': ["'self'"],
+  'base-uri': ["'self'"]
+}
+
+/**
+ * How long a site's requirements are held before they are read again. Every document a site serves
+ * asks, and the blocks part is a query; a few seconds is how long a block switched on — on this
+ * instance or another — can go unserved by the policy before it catches up.
+ */
+const REQUIREMENTS_TTL_MS = 15_000
+
+/** One feature's contribution to a site's policy, as the admin area lists it. */
+export interface CspRequirement {
+  /** What kind of feature: the wiki itself, an analytics provider, a comment provider, or a block. */
+  kind: 'wiki' | 'analytics' | 'comments' | 'block'
+  key: string
+  title: string
+  sources: CspDirectives
+}
+
+/** A policy as the admin area edits it. */
+export interface CspSettings {
+  mode: string
+  directives: CspDirectives
+}
+
+/** A framing setting as the admin area edits it. */
+export interface FramingSettings {
+  mode: string
+  origins: string[]
+}
+
+/** The headers one HTML document is sent with, and the nonce its scripts carry (null for none). */
+export interface DocumentPolicy {
+  headers: Record<string, string>
+  nonce: string | null
+}
+
+/**
+ * The security headers of the app's document, from the framing setting and the policy as composed.
+ *
+ * Framing is `X-Frame-Options` for nobody and the wiki itself, exactly as it always was, and an
+ * enforced `frame-ancestors` for a list of origins (`framingDirective`). A browser ignores
+ * `frame-ancestors` in a report-only policy, so it goes in the enforced header in either mode. With
+ * the policy off and no list of origins there is no `Content-Security-Policy` header at all, which
+ * is what an installation that never turned the policy on has always sent.
+ */
+function assembleHeaders(
+  framing: FramingSettings,
+  mode: string,
+  policy: string | null
+): Record<string, string> {
+  const headers: Record<string, string> = {}
+  const xFrameOptions = framingXFrameOptions(framing)
+  if (xFrameOptions) {
+    headers['X-Frame-Options'] = xFrameOptions
+  }
+  const enforced = [framingDirective(framing), mode === 'ENFORCE' ? policy : null].filter(Boolean)
+  if (enforced.length > 0) {
+    headers['Content-Security-Policy'] = enforced.join('; ')
+  }
+  if (policy && mode === 'REPORT_ONLY') {
+    headers['Content-Security-Policy-Report-Only'] = policy
+  }
+  return headers
+}
+
+/**
  * Security model
  *
  * The admin area's security view, which is exactly the `security` settings blob. Saving does not mean
  * the same thing for all of it, which is why the view marks the restart per option rather than once
- * at the top: the response headers, CSP, HSTS and CORS are read by the `Security` section of
- * `index.ts` when the HTTP server starts, and `uploadMaxFileSize` by the upload route's body limit
- * when it is registered, so those take effect on the next restart. `trustProxy`, the rate limit
- * fields, `forceAssetDownload` and `privateFetchAllowList` are read per request and apply as soon as
- * they are saved.
+ * at the top: the referrer policy, HSTS and CORS are read by the `Security` section of `index.ts` when
+ * the HTTP server starts, and `uploadMaxFileSize` by the upload route's body limit when it is
+ * registered, so those take effect on the next restart. The Content-Security-Policy and the framing
+ * setting (`documentPolicy`), `trustProxy`, the rate limit fields, `forceAssetDownload` and
+ * `privateFetchAllowList` are read per request and apply as soon as they are saved.
  */
 class Security {
   /**
@@ -59,6 +170,24 @@ class Security {
     for (const field of SECURITY_FIELDS) {
       if (body[field] !== undefined) {
         patch[field] = body[field]
+      }
+    }
+    if (patch.csp !== undefined) {
+      patch.csp = {
+        mode: patch.csp?.mode,
+        directives: normalizeCspDirectives(patch.csp?.directives)
+      }
+    }
+    if (patch.framing !== undefined) {
+      patch.framing = {
+        mode: patch.framing?.mode,
+        origins: [
+          ...new Set(
+            (Array.isArray(patch.framing?.origins) ? patch.framing.origins : [])
+              .map((entry: unknown) => normalizeFramingOrigin(String(entry)))
+              .filter(Boolean)
+          )
+        ]
       }
     }
     if (Array.isArray(patch.privateFetchAllowList)) {
@@ -102,10 +231,33 @@ class Security {
       }
     }
 
-    if (merged.enforceCsp) {
-      if (Object.keys(parseCspDirectives(merged.cspDirectives ?? '')).length < 1) {
-        return 'Enforcing a Content-Security-Policy needs at least one directive.'
+    const csp = merged.csp ?? {}
+    if (!CSP_MODES.includes(csp.mode)) {
+      return `"${csp.mode}" is not a valid Content-Security-Policy mode.`
+    }
+    // -> Only a policy being changed is held to these rules. One carried over from an upgrade may hold
+    //    what a browser ignores in silence (a directive it does not know) and was sent that way
+    //    before; it is no reason to refuse saving an unrelated setting on the same screen
+    if (!isEqual(csp.directives ?? {}, this.getConfig().csp?.directives ?? {})) {
+      const invalidPolicy = validateCspDirectives(csp.directives ?? {})
+      if (invalidPolicy) {
+        return invalidPolicy
       }
+    }
+    if (csp.mode !== 'OFF' && Object.keys(csp.directives ?? {}).length < 1) {
+      return 'A Content-Security-Policy needs at least one directive.'
+    }
+
+    const framing = merged.framing ?? {}
+    if (!FRAMING_MODES.includes(framing.mode)) {
+      return `"${framing.mode}" is not a valid framing mode.`
+    }
+    const badOrigin = (framing.origins ?? []).find((origin: string) => !isFramingOrigin(origin))
+    if (badOrigin) {
+      return `'${badOrigin}' is not an origin such as https://intranet.example.com or https://*.example.com.`
+    }
+    if (framing.mode === 'ORIGINS' && (framing.origins ?? []).length < 1) {
+      return 'Allowing specific origins to embed the wiki needs at least one origin.'
     }
 
     const badRange = (merged.privateFetchAllowList ?? []).find(
@@ -137,6 +289,155 @@ class Security {
   }
 
   /**
+   * What each feature of a site needs from the policy, the wiki's own needs first. See
+   * `WIKI_REQUIREMENTS`, `analytics.cspSourcesFor`, `comments.cspSourcesFor` and
+   * `blocks.cspSourcesFor`.
+   */
+  async requirementsFor(siteId: string): Promise<CspRequirement[]> {
+    const comments = WIKI.models.comments.cspSourcesFor(siteId)
+    return [
+      { kind: 'wiki', key: 'wiki', title: 'Wiki.js', sources: WIKI_REQUIREMENTS },
+      ...WIKI.models.analytics
+        .cspSourcesFor(siteId)
+        .map((entry) => ({ kind: 'analytics' as const, ...entry })),
+      ...(comments ? [{ kind: 'comments' as const, ...comments }] : []),
+      ...(await WIKI.models.blocks.cspSourcesFor(siteId)).map((entry) => ({
+        kind: 'block' as const,
+        ...entry
+      }))
+    ]
+  }
+
+  /** `requirementsFor`, held per site for `REQUIREMENTS_TTL_MS`. */
+  private requirementsCache = new Map<string, { at: number; value: Promise<CspDirectives> }>()
+
+  private cachedRequirements(siteId: string): Promise<CspDirectives> {
+    const now = performance.now()
+    const cached = this.requirementsCache.get(siteId)
+    if (cached && now - cached.at < REQUIREMENTS_TTL_MS) {
+      return cached.value
+    }
+    const value = this.requirementsFor(siteId).then((found) =>
+      combineSources(found.map((entry) => entry.sources))
+    )
+    // -> A failed read is not held: the next document asks again
+    value.catch(() => this.requirementsCache.delete(siteId))
+    this.requirementsCache.set(siteId, { at: now, value })
+    return value
+  }
+
+  /**
+   * The policy that goes out, as header values: the administrator's directives with the site's
+   * requirements added and the report endpoint appended. Null when the mode is `OFF`.
+   */
+  composePolicy(
+    csp: CspSettings,
+    requirements: CspDirectives,
+    nonce: string | null
+  ): string | null {
+    if (csp.mode !== 'ENFORCE' && csp.mode !== 'REPORT_ONLY') {
+      return null
+    }
+    const directives = withRequirements(csp.directives ?? {}, requirements, nonce)
+    directives['report-uri'] = [...(directives['report-uri'] ?? []), CSP_REPORT_PATH]
+    return serializeCspPolicy(directives)
+  }
+
+  /**
+   * The security headers of one HTML document the app shell is served as — see `assembleHeaders`.
+   * A nonce is made only when a policy is sent, and is fresh per response: it is what lets the
+   * scripts the document carries run without allowing inline script to anything an attacker could
+   * inject.
+   */
+  async documentPolicy(siteId: string | undefined): Promise<DocumentPolicy> {
+    const security = WIKI.config.security ?? {}
+    const framing: FramingSettings = security.framing ?? { mode: 'NONE', origins: [] }
+    const csp: CspSettings = security.csp ?? { mode: 'OFF', directives: {} }
+    let nonce: string | null = null
+    let policy: string | null = null
+    if (csp.mode === 'ENFORCE' || csp.mode === 'REPORT_ONLY') {
+      nonce = crypto.randomBytes(18).toString('base64')
+      let requirements = combineSources([WIKI_REQUIREMENTS])
+      if (siteId) {
+        try {
+          requirements = await this.cachedRequirements(siteId)
+        } catch (err: any) {
+          // -> The wiki's own needs alone: a feature may be blocked, but the interface still loads
+          WIKI.logger.warn(`Cannot read what the site's features need from the CSP: ${err.message}`)
+        }
+      }
+      policy = this.composePolicy(csp, requirements, nonce)
+    }
+    return { headers: assembleHeaders(framing, csp.mode, policy), nonce }
+  }
+
+  /**
+   * The framing headers of any response other than the app shell's document, which sends its own
+   * (`documentPolicy`) — applied by the `onSend` hook in `index.ts`.
+   *
+   * `X-Frame-Options` on every response, as helmet always sent it, unless the response set one.
+   * `frame-ancestors` only for a list of origins and only on an HTML document, since only a document
+   * is framed: added to a policy the response already carries (an asset's sandbox) rather than
+   * replacing it. The full policy is the app's alone — its nonce is only ever in the app's document —
+   * so a renderer host page or a SAML sign-in form gets framing and nothing more.
+   */
+  responseFramingHeaders(
+    contentType: string,
+    existingPolicy: string | null
+  ): Record<string, string> {
+    const framing: FramingSettings = WIKI.config.security?.framing ?? { mode: 'NONE', origins: [] }
+    const headers: Record<string, string> = {}
+    const xFrameOptions = framingXFrameOptions(framing)
+    if (xFrameOptions) {
+      headers['X-Frame-Options'] = xFrameOptions
+    }
+    const directive = framingDirective(framing)
+    if (
+      directive &&
+      contentType.startsWith('text/html') &&
+      !/frame-ancestors/i.test(existingPolicy ?? '')
+    ) {
+      headers['Content-Security-Policy'] = existingPolicy
+        ? `${existingPolicy}; ${directive}`
+        : directive
+    }
+    return headers
+  }
+
+  /**
+   * What a draft policy would send on each site, and what each site's features add to it — the admin
+   * area's preview, asked of settings that are not saved yet. Read fresh rather than from the cache,
+   * since the point is to see what is true now. The nonce is shown as a placeholder.
+   */
+  async previewPolicy(csp: CspSettings, framing: FramingSettings) {
+    const sites = Object.values(WIKI.sites ?? {}) as Array<{
+      id: string
+      hostname: string
+      config?: { title?: string }
+    }>
+    return Promise.all(
+      sites.map(async (site) => {
+        const requirements = await this.requirementsFor(site.id)
+        const policy = this.composePolicy(
+          csp,
+          combineSources(requirements.map((entry) => entry.sources)),
+          '…'
+        )
+        const headers = assembleHeaders(framing, csp.mode, policy)
+        return {
+          id: site.id,
+          title: site.config?.title || site.hostname,
+          hostname: site.hostname,
+          requirements,
+          xFrameOptions: headers['X-Frame-Options'] ?? '',
+          header: headers['Content-Security-Policy'] ?? '',
+          reportOnlyHeader: headers['Content-Security-Policy-Report-Only'] ?? ''
+        }
+      })
+    )
+  }
+
+  /**
    * Save a validated patch.
    *
    * @returns Whether the settings were saved
@@ -149,6 +450,7 @@ class Security {
       WIKI.config.security = previousSecurity
       return false
     }
+    this.requirementsCache.clear()
     return true
   }
 

@@ -10,3 +10,12 @@ head: |
       a.appendChild(r);
     })(window,document,'https://static.hotjar.com/c/hotjar-','.js?sv=');
   </script>
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['https://*.hotjar.com', 'https://*.contentsquare.net']
+  connect-src: ['https://*.hotjar.com', 'https://*.hotjar.io', 'wss://*.hotjar.com', 'https://*.contentsquare.net']
+  img-src: ['https://*.hotjar.com']
+  font-src: ['https://*.hotjar.com']
+  style-src: ['https://*.hotjar.com']
+  frame-src: ['https://*.hotjar.com']

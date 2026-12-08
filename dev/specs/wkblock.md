@@ -160,6 +160,7 @@ tag — an unknown key would travel all of that way meaning nothing.
 | `template` | Optional string, ≤ 8192. For an inline block, the value between the brackets an editor starts it with. |
 | `asciidocTemplate` | Optional string, ≤ 8192. |
 | `contentEditor` | Optional string, ≤ 64. |
+| `csp` | Optional object, fetch directive (`script-src`, `img-src`, `frame-src`, …; not `default-src`) to a list of at most 20 sources, added to the Content-Security-Policy of a site that has the block switched on. A source is kept only when it is an `https://` or `wss://` host source, or `{{origin:prop}}` — the origin of the URL in that prop as the site configures it, else its default. Anything else, a keyword or a scheme included, is dropped without refusing the package: a block may widen a policy by a named host and by nothing broader. |
 
 Each prop:
 

@@ -1,2 +1,9 @@
 head: |
   <script defer src="{{attr:scriptUrl}}" data-website-id="{{attr:websiteId}}"></script>
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+# Umami Cloud's script is served from cloud.umami.is but reports to its API gateway; a
+# self-hosted instance does both from the script's own origin.
+csp:
+  script-src: ['{{origin:scriptUrl}}']
+  connect-src: ['{{origin:scriptUrl}}', 'https://api-gateway.umami.dev']

@@ -18,3 +18,11 @@ body: |
       document.head.appendChild(s)
     }
   </script>
+# The sources the widget loads from and talks to, added to the site's Content-Security-Policy
+# while it is the site's provider. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['https://*.disqus.com', 'https://*.disquscdn.com']
+  style-src: ['https://*.disquscdn.com']
+  img-src: ['https://*.disqus.com', 'https://*.disquscdn.com']
+  connect-src: ['https://*.disqus.com']
+  frame-src: ['https://disqus.com', 'https://*.disqus.com']

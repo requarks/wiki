@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio'
 import type { AnyNode } from 'domhandler'
 import type { FastifyRequest } from 'fastify'
+import { mapValues } from 'es-toolkit/object'
 import type { AnalyticsInjections } from '../models/analytics.ts'
 import type { PageDescription } from '../models/pages.ts'
 import { TREE_ORDER_BY, type TreeOrderBy } from '../models/tree.ts'
@@ -947,7 +948,8 @@ function themeInjections(siteId: string | undefined): { head: string; body: stri
 export async function renderAppShell(
   req: FastifyRequest,
   siteId: string | undefined,
-  shell: string
+  shell: string,
+  nonce: string | null = null
 ): Promise<AppShellDocument> {
   const urlPath = req.raw.url!.split('?')[0]!
   const fragments =
@@ -962,8 +964,10 @@ export async function renderAppShell(
     where there is not, so that a shell built without one is enriched rather than silently skipped.
   */
   const withoutTitle = shell.replace(/[ \t]*<title>[\s\S]*?<\/title>\n?/i, '')
-  const injected = themeInjections(siteId)
-  const tags = analyticsInjections(req, siteId, urlPath)
+  const injected = mapValues(themeInjections(siteId), (markup) => withNonce(markup, nonce))
+  const tags = mapValues(analyticsInjections(req, siteId, urlPath), (markup) =>
+    withNonce(markup, nonce)
+  )
   const head = [fragments.head, tags.head, injected.head].filter(Boolean).join('\n  ')
   /*
     Immediately after the opening `<body>`, which is the one slot that is not the end of something:
@@ -980,6 +984,47 @@ export async function renderAppShell(
     .replace('</body>', () => `${fragments.body}${injected.body}</body>`)
 
   return { html, status: fragments.status, robots: fragments.robots }
+}
+
+/**
+ * Markup with the response's CSP nonce on every `<script>` in it — see `security.documentPolicy`.
+ *
+ * Applied to the shell (by the route, so that the plain shell served when enrichment fails carries it
+ * too) and to the markup the site injects into it: the analytics tags and the theme's head and body
+ * fields. Never to the copy of the page, which is sanitised prose and holds no script, and which is
+ * the one part of the document somebody other than an administrator wrote.
+ *
+ * Matched rather than parsed, which the markup here allows: the analytics templates escape `<` inside
+ * their strings, and the theme fields are an administrator's own markup.
+ */
+export function withNonce(markup: string, nonce: string | null): string {
+  if (!nonce || !markup) {
+    return markup
+  }
+  // -> A script element's text runs to the first `</script`, so each match takes its body with it and
+  //    hands it back untouched: a `"<script …"` inside a theme's own script is a string, not a tag,
+  //    and a quote put into it would end the string
+  return markup.replace(
+    /<script(?=[\s>])([^>]*>)([\s\S]*?)(<\/script|$)/gi,
+    (_match, rest: string, body: string, end: string) =>
+      `<script nonce="${nonce}"${rest}${body}${end}`
+  )
+}
+
+/**
+ * The shell with the response's nonce stamped on its scripts and published for the app: the scripts
+ * the app creates later (a page's own script, a comment widget's) need it, and read it from this
+ * `<meta>` (`frontend/src/helpers/cspNonce.js`). Carried as the element's `nonce`, which browsers hide
+ * from the attribute once the document is parsed, so that injected CSS cannot read it out.
+ */
+export function shellWithNonce(shell: string, nonce: string | null): string {
+  if (!nonce) {
+    return shell
+  }
+  return withNonce(shell, nonce).replace(
+    /<head[^>]*>/i,
+    (match) => `${match}\n    <meta property="csp-nonce" nonce="${nonce}">`
+  )
 }
 
 /**

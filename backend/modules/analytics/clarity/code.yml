@@ -7,3 +7,9 @@ head: |
       y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
     })(window, document, "clarity", "script", "{{js:projectId}}");
   </script>
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['https://www.clarity.ms', 'https://*.clarity.ms']
+  connect-src: ['https://*.clarity.ms']
+  img-src: ['https://*.clarity.ms', 'https://c.bing.com']

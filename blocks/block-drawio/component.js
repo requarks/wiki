@@ -91,6 +91,19 @@ export class BlockDrawioElement extends LitElement {
       block system itself.
     */
     contentEditor: 'drawio',
+    /*
+      What the block loads from outside the wiki, added to the Content-Security-Policy of a site
+      that has it switched on. `{{origin:prop}}` is the origin of that prop as the site sets it.
+    */
+    // -> The public viewer, the public editor the canvas opens (`BlockContentDrawio`), or the
+    //    site's own draw.io in their place
+    csp: {
+      'frame-src': [
+        'https://viewer.diagrams.net',
+        'https://embed.diagrams.net',
+        '{{origin:server}}'
+      ]
+    },
     props: [
       {
         name: 'server',

@@ -5,6 +5,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { blocks as blocksTable, sites as sitesTable } from '../db/schema.ts'
 import { CustomError, isValidPathSegment, normalizePagePath } from '../helpers/common.ts'
 import { readBlockPackage } from '../helpers/wkblock.ts'
+import { readDeclaredSources, resolveDeclaredSources } from '../helpers/csp.ts'
 
 /** A site's directory in the block cache, which is named for its id and nothing else. */
 const CACHE_SITE_DIR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -200,6 +201,18 @@ export interface BlockDefinition {
    * edited in the page like any other content.
    */
   contentEditor?: string
+  /**
+   * The sources outside the wiki the block loads from, by CSP directive — a public diagram server, a
+   * video host, map tiles — added to the Content-Security-Policy of every site that has it switched
+   * on. `{{origin:prop}}` is the origin of the URL in that prop as the site configured it, or as the
+   * prop defaults to (see `cspSourcesFor`). Only `https:` / `wss:` origins and placeholders are kept
+   * (`readDeclaredSources`): a package may widen the policy by a named host and by nothing broader.
+   *
+   * Absent for a block that loads nothing from elsewhere, which is most of them. An address an
+   * author types into one page (an image in a gallery) is not declarable, and is what the policy's
+   * own image and media settings are for.
+   */
+  csp?: Record<string, string[]>
 }
 
 /** What a site's administrator set for one prop of a block. */
@@ -692,6 +705,51 @@ class Blocks {
       }))
 
     return [...listed, ...children]
+  }
+
+  /**
+   * What the blocks a site has switched on need from the Content-Security-Policy, block by block —
+   * see `BlockDefinition.csp`. Child blocks have no row and declare nothing a parent does not.
+   *
+   * Read from the database like `getEnabledForRender`; `models/security.ts` is what holds the answer
+   * for a few seconds, since every document a site serves asks.
+   */
+  async cspSourcesFor(
+    siteId: string
+  ): Promise<Array<{ key: string; title: string; sources: Record<string, string[]> }>> {
+    const rows = await WIKI.db
+      .select({
+        block: blocksTable.block,
+        name: blocksTable.name,
+        isCustom: blocksTable.isCustom,
+        definition: blocksTable.definition,
+        config: blocksTable.config
+      })
+      .from(blocksTable)
+      .where(and(eq(blocksTable.siteId, siteId), eq(blocksTable.isEnabled, true)))
+    const found: Array<{ key: string; title: string; sources: Record<string, string[]> }> = []
+    for (const row of rows) {
+      const definition = row.isCustom
+        ? (row.definition as BlockDefinition)
+        : this.definitions.find((d) => d.block === row.block)
+      const declared = readDeclaredSources(definition?.csp)
+      if (Object.keys(declared).length < 1) {
+        continue
+      }
+      // -> What the block runs with unless a page says otherwise: the site's setting where there is
+      //    one, the prop's own default where there is not. A server an author typed into one page is
+      //    not knowable here
+      const values: Record<string, unknown> = {}
+      for (const prop of definition?.props ?? []) {
+        const setting = (row.config as BlockConfig | null)?.[prop.name]
+        values[prop.name] = setting && setting.value !== '' ? setting.value : (prop.default ?? '')
+      }
+      const sources = resolveDeclaredSources(declared, values)
+      if (Object.keys(sources).length > 0) {
+        found.push({ key: row.block, title: row.name, sources })
+      }
+    }
+    return found
   }
 
   /**

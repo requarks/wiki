@@ -1,3 +1,5 @@
+import { cspNonce } from '@/helpers/cspNonce'
+
 /**
  * Mounting the markup of a third-party comments provider.
  *
@@ -114,6 +116,8 @@ function executableScript(original) {
   for (const attr of original.attributes) {
     script.setAttribute(attr.name, attr.value)
   }
+  // -> The provider's snippet is not in the document the server signed -- see `cspNonce`
+  script.nonce = cspNonce()
   script.textContent = original.textContent
   return script
 }

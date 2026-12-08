@@ -3,6 +3,7 @@ import { useRoute } from 'vue-router'
 
 import { useEditorStore } from '@/stores/editor'
 import { usePageStore } from '@/stores/page'
+import { cspNonce } from '@/helpers/cspNonce'
 
 /**
  * The style element carrying the current page's CSS. One per document: only one page is on screen at
@@ -42,8 +43,8 @@ function applyStyles(css) {
  * find from an inline handler in the content lands where they expect it. It throws nowhere this
  * caller can see -- a broken page script is reported as an uncaught error on `window`, the way a
  * broken script in a document is, instead of taking the page view's own code down with it. And under
- * a Content-Security-Policy it needs `script-src 'unsafe-inline'` rather than `'unsafe-eval'`, which
- * is the lesser of the two to have to allow.
+ * a Content-Security-Policy it runs on the document's nonce, where `new Function` would need
+ * `'unsafe-eval'`. Inline handlers in the content are another matter: they need `'unsafe-inline'`.
  *
  * The element is removed the moment it has run: insertion is what executes it and it is inert from
  * then on, so leaving it behind would only pile up one dead element per navigation.
@@ -56,6 +57,8 @@ function execute(code) {
   }
   const el = document.createElement('script')
   el.type = 'text/javascript'
+  // -> What lets it run under a policy that allows no inline script -- see `cspNonce`
+  el.nonce = cspNonce()
   el.textContent = code
   document.body.appendChild(el)
   el.remove()

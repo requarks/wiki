@@ -2,3 +2,11 @@ head: |
   <script async type="module" src="https://talk.hyvor.com/embed/embed.js"></script>
 main: |
   <hyvor-talk-comments website-id="{{attr:websiteId}}" page-id="{{attr:page.path}}" colors="{{attr:colorScheme}}"></hyvor-talk-comments>
+# The sources the widget loads from and talks to, added to the site's Content-Security-Policy
+# while it is the site's provider. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['https://talk.hyvor.com']
+  style-src: ['https://talk.hyvor.com']
+  connect-src: ['https://talk.hyvor.com', 'wss://talk.hyvor.com']
+  img-src: ['https://talk.hyvor.com']
+  frame-src: ['https://talk.hyvor.com']

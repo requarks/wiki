@@ -1,7 +1,60 @@
 import type { FastifyInstance } from 'fastify'
 import { CORS_MODES } from '../../helpers/security.ts'
+import { CSP_MODES, FRAMING_MODES } from '../../helpers/csp.ts'
 
 export async function registerSchemas(app: FastifyInstance): Promise<void> {
+  /**
+   * CSP SETTINGS - The Content-Security-Policy as the admin area edits it
+   */
+  app.addSchema({
+    $id: 'CspSettings',
+    type: 'object',
+    required: ['mode', 'directives'],
+    properties: {
+      mode: {
+        type: 'string',
+        enum: CSP_MODES,
+        description:
+          '`REPORT_ONLY` sends the policy as `Content-Security-Policy-Report-Only`: nothing is blocked, and what would have been is reported. Applies at once, to the next document served.'
+      },
+      directives: {
+        type: 'object',
+        maxProperties: 32,
+        additionalProperties: {
+          type: 'array',
+          maxItems: 100,
+          items: { type: 'string', maxLength: 512 }
+        },
+        description:
+          'Directive name to its sources, e.g. `{ "img-src": ["\'self\'", "https:"] }`. What the wiki\'s own features need is added to it per site as it is sent, where the policy restricts the resource concerned. `frame-ancestors` is the framing setting\'s and `report-to` is not supported.'
+      }
+    }
+  })
+
+  /**
+   * FRAMING SETTINGS - Who may embed the wiki's documents in a frame
+   */
+  app.addSchema({
+    $id: 'FramingSettings',
+    type: 'object',
+    required: ['mode', 'origins'],
+    properties: {
+      mode: {
+        type: 'string',
+        enum: FRAMING_MODES,
+        description:
+          "Applies regardless of what the CSP mode is. `NONE` is `X-Frame-Options: DENY` and `SELF` is `SAMEORIGIN`, on every response as before. `ORIGINS` is `frame-ancestors 'self'` plus `origins` on HTML documents, and no `X-Frame-Options`, which cannot express a list. Applies at once."
+      },
+      origins: {
+        type: 'array',
+        maxItems: 50,
+        items: { type: 'string', maxLength: 255 },
+        description:
+          'CSP host or scheme sources, such as `https://intranet.example.com` or `https://*.example.com`.'
+      }
+    }
+  })
+
   /**
    * SECURITY CONFIG - Used both ways: as the response, and as a partial update body
    */
@@ -21,14 +74,8 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           'Hostnames, one per line or comma-separated, for `HOSTNAMES` mode; a regular expression for `REGEX` mode. Ignored otherwise.'
       },
-      enforceCsp: {
-        type: 'boolean'
-      },
-      cspDirectives: {
-        type: 'string',
-        maxLength: 8192,
-        description: "Directives separated by `;`, e.g. `default-src 'self'; img-src * data:`."
-      },
+      csp: { $ref: 'CspSettings#' },
+      framing: { $ref: 'FramingSettings#' },
       enforceHsts: {
         type: 'boolean'
       },
@@ -36,10 +83,6 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         type: 'integer',
         minimum: 0,
         description: 'Seconds. Must be greater than zero when HSTS is enforced.'
-      },
-      disallowIframe: {
-        type: 'boolean',
-        description: '`X-Frame-Options: DENY` when on, `SAMEORIGIN` when off.'
       },
       enforceSameOriginReferrerPolicy: {
         type: 'boolean',

@@ -7,6 +7,7 @@ import { authentication } from './authentication.ts'
 import { blocks } from './blocks.ts'
 import { blogs } from './blogs.ts'
 import { comments } from './comments.ts'
+import { cspReports } from './cspReports.ts'
 import { contentFixes } from './contentFixes.ts'
 import { extensions } from './extensions.ts'
 import { feedback } from './feedback.ts'
@@ -65,6 +66,7 @@ export default {
   blocks,
   blogs,
   comments,
+  cspReports,
   contentFixes,
   extensions,
   feedback,

@@ -13,6 +13,12 @@ import { v4 as uuid } from 'uuid'
  */
 type ConfigObject = Record<string, any>
 
+/**
+ * The configuration as `init` assembled it from the files alone — `base.yml` under `config.yml`,
+ * before any stored setting is merged in. What every load from the database starts again from.
+ */
+let fileConfig: ConfigObject = {}
+
 export default {
   /**
    * Load root config from disk
@@ -106,6 +112,7 @@ export default {
       }
     }
 
+    fileConfig = structuredClone(appconfig)
     WIKI.config = appconfig
     WIKI.data = appdata
     WIKI.version = packageInfo.version
@@ -120,7 +127,22 @@ export default {
     WIKI.logger.info('Loading settings from DB...')
     const conf = await WIKI.models.settings.getConfig()
     if (conf) {
-      WIKI.config = toMerged(WIKI.config, conf)
+      /*
+        Each stored section is rebuilt from the files' defaults and the stored value, rather than
+        merged into the section already in memory. The merge is deep and merges arrays by position,
+        so merging into the live config could only ever add: on an instance hearing `reloadConfig`
+        from another, an entry removed from a list (an allowed framing origin, a private address)
+        or a key removed from a map (a CSP directive) would have stayed in force until a restart.
+        Keys that are not stored at all (the port, the database, a CLI's log level) are left alone.
+      */
+      const merged: ConfigObject = { ...WIKI.config }
+      for (const [key, value] of Object.entries(conf)) {
+        merged[key] =
+          isPlainObject(value) && isPlainObject(fileConfig[key])
+            ? toMerged(fileConfig[key], value)
+            : structuredClone(value)
+      }
+      WIKI.config = merged
       return true
     } else {
       return false

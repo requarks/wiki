@@ -4,3 +4,9 @@ body: |
   <script data-isso="{{attr:server}}/"
           data-isso-require-author="{{bool:requireAuthor}}"
           src="{{attr:server}}/js/embed.min.js"></script>
+# The sources the widget loads from and talks to, added to the site's Content-Security-Policy
+# while it is the site's provider. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['{{origin:server}}']
+  connect-src: ['{{origin:server}}']
+  img-src: ['{{origin:server}}']

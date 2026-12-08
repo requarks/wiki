@@ -418,7 +418,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get the security configuration',
         description:
-          'Response headers, CSP, HSTS, CORS and `uploadMaxFileSize` are applied when the HTTP server starts, so changing those takes effect on the next restart. The rest is read per request.',
+          'The referrer policy, HSTS, CORS and `uploadMaxFileSize` are applied when the HTTP server starts, so changing those takes effect on the next restart. The rest — the Content-Security-Policy and framing settings included — is read per request.',
         tags: ['System'],
         response: {
           200: { $ref: 'SecurityConfig#' }
@@ -442,7 +442,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Update the security configuration',
         description:
-          'Accepts any subset of the fields. Response headers, CSP, HSTS, CORS and `uploadMaxFileSize` are read when the HTTP server starts and therefore apply after a restart; `trustProxy`, `forceAssetDownload`, the rate limit and `privateFetchAllowList` are read per request and apply at once.',
+          'Accepts any subset of the fields. The referrer policy, HSTS, CORS and `uploadMaxFileSize` are read when the HTTP server starts and therefore apply after a restart; `csp`, `framing`, `trustProxy`, `forceAssetDownload`, the rate limit and `privateFetchAllowList` are read per request and apply at once. `csp` and `framing` are each replaced whole.',
         tags: ['System'],
         body: { $ref: 'SecurityConfig#' },
         response: {
@@ -484,6 +484,167 @@ async function routes(app: FastifyInstance) {
         ok: true,
         message: 'Security configuration updated successfully.'
       }
+    }
+  )
+
+  /**
+   * PREVIEW A CONTENT-SECURITY-POLICY
+   */
+  app.post<{ Body: { csp: any; framing: any } }>(
+    '/security/csp-preview',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Preview the Content-Security-Policy each site would send',
+        description:
+          "Takes a policy and a framing setting that need not be saved, and answers with the headers each site's documents would carry, and what each of the site's features adds to the policy. Nothing is stored. The per-response nonce is shown as `'nonce-…'`.",
+        tags: ['System'],
+        body: {
+          type: 'object',
+          required: ['csp', 'framing'],
+          properties: {
+            csp: { $ref: 'CspSettings#' },
+            framing: { $ref: 'FramingSettings#' }
+          }
+        },
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              message: {
+                type: 'string',
+                description: 'Why the draft could not be saved as it is, or empty when it could.'
+              },
+              sites: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    title: { type: 'string' },
+                    hostname: { type: 'string' },
+                    xFrameOptions: {
+                      type: 'string',
+                      description: 'The `X-Frame-Options` header, or empty when none is sent.'
+                    },
+                    header: {
+                      type: 'string',
+                      description:
+                        'The enforced `Content-Security-Policy` header, or empty when none is sent.'
+                    },
+                    reportOnlyHeader: {
+                      type: 'string',
+                      description:
+                        'The `Content-Security-Policy-Report-Only` header, or empty when none is sent.'
+                    },
+                    requirements: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          kind: {
+                            type: 'string',
+                            enum: ['wiki', 'analytics', 'comments', 'block']
+                          },
+                          key: { type: 'string' },
+                          title: { type: 'string' },
+                          sources: {
+                            type: 'object',
+                            additionalProperties: { type: 'array', items: { type: 'string' } }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req) => {
+      const { csp, framing } = WIKI.models.security.pickFields(req.body)
+      const message = WIKI.models.security.validate({ csp, framing }) ?? ''
+      return {
+        ok: !message,
+        message,
+        sites: await WIKI.models.security.previewPolicy(csp, framing)
+      }
+    }
+  )
+
+  /**
+   * LIST CSP VIOLATION REPORTS
+   */
+  app.get(
+    '/security/csp-reports',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'List what browsers reported the Content-Security-Policy blocking',
+        description:
+          'One entry per kind of violation — directive, what was blocked, and whether it was blocked or only reported — the most recently seen first. Posted by browsers to an endpoint anybody can reach, so an entry is what a browser said rather than proof of anything.',
+        tags: ['System'],
+        response: {
+          200: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+                directive: { type: 'string' },
+                blocked: { type: 'string' },
+                disposition: { type: 'string', enum: ['enforce', 'report'] },
+                documentUrl: { type: 'string' },
+                sourceFile: { type: 'string' },
+                lineNumber: { type: ['integer', 'null'] },
+                count: { type: 'integer' },
+                firstSeenAt: { type: 'string', format: 'date-time' },
+                lastSeenAt: { type: 'string', format: 'date-time' }
+              }
+            }
+          }
+        }
+      }
+    },
+    async () => {
+      return WIKI.models.cspReports.list()
+    }
+  )
+
+  /**
+   * CLEAR CSP VIOLATION REPORTS
+   */
+  app.delete(
+    '/security/csp-reports',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Forget every Content-Security-Policy violation report',
+        tags: ['System'],
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              deleted: { type: 'integer' }
+            }
+          }
+        }
+      }
+    },
+    async (req) => {
+      const deleted = await WIKI.models.cspReports.clear()
+      await audit(req, 'admin', 'clearCspReports', { deleted })
+      return { ok: true, deleted }
     }
   )
 

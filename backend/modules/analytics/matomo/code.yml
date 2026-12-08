@@ -15,3 +15,9 @@ head: |
   </script>
   <noscript><p><img referrerpolicy="no-referrer-when-downgrade" src="{{attr:serverUrl}}/matomo.php?idsite={{attr:siteId}}&amp;rec=1" style="border:0" alt=""></p></noscript>
   <!-- End Matomo -->
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['{{origin:serverUrl}}']
+  connect-src: ['{{origin:serverUrl}}']
+  img-src: ['{{origin:serverUrl}}']

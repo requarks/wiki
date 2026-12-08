@@ -455,6 +455,44 @@ export const commentAnnotations = pgTable(
   (table) => [index('commentAnnotations_commentId_idx').on(table.commentId, table.position)]
 )
 
+// CSP REPORTS -------------------------
+/**
+ * What browsers reported the Content-Security-Policy blocking (or, in report-only mode, would have
+ * blocked) — the list under Admin → Security that shows what a policy breaks before it is enforced.
+ *
+ * One row per kind of violation rather than per report: a blocked tracker is reported on every page
+ * view, and what an administrator needs is that it happens, how often and where last. The endpoint
+ * is open to anybody (`controllers/csp.ts`), so the table is bounded — `models/cspReports.ts` keeps a
+ * fixed number of rows and forgets old ones — and nothing in it is more than a browser's say-so.
+ */
+export const cspReports = pgTable(
+  'cspReports',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** The directive that blocked it, e.g. `script-src-elem`. */
+    directive: varchar({ length: 64 }).notNull(),
+    /**
+     * What was blocked: an origin (`https://cdn.example.com`), or what the browser names instead of
+     * a URL — `inline`, `eval`, `data`, `blob`, `wasm-eval`, `trusted-types-sink`.
+     */
+    blocked: varchar({ length: 255 }).notNull(),
+    /** `enforce` when it was blocked, `report` when a report-only policy would have blocked it. */
+    disposition: varchar({ length: 16 }).notNull(),
+    /** The page it last happened on, without its query string. */
+    documentUrl: varchar({ length: 1024 }).notNull().default(''),
+    /** The script that tried, when the browser says, without its query string. */
+    sourceFile: varchar({ length: 1024 }).notNull().default(''),
+    lineNumber: integer(),
+    count: integer().notNull().default(1),
+    firstSeenAt: timestamp().notNull().defaultNow(),
+    lastSeenAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex('cspReports_kind_idx').on(table.directive, table.blocked, table.disposition),
+    index('cspReports_lastSeenAt_idx').on(table.lastSeenAt)
+  ]
+)
+
 // FEEDBACK STATUSES -------------------
 /**
  * Where an idea on a feedback board stands: Open, Under Review, Planned, In Progress, Completed or

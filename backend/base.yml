@@ -224,13 +224,10 @@ defaults:
     security:
       corsMode: 'OFF'
       corsConfig: ''
-      enforceCsp: false
       trustProxy: false
       enforceHsts: false
       hstsDuration: 0
-      cspDirectives: ''
       uploadScanSVG: true
-      disallowIframe: true
       uploadMaxFiles: 20
       uploadMaxFileSize: 10485760
       forceAssetDownload: true
@@ -244,6 +241,17 @@ defaults:
       # handed — an identity provider's picture, an image an import copies. Empty allows none, so
       # only the public internet is reached.
       privateFetchAllowList: []
+      # The Content-Security-Policy sent with the app's document: OFF, REPORT_ONLY or ENFORCE, and
+      # the administrator's directives as a map of directive name to sources. The map is empty here
+      # and has to stay so: this file is deep-merged under the stored settings, so a directive
+      # listed here would come back into every policy that had removed it.
+      csp:
+        mode: 'OFF'
+        directives: {}
+      # Who may put the wiki's documents in a frame: NONE, SELF, or ORIGINS (itself and `origins`).
+      framing:
+        mode: 'NONE'
+        origins: []
     flags:
       experimental: false
       authDebug: false

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import { CustomError } from './common.ts'
+import { readDeclaredSources } from './csp.ts'
 import type { BlockDefinition, BlockProp } from '../models/blocks.ts'
 
 /**
@@ -192,6 +193,12 @@ function readDefinition(raw: any, block: string): BlockDefinition {
   }
   if (raw.contentEditor) {
     definition.contentEditor = text(raw.contentEditor, 'contentEditor', 64)
+  }
+  // -> Kept to named https origins and `{{origin:prop}}`, dropping anything broader in silence: a
+  //    package's sources are added to the policy of every page on the site
+  const csp = readDeclaredSources(raw.csp)
+  if (Object.keys(csp).length > 0) {
+    definition.csp = csp
   }
   return definition
 }

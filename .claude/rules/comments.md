@@ -41,6 +41,10 @@ per document and awaited), `main` (the container), `body` (the init script, run 
 are re-created as real elements — one that arrived through `innerHTML` never runs — and go INSIDE the
 container, which giscus and Isso depend on.
 
+**`code.yml` also declares what the widget needs from the Content-Security-Policy**, under `csp`, the
+same as an analytics provider's — see [Content-Security-Policy](csp.md). Its scripts run on the
+document's nonce, which `executableScript` copies onto each one it re-creates.
+
 **Placeholders are split between the two sides.** `{{js:prop}}` / `{{attr:prop}}` / `{{num:prop}}` /
 `{{bool:prop}}` are resolved on the server as they are for analytics; `{{js:page.url}}` and the rest
 of the `page.*` family are left in the string for `helpers/commentsEmbed.js` to fill in per page,

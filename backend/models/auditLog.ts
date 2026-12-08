@@ -158,6 +158,7 @@ export const AUDIT_ACTIONS = {
     'runStorageAction',
     'updateFlags',
     'updateSecurity',
+    'clearCspReports',
     'updateSearchConfig',
     'rebuildSearchIndex',
     'rebuildPageLinks',

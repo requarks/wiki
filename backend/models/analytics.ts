@@ -3,6 +3,8 @@ import path from 'node:path'
 import { load } from 'js-yaml'
 import { htmlEscape, parseModuleProps } from '../helpers/common.ts'
 import type { ModuleProp } from '../helpers/common.ts'
+import { readDeclaredSources, resolveDeclaredSources } from '../helpers/csp.ts'
+import type { CspDirectives } from '../helpers/csp.ts'
 
 /**
  * The two places a provider's markup can be asked to go.
@@ -77,6 +79,11 @@ export interface AnalyticsDefinition {
   requires: string[]
   /** The markup each slot contributes, before any value is substituted into it. */
   code: Record<Slot, string>
+  /**
+   * The sources that markup loads from and reports to, by CSP directive, as `code.yml` declares
+   * them under `csp` — with `{{origin:prop}}` placeholders still in. See `cspSourcesFor`.
+   */
+  csp: CspDirectives
 }
 
 /** One provider as a site has it configured, which is what the admin area edits. */
@@ -171,7 +178,8 @@ class Analytics {
             code: {
               head: typeof code?.head === 'string' ? code.head.trim() : '',
               bodyStart: typeof code?.bodyStart === 'string' ? code.bodyStart.trim() : ''
-            }
+            },
+            csp: readDeclaredSources(code?.csp)
           })
         } catch (err: any) {
           WIKI.logger.warn(`Skipping analytics module ${dir}: ${err.message}`)
@@ -346,6 +354,28 @@ class Analytics {
       head: parts.head.join('\n  '),
       bodyStart: parts.bodyStart.join('\n')
     }
+  }
+
+  /**
+   * What each provider this site serves a tag for needs from the Content-Security-Policy, with its
+   * placeholders resolved against the site's configuration. The same providers `injectionsFor`
+   * renders — enabled, and with every required prop filled — since a provider that serves nothing
+   * needs nothing.
+   */
+  cspSourcesFor(siteId: string): Array<{ key: string; title: string; sources: CspDirectives }> {
+    const stored = this.storedProviders(siteId)
+    return this.definitions
+      .filter((definition) => stored[definition.key]?.isEnabled === true)
+      .map((definition) => ({
+        definition,
+        config: this.buildConfig(definition.key, {}, stored[definition.key]?.config ?? {})
+      }))
+      .filter(({ definition, config }) => this.missingRequired(definition, config).length < 1)
+      .map(({ definition, config }) => ({
+        key: definition.key,
+        title: definition.title,
+        sources: resolveDeclaredSources(definition.csp, config)
+      }))
   }
 
   /**

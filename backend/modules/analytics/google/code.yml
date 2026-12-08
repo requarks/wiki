@@ -7,3 +7,9 @@ head: |
     gtag('js', new Date());
     gtag('config', '{{js:measurementId}}');
   </script>
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+csp:
+  script-src: ['https://*.googletagmanager.com']
+  img-src: ['https://*.google-analytics.com', 'https://*.googletagmanager.com']
+  connect-src: ['https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com']
