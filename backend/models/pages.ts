@@ -4247,11 +4247,15 @@ class Pages {
     // -> A new page has no HTML until something renders it, and an overwritten one still has the HTML
     //    of its previous content. Rendering takes a headless browser this instance may not have. Best
     //    effort: the page is in the wiki either way, and a re-render can be asked for once one is.
-    try {
-      await this.queueRerender(siteId, page.id, actor)
-    } catch (err: any) {
-      WIKI.logger.warn(`Could not queue a render for the imported page ${normalized} [ SKIPPED ]`)
-      WIKI.logger.warn(err.message)
+    //    A page with no body — a redirection, which an import writes by the thousand — has nothing to
+    //    render, and asking only filled the log with a refusal per page.
+    if (!isBodylessEditor(page.editor)) {
+      try {
+        await this.queueRerender(siteId, page.id, actor)
+      } catch (err: any) {
+        WIKI.logger.warn(`Could not queue a render for the imported page ${normalized} [ SKIPPED ]`)
+        WIKI.logger.warn(err.message)
+      }
     }
 
     return page

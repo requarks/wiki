@@ -84,13 +84,19 @@ const SUPPORTED_FORMAT_VERSION = 1
 const SUPPORTED_SOURCE = 'wikijs2'
 
 /**
- * What a session may be opened for. `confluence`, `dokuwiki` and `xwiki` are not packages at all — the
- * browser reads a Confluence backup, a DokuWiki data directory or an XWiki XAR itself and posts records
- * of its own shape, which `models/importConfluence.ts`, `models/importDokuwiki.ts` and
- * `models/importXwiki.ts` write. Everything else about a session (the batches, the blobs, the id map,
+ * What a session may be opened for. `confluence`, `dokuwiki`, `xwiki` and `mediawiki` are not packages
+ * at all — the browser reads a Confluence backup, a DokuWiki data directory, an XWiki XAR or a
+ * MediaWiki XML dump itself and posts records of its own shape, which `models/importConfluence.ts`,
+ * `models/importDokuwiki.ts`, `models/importXwiki.ts` and `models/importMediawiki.ts` write. Everything else about a session (the batches, the blobs, the id map,
  * the index, folders and files, finishing) is shared.
  */
-export const IMPORT_SOURCES = [SUPPORTED_SOURCE, 'confluence', 'dokuwiki', 'xwiki'] as const
+export const IMPORT_SOURCES = [
+  SUPPORTED_SOURCE,
+  'confluence',
+  'dokuwiki',
+  'xwiki',
+  'mediawiki'
+] as const
 
 /**
  * What the operator may tick, as the overlay names them.
@@ -134,7 +140,7 @@ const INSTANCE_STREAMS = new Set(['locales', 'groups', 'users'])
 
 /**
  * Streams that belong to a site, and are posted with the target site's id. `index` is a Confluence,
- * DokuWiki or XWiki session's alone: what its pages, files and people are called, ahead of the pages that link
+ * DokuWiki, XWiki or MediaWiki session's alone: what its pages, files and people are called, ahead of the pages that link
  * to them.
  */
 const SITE_STREAMS = new Set([
@@ -319,7 +325,7 @@ export interface ImportSession {
   includes: ImportContentKind[]
   overwrite: boolean
   htmlConversion: 'markdown' | 'html'
-  /** The editor a DokuWiki import's pages are filed under — see `importSessions.editor`. */
+  /** The editor an imported wiki's converted pages are filed under — see `importSessions.editor`. */
   editor: 'visual' | 'markdown'
   state: 'open' | 'finished' | 'failed'
   progress: Record<string, number>
@@ -982,7 +988,7 @@ class Import {
   }
 
   // ==============================================================================================
-  // SHARED BY THE SOURCES THE BROWSER READS ITSELF (Confluence, DokuWiki, XWiki)
+  // SHARED BY THE SOURCES THE BROWSER READS ITSELF (Confluence, DokuWiki, XWiki, MediaWiki)
   // ==============================================================================================
 
   /**
@@ -1363,6 +1369,9 @@ class Import {
     }
     if (session.source === 'xwiki') {
       return WIKI.models.xwikiImporter.ingest(session, stream, target, records)
+    }
+    if (session.source === 'mediawiki') {
+      return WIKI.models.mediawikiImporter.ingest(session, stream, target, records)
     }
     switch (stream) {
       case 'tree':

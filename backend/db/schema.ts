@@ -679,7 +679,7 @@ export const icons = pgTable(
 // IMPORT SESSIONS ---------------------
 /**
  * One run of **Administration → Utilities → Import from Wiki.js 2.x** (or **Import from Confluence**,
- * **Import from DokuWiki** or **Import from XWiki**), from the moment the operator
+ * **Import from DokuWiki**, **Import from XWiki** or **Import from MediaWiki**), from the moment the operator
  * presses Start until the package has been walked.
  *
  * A row rather than memory, for two reasons that both come from the import living in a browser tab:
@@ -709,8 +709,9 @@ export const importSessions = pgTable(
     /**
      * `wikijs2` (`manifest.source.kind` of a `.wkbackup`), `confluence` for a Confluence backup the
      * browser reads itself — whose streams `models/importConfluence.ts` writes — `dokuwiki` for a
-     * DokuWiki data directory read the same way, written by `models/importDokuwiki.ts`, or `xwiki` for
-     * an XWiki XAR, written by `models/importXwiki.ts`.
+     * DokuWiki data directory read the same way, written by `models/importDokuwiki.ts`, `xwiki` for
+     * an XWiki XAR, written by `models/importXwiki.ts`, or `mediawiki` for a MediaWiki XML dump,
+     * written by `models/importMediawiki.ts`.
      */
     source: varchar({ length: 32 }).notNull(),
     /** `[{ sourceId, siteId }]` — each package site paired with the target site it lands in. */
@@ -729,7 +730,7 @@ export const importSessions = pgTable(
      */
     htmlConversion: varchar({ length: 16 }).notNull().default('markdown'),
     /**
-     * The editor a DokuWiki import files its converted pages under: `visual` or `markdown`. Both
+     * The editor an imported wiki files its converted pages under: `visual` or `markdown`. Both
      * store the same markdown and render it through the same pipeline, so it decides only which
      * editor opens the page. Always `markdown` when `htmlConversion` is `html`, since the visual
      * editor cannot hold raw HTML.
@@ -789,11 +790,12 @@ export const importIdMap = pgTable(
  * What an import's records refer to each other by, when that is not an id of this wiki.
  *
  * Written by **Import from Confluence** (`models/importConfluence.ts`), **Import from DokuWiki**
- * (`models/importDokuwiki.ts`) and **Import from XWiki** (`models/importXwiki.ts`). A Confluence body names a page by its space and title, an attachment
+ * (`models/importDokuwiki.ts`), **Import from XWiki** (`models/importXwiki.ts`) and **Import from MediaWiki** (`models/importMediawiki.ts`). A Confluence body names a page by its space and title, an attachment
  * by its file name, a person by their account id, and its inline comments are anchored by a marker
  * inside a page body that the comments stream never sees; a DokuWiki body names a page or a file by
  * an id relative to its own namespace; an XWiki body names a document by a reference that may have to
- * be tried as several documents in turn. `importIdMap` cannot hold any of that: its target is a row id here, and these answers are a path, a
+ * be tried as several documents in turn; a MediaWiki body names a page by its title, which may be a
+ * redirect to another. `importIdMap` cannot hold any of that: its target is a row id here, and these answers are a path, a
  * display name, a described passage.
  *
  * The browser uploads the whole index before the first page, since a link points forward as often as

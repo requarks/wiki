@@ -378,6 +378,22 @@
           <w-item>
             <blueprint-icon icon="database-restore" :hue-rotate="45" />
             <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.importMediawiki`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.importMediawikiHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="openMediawikiImport"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
+            <blueprint-icon icon="database-restore" :hue-rotate="45" />
+            <w-item-section>
               <w-item-label>{{ t(`admin.utilities.importNotion`) }}</w-item-label>
               <w-item-label caption>{{ t(`admin.utilities.importNotionHint`) }}</w-item-label>
             </w-item-section>
@@ -535,6 +551,10 @@ function openDokuwikiImport() {
 
 function openHedgedocImport() {
   adminStore.$patch({ overlay: 'ImportHedgedocOverlay' })
+}
+
+function openMediawikiImport() {
+  adminStore.$patch({ overlay: 'ImportMediawikiOverlay' })
 }
 
 function openXwikiImport() {

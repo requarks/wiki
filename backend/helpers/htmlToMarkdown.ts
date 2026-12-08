@@ -318,6 +318,24 @@ function addWikiRules(service: TurndownService): void {
       return `\n\n[^${label}]: ${body}\n\n`
     }
   })
+  /*
+    A definition list, as `markdown-it-deflist` reads one: the term on a line of its own, and each
+    definition straight under it after a colon, its later lines indented to match. Without these the
+    terms and the definitions came out as paragraphs alike, and which was which was lost. Import from
+    MediaWiki writes its `; term : definition` lines in this shape.
+  */
+  service.addRule('definitionList', {
+    filter: 'dl',
+    replacement: (content) => `\n\n${content.replace(/^\n+|\n+$/g, '')}\n\n`
+  })
+  service.addRule('definitionTerm', {
+    filter: 'dt',
+    replacement: (content) => `\n\n${content.trim().replace(/\s*\n\s*/g, ' ')}\n`
+  })
+  service.addRule('definitionDescription', {
+    filter: 'dd',
+    replacement: (content) => `:   ${content.trim().replace(/\n/g, '\n    ')}\n`
+  })
   service.addRule('footnoteChrome', {
     filter: (node) =>
       (node.nodeName === 'HR' && hasClass(node, 'footnotes-sep')) ||
