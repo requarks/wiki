@@ -134,14 +134,16 @@ const { t } = useI18n()
 const state = reactive({
   mode: 'inherit',
   /**
-   * The menu this page inherits, resolved on open for any page that is not the root — see the
-   * `inherited` endpoint.
+   * The menu this page inherits, resolved on open — see the `inherited` endpoint. For the home page
+   * that is the site-wide menu, which it owns as well as shows.
    *
    * Asked of the server rather than read off `pageStore.navigationId`, which only answers this while
    * the SAVED mode is `inherit`: on a page that currently overrides, picking Inherit here has to point
-   * at the ancestor's menu, and the ancestor holding it is not something the page knows.
+   * at the ancestor's menu, and the ancestor holding it is not something the page knows. The same holds
+   * at the root, where a saved Hide leaves `navigationId` null while Show is picked here.
    *
-   * Null means nothing to inherit: the sidebar above this page is hidden.
+   * Null means nothing to inherit: the sidebar above this page is hidden. Never for the home page,
+   * since the site-wide menu always exists.
    */
   inheritedNavId: null,
   /*
@@ -170,7 +172,7 @@ const canEditMenuItems = computed(() => {
     answers `canEditItems` separately: somebody who runs one section can re-point their own pages
     without being able to rewrite the menu handed down to them.
   */
-  if (!isRoot.value && state.mode === 'inherit') {
+  if (state.mode === 'inherit') {
     // -> And there has to BE one: an ancestor that hides the sidebar leaves nothing to edit
     return state.canEditItems && Boolean(state.inheritedNavId)
   }
@@ -219,9 +221,10 @@ function startEditing() {
     overlay: 'NavEdit',
     overlayOpts: {
       mode: state.mode,
-      // -> A menu this page does not own: only Inherit edits one, and only away from the root, where
-      //    inheriting and owning are the same menu. See NavEditOverlay's `navId`.
-      ...(!isRoot.value && state.mode === 'inherit' && { navId: state.inheritedNavId })
+      // -> The menu Inherit resolves to, which only the server can name: an ancestor's, or the
+      //    site-wide one at the root, where inheriting and owning are the same menu. See
+      //    NavEditOverlay's `navId`.
+      ...(state.mode === 'inherit' && { navId: state.inheritedNavId })
     }
   })
   props.menuHideHandler()
@@ -265,8 +268,6 @@ async function save() {
 
 onMounted(() => {
   state.mode = pageStore.navigationMode
-  if (!isRoot.value) {
-    loadInheritedNav()
-  }
+  loadInheritedNav()
 })
 </script>

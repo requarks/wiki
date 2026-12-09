@@ -832,27 +832,30 @@ const visibilityOptions = computed(() => [
 /**
  * The menu being edited.
  *
- * `overlayOpts.navId` is a menu this page does not own: the one it inherits, resolved by the nav menu
- * that opened this editor, so that the sidebar a page shows can be edited from that page rather than
- * only from the ancestor holding it. Saving writes it back where it lives — see `save()`.
+ * `overlayOpts.navId` is the menu Inherit resolves to, named by the nav menu that opened this editor
+ * (the server's `inherited` answer): an ancestor's, so that the sidebar a page shows can be edited from
+ * that page rather than only from the ancestor holding it, or the site-wide menu on the home page,
+ * which every other page inherits. Saving writes it back where it lives — see `save()`. It is never
+ * read off `pageStore.navigationId`, which is what the SAVED mode resolved to: null after a saved
+ * Hide, while Show may be what was just picked.
  *
- * Otherwise the page's own menu — or the folder's, at a path with no page. The home page edits the
- * site-wide menu — the one every other page inherits — which is why it goes through its resolved id
- * rather than its own. Any other page or folder owns a menu keyed by its own id, which the server
- * creates on the first save.
+ * Otherwise, with an override, the page's own menu — or the folder's, at a path with no page — keyed
+ * by its own id, which the server creates on the first save.
  */
 const navId = computed(() => {
   if (fromAdmin) {
     return adminStore.overlayOpts.navId
   }
-  return (
-    siteStore.overlayOpts.navId ??
-    (pageStore.id && pageStore.isHome ? pageStore.navigationId : pageStore.navEntryId)
-  )
+  return siteStore.overlayOpts.navId ?? pageStore.navEntryId
 })
 
-/** Whether the menu on screen is an inherited one, which is shared with every page using it. */
-const isEditingInherited = computed(() => !fromAdmin && Boolean(siteStore.overlayOpts.navId))
+/**
+ * Whether the menu on screen is an inherited one, which is shared with every page using it. Not on the
+ * home page: the site-wide menu it inherits is its own.
+ */
+const isEditingInherited = computed(
+  () => !fromAdmin && Boolean(siteStore.overlayOpts.navId) && !(pageStore.id && pageStore.isHome)
+)
 
 /**
  * The locale of the menu being edited, which every menu a `menu` item opens has to share: a sidebar
@@ -1455,6 +1458,10 @@ async function loadMenuItems() {
     const items = await API_CLIENT.get(`sites/${siteId}/navigation/${navId.value}`, {
       searchParams: { full: true }
     }).json()
+    // -> The API client does not throw on 400, so a refusal comes back as a parsed error
+    if (items?.ok === false) {
+      throw new Error(items.message || 'An unexpected error occured.')
+    }
     for (const item of items ?? []) {
       state.items.push({
         ...pick(item, [
