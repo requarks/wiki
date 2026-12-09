@@ -38,6 +38,11 @@ The wiki as a Model Context Protocol server at `/_mcp`, so that an AI assistant 
   would only be refused.
 - **A refusal the agent can act on is a `ToolError`** (the result, with `isError`), not a JSON-RPC
   error; and "not there", "not live" and "not yours to read" are one message.
+- **`loadReadablePage` hands back a password-protected page, marked `isLocked`, rather than
+  refusing it** — its metadata is the caller's to see. So a tool that reads anything of the page's
+  text checks `page.isLocked` first, itself, even when the REST route it calls afterwards would
+  refuse the page: an error that depends on the text (a quote not found, an edit that does not
+  apply) answers before that route is reached, and says what the password withholds.
 - **Everything a call leads to is marked `via: 'mcp'`** — the version a save records
   (`pageHistory.via`, shown as the AI badge while `mcp.showAiBadge` is on) and the audit entry — by
   the `withVia` scope (`helpers/via.ts`) the controller opens, not by each tool. A new write path

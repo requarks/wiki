@@ -750,7 +750,9 @@ refusal comes back as the tool's error, in the route's words.
   which an agent reading markdown does not have, so the agent gives a `quote` and the tool builds the
   anchor: the quote is found in the page's extracted text (`searchContent`, whitespace folded) and the
   prefix, suffix and offset are taken from there, the heading left unset. A quote that is not in the
-  page as readers see it is refused. Built-in comments only; elsewhere the tools are not listed.
+  page as readers see it is refused. A password-protected page the caller may not edit is refused
+  before any quote is looked for, since whether one was found would say, a guess at a time, what the
+  password withholds. Built-in comments only; elsewhere the tools are not listed.
 
 **Also contributions**:
 

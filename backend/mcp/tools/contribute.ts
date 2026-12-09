@@ -209,6 +209,11 @@ const postComment: McpTool<
   },
   async run(ctx, args) {
     const page = await loadPageRef(ctx, args)
+    // -> Before an annotation is looked for in the page's text: whether a quote was found would
+    //    otherwise answer, one guess at a time, what the password withholds
+    if (page.isLocked) {
+      throw new ToolError('This page is password protected.')
+    }
     const annotations = await Promise.all(
       (args.annotations ?? []).map(async (annotation) => ({
         note: annotation.note,
