@@ -9,7 +9,7 @@ If you find such vulnerability, it's important to disclose it in a quick and sec
 | Version | Supported          | Notes |
 | ------- | ------------------ | ----- |
 | 3.x.x   | :white_check_mark: | All severities accepted. |
-| 2.x.x   | :warning:          | Only vulnerabilities that are deemed critical will be patched in 2.x. | 
+| 2.x.x   | :warning:          | Only vulnerabilities that are deemed CRITICAL will be reviewed for 2.x. |
 | 1.x.x   | :x:                | Not supported. |
 
 ## Reporting a Vulnerability
