@@ -40,17 +40,24 @@ function fenceFor(node) {
 function blockDepth(node) {
   let deepest = 0
   node.forEach((child) => {
-    const own = child.type.name === 'block_component' || child.type.name === 'block_container'
+    const own = FENCED_NODES.has(child.type.name)
     const inner = blockDepth(child) + (own ? 1 : 0)
     deepest = Math.max(deepest, inner)
   })
   return deepest
 }
 
+/** The nodes written as MDC blocks, each of which needs a deeper fence round it. */
+const FENCED_NODES = new Set(['block_component', 'block_container', 'columns', 'column'])
+
 /** A block's props as MDC writes them, `{a="b"}`, or nothing when it has none. */
 function blockAttrSuffix(node) {
-  const attrs = node.attrs.blockAttrs ?? {}
-  const written = Object.entries(attrs)
+  return mdcPropsSuffix(node.attrs.blockAttrs)
+}
+
+/** Props as MDC writes them, `{a="b"}`, or nothing when there are none. */
+function mdcPropsSuffix(attrs) {
+  const written = Object.entries(attrs ?? {})
     .filter(([, value]) => value !== null && value !== undefined && value !== '')
     // -> A double quote would close the attribute and MDC has no escape for it, exactly as
     //    `helpers/blocks.js` writes them
@@ -376,6 +383,47 @@ const nodes = {
     state.ensureNewLine()
     state.write(fence)
     state.closeBlock(node)
+  },
+
+  /*
+    A page in columns -- see `renderers/modules/markdown-it-columns.js`.
+
+    Fence lines that meet are written on consecutive lines -- `:::columns` straight into the first
+    `::column`, one column's `::` straight into the next one's opening, the last into `:::` -- but a
+    column's CONTENT is set apart from its fences by a blank line either side. MDC reads the block the
+    same either way. Anywhere that does not know MDC -- GitHub showing a synced repository -- fence
+    lines that touch only run on into each other, while a fence touching the content would run on into
+    the column's first paragraph and become part of it.
+  */
+  columns(state, node) {
+    const fence = fenceFor(node)
+    state.write(`${fence}columns${mdcPropsSuffix(node.attrs.blockAttrs)}`)
+    state.ensureNewLine()
+    state.renderContent(node)
+    state.write(fence)
+    state.closeBlock(node)
+  },
+
+  /*
+    Ends on its fence with no `closeBlock`, which is what would put a blank line after it: the next
+    thing written is the next column's opening, or the set's own fence.
+  */
+  column(state, node) {
+    const fence = fenceFor(node)
+    // -> `align` first, where an author writes it; the rest after
+    const props = { align: node.attrs.align, ...node.attrs.blockAttrs }
+    state.write(`${fence}column${mdcPropsSuffix(props)}`)
+    // -> An empty column is its two fences, rather than two blank lines between them
+    const only = node.childCount === 1 ? node.firstChild : null
+    const empty = only?.type.name === 'paragraph' && only.content.size === 0 && !only.attrs.mdAttrs
+    if (empty) {
+      state.ensureNewLine()
+    } else {
+      state.closeBlock(node)
+      state.renderContent(node)
+    }
+    state.write(fence)
+    state.ensureNewLine()
   },
 
   block_component(state, node) {

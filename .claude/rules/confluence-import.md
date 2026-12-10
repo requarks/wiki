@@ -33,7 +33,7 @@ real files. The points worth knowing before touching any of it:
 - **Attachments are uploaded through `POST …/uploads`**, which hashes on the server: the browser cannot
   hash outside a secure context, and a Confluence backup does not name files by content.
 - **The `htmlToMarkdown` rules added for this are inverses of renders** (alert, `<details>`, inline
-  blocks, tabs, the page index, image size), so they serve MCP as well. Keep any new one that way: a
+  blocks, tabs, columns, the page index, image size), so they serve MCP as well. Keep any new one that way: a
   rule that only makes sense for Confluence markup belongs in `confluenceStorage.ts`, as a rewrite into
   HTML this wiki renders.
 - **Re-running is the resume.** Records are keyed by derived ids in a namespace of the backup's own id

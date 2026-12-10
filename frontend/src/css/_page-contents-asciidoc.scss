@@ -98,6 +98,23 @@
     margin-bottom: 0;
   }
 
+  /*
+    And a column's edges, for the same reason: `_page-contents.scss` lines columns up by zeroing the
+    outer margins of each one's first and last block, which here sit a wrapper or two further in.
+  */
+  .column {
+    > :first-child,
+    > :first-child > :first-child,
+    > :first-child > :first-child > :first-child {
+      margin-top: 0;
+    }
+    > :last-child,
+    > :last-child > :last-child,
+    > :last-child > :last-child > :last-child {
+      margin-bottom: 0;
+    }
+  }
+
   /* -- Block titles ------------------------------------------------------------ */
 
   /*

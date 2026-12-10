@@ -3,6 +3,7 @@ import { tableNodes } from 'prosemirror-tables'
 
 import { AUTHOR_ICON } from '@/renderers/modules/blockquote-author'
 import { KINDS } from '@/renderers/modules/github-alerts'
+import { COLUMN_ALIGNMENTS, columnAlignClass } from '@/renderers/modules/markdown-it-columns'
 
 /**
  * The document model the Visual editor edits.
@@ -389,6 +390,53 @@ export const schema = new Schema({
         }
       ],
       toDOM: (node) => ['div', { 'data-block-container': node.attrs.name }, 0]
+    },
+
+    /**
+     * A page laid out in columns, `:::columns` holding a `::column` per column -- see
+     * `renderers/modules/markdown-it-columns.js`. A layout rather than a block component, so it has
+     * nodes of its own rather than being a `block_container`: nothing is loaded to draw it, its names
+     * carry no `block-` prefix, and a column has an alignment the editor sets with buttons rather than
+     * through a parameters form.
+     *
+     * Columns only, never a loose paragraph between them, which the parser makes sure of: a document
+     * the schema cannot hold is one `MarkdownParser` drops without a word.
+     *
+     * Drawn with the very classes the page renders, so the content stylesheet lays the editor out as
+     * a grid the way it lays out the page. `blockAttrs` is whatever other props the author wrote --
+     * `{.cls #id}` among them -- kept so that a save writes them back.
+     */
+    columns: {
+      content: 'column+',
+      group: 'block',
+      defining: true,
+      isolating: true,
+      attrs: { blockAttrs: { default: null } },
+      parseDOM: [{ tag: 'div.columns' }],
+      toDOM: () => ['div', { class: 'columns' }, 0]
+    },
+
+    column: {
+      content: 'block+',
+      defining: true,
+      // -> A wall to Backspace and joining, as a tab panel's edges are: see `block_container`
+      isolating: true,
+      attrs: { align: { default: null }, blockAttrs: { default: null } },
+      parseDOM: [
+        {
+          tag: 'div.column',
+          getAttrs: (dom) => ({
+            align:
+              COLUMN_ALIGNMENTS.find((align) => dom.classList.contains(columnAlignClass(align))) ??
+              null
+          })
+        }
+      ],
+      toDOM: (node) => [
+        'div',
+        { class: ['column', columnAlignClass(node.attrs.align)].filter(Boolean).join(' ') },
+        0
+      ]
     },
 
     /**

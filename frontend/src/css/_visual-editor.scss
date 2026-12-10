@@ -917,6 +917,122 @@
   }
 }
 
+/*
+  A page in columns.
+
+  The frame and its header are the editor's; the grid inside is the page's own `.columns`, laid out
+  by `_page-contents.scss` -- each column is a track there whether it is the page's `.column` or this
+  wrapper round one. So what is here is only the seams: a dashed outline per column, so an empty one
+  can be found and clicked into, and the bar of alignment buttons above its content.
+
+  Under `.visual-editor-content`, which is the surface that also carries `page-contents`, so the
+  frame's spacing outranks the page's regardless of which stylesheet loads last.
+*/
+.visual-columns {
+  border: 1px solid $grey-4;
+  border-radius: 4px;
+  margin: 1rem 0;
+  overflow: hidden;
+
+  .body--dark & {
+    border-color: $grey-8;
+  }
+}
+
+.visual-editor-content .visual-columns > .columns {
+  margin: 0;
+  padding: 0.75rem;
+  column-gap: 0.75rem;
+}
+
+.visual-column {
+  min-width: 0;
+  border: 1px dashed $grey-4;
+  border-radius: 4px;
+
+  .body--dark & {
+    border-color: $grey-8;
+  }
+
+  > .column {
+    padding: 0.5rem 0.75rem;
+  }
+}
+
+/*
+  ProseMirror's `white-space: break-spaces` carries the space a line wraps at onto the NEXT line, and
+  justifying then stretches it into a visible indent at the start of the line. `pre-wrap` hangs it at
+  the end of the line it came from instead, which is where the page puts it.
+*/
+.visual-editor-content .column-align-justify {
+  white-space: pre-wrap;
+}
+
+.visual-column-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-bottom: 1px dashed $grey-4;
+  user-select: none;
+
+  .body--dark & {
+    border-bottom-color: $grey-8;
+  }
+}
+
+.visual-column-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: $grey-6;
+  cursor: pointer;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  &:hover {
+    border-color: $grey-4;
+    color: $primary;
+  }
+
+  &.is-active {
+    background: $grey-2;
+    border-color: $grey-4;
+    color: $primary;
+  }
+
+  .body--dark & {
+    color: $grey-5;
+
+    &:hover,
+    &.is-active {
+      border-color: $grey-8;
+    }
+
+    &.is-active {
+      background: $grey-9;
+    }
+  }
+}
+
+/* -> Pushed to the far end; and gone from the only column, where it would be removing the layout */
+.visual-column-remove {
+  margin-left: auto;
+
+  .visual-column:only-child & {
+    display: none;
+  }
+}
+
 .visual-code {
   pre {
     margin: 0;

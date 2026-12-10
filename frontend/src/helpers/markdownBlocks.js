@@ -95,6 +95,148 @@ export function findBlocks(text) {
   return blocks
 }
 
+/** A component's opening line with its name: `::name`, `:::name{…}`. */
+const COMPONENT_NAME = /^ {0,3}(:{2,})([a-z][a-z0-9-]*)/
+
+/**
+ * The blocks that hold a set of members, and what each member is called: a `columns` block's
+ * `column`s, and a tabset's tabs.
+ */
+const SET_MEMBERS = {
+  columns: { member: 'column', kind: 'column' },
+  'block-tabs': { member: 'block-tab', kind: 'tab' }
+}
+
+/**
+ * The sets in the source -- `columns` blocks and tabsets -- and the members of each, in one walk over
+ * the fences: the stack `findBlockRegions` keeps. Only what has a closing line: a set still being
+ * typed has no extent yet, and nor do its members. A member outside its kind of set is not one.
+ */
+function walkSets(text) {
+  const lines = text.split('\n')
+  const open = []
+  const sets = []
+  const members = []
+
+  for (const index of linesOutsideFences(lines)) {
+    const component = COMPONENT_NAME.exec(lines[index])
+    if (component) {
+      const [, fence, name] = component
+      const parent = open.at(-1)
+      const entry = { name, line: index + 1, fence, childFence: null, count: 0, members: [] }
+      const set = parent && SET_MEMBERS[parent.name]
+      if (set && name === set.member) {
+        parent.childFence = fence
+        entry.set = parent
+        entry.kind = set.kind
+        entry.index = parent.count++
+        // -> Every member it is written inside, of either kind, so its guide steps in past theirs
+        entry.depth = open.filter((outer) => outer.set).length
+      }
+      open.push(entry)
+      continue
+    }
+    const closing = CLOSING.exec(lines[index])
+    if (closing && open.length > 0 && closing[1].length >= open.at(-1).fence.length) {
+      const found = open.pop()
+      if (found.set) {
+        found.set.members.push({
+          kind: found.kind,
+          line: found.line,
+          closeLine: index + 1,
+          index: found.index,
+          depth: found.depth
+        })
+      } else if (SET_MEMBERS[found.name]) {
+        sets.push({
+          name: found.name,
+          line: found.line,
+          closeLine: index + 1,
+          count: found.count,
+          fence: found.fence,
+          childFence: found.childFence ?? ':'.repeat(Math.max(2, found.fence.length - 1))
+        })
+        members.push(...found.members.map((member) => ({ ...member, count: found.count })))
+      }
+    }
+  }
+  return {
+    sets: sets.sort((a, b) => a.line - b.line),
+    members: members.sort((a, b) => a.line - b.line)
+  }
+}
+
+/**
+ * Every `columns` block in the source with a closing line, for the editor to offer adding a column to.
+ *
+ * `childFence` is the fence the set's own columns are written with, so that a column added to it is
+ * written the same way; for a set with none yet, one colon fewer than the set's, and never fewer than
+ * MDC's two.
+ *
+ * @param {string} text The page source.
+ * @returns {Array<{ line: number, closeLine: number, count: number, fence: string,
+ *          childFence: string }>} 1-based lines; `count` is how many columns the set holds.
+ */
+export function findColumnSets(text) {
+  return walkSets(text).sets.filter((set) => set.name === 'columns')
+}
+
+/**
+ * Every member of every set in the source -- each column of a `columns` block, each tab of a tabset --
+ * for the editor to mark which lines are in which.
+ *
+ * @param {string} text The page source.
+ * @returns {Array<{ kind: 'column'|'tab', line: number, closeLine: number, index: number,
+ *          count: number, depth: number }>} 1-based lines, the fences included. `index` is the
+ *          member's place in its set, from 0, and `count` how many the set holds; `depth` is how many
+ *          members, of either kind, it is written inside.
+ */
+export function findSetMembers(text) {
+  return walkSets(text).members
+}
+
+/** A column's opening line, whole: its indent, fence and attribute list. */
+const COLUMN_OPENING = /^( {0,3})(:{2,})column[ \t]*(?:\{(.*)\})?[ \t]*$/
+
+/**
+ * The alignment a column's opening line gives it, or null for none -- what the editor's lenses over
+ * the line mark as current.
+ *
+ * @param {string} line The opening line, `::column{align="center"}`.
+ * @returns {string|null}
+ */
+export function columnAlign(line) {
+  const opening = COLUMN_OPENING.exec(line)
+  if (!opening) {
+    return null
+  }
+  return parseAttributes(opening[3] ?? '').find((attr) => attr.name === 'align')?.value ?? null
+}
+
+/**
+ * A column's opening line with its alignment set, or taken away with `null`.
+ *
+ * Every other attribute stays exactly as it was written -- a `.class`, an `#id` -- since only the
+ * one prop is being changed; `align` goes first, where the Visual editor writes it. Null when the
+ * line is not a column's opening line.
+ *
+ * @param {string} line The opening line.
+ * @param {string|null} align
+ * @returns {string|null}
+ */
+export function withColumnAlign(line, align) {
+  const opening = COLUMN_OPENING.exec(line)
+  if (!opening) {
+    return null
+  }
+  const [, indent, fence, attributes] = opening
+  const kept = parseAttributes(attributes ?? '')
+    .filter((attr) => attr.name !== 'align')
+    .map((attr) => attr.raw)
+  const written = [...(align ? [`align="${align}"`] : []), ...kept]
+  return `${indent}${fence}column${written.length > 0 ? `{${written.join(' ')}}` : ''}`
+}
+
 /**
  * Any component opening a line, a block or not: `::name`, three or more colons for one holding others.
  *
@@ -312,6 +454,13 @@ export function blockSnippet(definition, context) {
 const OPENING_BRACE = /^:{2,}block-([a-z0-9-]+)[ \t]*\{/
 
 /**
+ * A column's opening line up to its brace, `::column{`, which takes props as a block's does but is a
+ * layout rather than a block -- see `renderers/modules/markdown-it-columns.js`. `columns` itself has
+ * none to offer, but is matched so its list is not mistaken for nothing at all.
+ */
+const LAYOUT_BRACE = /^:{2,}(columns|column)[ \t]*\{/
+
+/**
  * An inline block up to the brace its props start at: `:block-x[value]{`, the value's `\]` included.
  */
 const INLINE_BRACE = /(?<![\p{L}\p{N}:]):block-([a-z0-9][a-z0-9-]*)\[(?:\\.|[^\\\]])*\]\{/gu
@@ -362,10 +511,11 @@ function closingBrace(inside) {
  * @param {string} text The page source.
  * @param {number} line 1-based.
  * @param {number} column 1-based, as Monaco counts it: the caret is before the character here.
- * @returns {{ block: string, written: Set<string>, kind: 'name', startColumn: number }
- *          | { block: string, written: Set<string>, kind: 'value', name: string, quoted: boolean,
- *              startColumn: number }
+ * @returns {{ block: string, layout: boolean, written: Set<string>, kind: 'name', startColumn: number }
+ *          | { block: string, layout: boolean, written: Set<string>, kind: 'value', name: string,
+ *              quoted: boolean, startColumn: number }
  *          | null} `startColumn` is where what is being typed began, for the range to replace.
+ *          `layout` says `block` names a layout (`column`) rather than one of the site's blocks.
  */
 export function blockAttributeContext(text, line, column) {
   const lines = text.split('\n')
@@ -374,7 +524,9 @@ export function blockAttributeContext(text, line, column) {
   if (!isOutsideFences(lines, line - 1)) {
     return null
   }
-  const opening = OPENING_BRACE.exec(source) ?? inlineOpeningBefore(source, column)
+  const layoutOpening = LAYOUT_BRACE.exec(source)
+  const opening = OPENING_BRACE.exec(source) ?? layoutOpening ?? inlineOpeningBefore(source, column)
+  const layout = layoutOpening !== null && opening === layoutOpening
   const base = opening && opening.index + opening[0].length
   if (!opening || column - 1 < base) {
     return null
@@ -418,10 +570,13 @@ export function blockAttributeContext(text, line, column) {
     return null
   }
   if (equals < 0) {
-    return quote ? null : { block, written, kind: 'name', startColumn: base + tokenStart + 1 }
+    return quote
+      ? null
+      : { block, layout, written, kind: 'name', startColumn: base + tokenStart + 1 }
   }
   return {
     block,
+    layout,
     written,
     kind: 'value',
     name: token.slice(0, equals),

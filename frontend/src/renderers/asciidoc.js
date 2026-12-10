@@ -21,6 +21,7 @@
  */
 import { Extensions, Html5Converter, convert as asciidoctorConvert } from '@asciidoctor/core'
 
+import { COLUMN_ALIGNMENTS, columnAlignClass } from './modules/markdown-it-columns'
 import { MATH_ENGINES, codeBlock, fileHref, fileSrc, isExternalHref } from './shared'
 
 import { escape } from 'es-toolkit/string'
@@ -348,26 +349,83 @@ class WikiConverter extends Html5Converter {
   }
 
   /**
-   * The four delimited blocks that can hold other blocks, each checked for a wiki block's style.
+   * A page laid out in columns, as the markup `::columns` renders to in markdown -- see
+   * `modules/markdown-it-columns.js` -- so one stylesheet lays out both:
+   *
+   *     [.columns]
+   *     ====
+   *     [.column.text-center]
+   *     --
+   *     Any AsciiDoc.
+   *     --
+   *
+   *     [.column]
+   *     --
+   *     The next column.
+   *     --
+   *     ====
+   *
+   * Roles rather than a style, and Asciidoctor's own `text-left` / `text-center` / `text-right` /
+   * `text-justify` for the alignment, so a page synced elsewhere -- GitHub draws AsciiDoc too -- reads
+   * as an ordinary example block holding its columns in order. The roles are recognised on any of the
+   * four blocks below, since nesting may call for a different delimiter (an open block cannot hold
+   * another, so a tabset inside a column needs its tabs on a delimiter the column is not using).
+   *
+   * The alignment role becomes the column's alignment class and is not kept beside it, so the two
+   * pipelines emit the same markup. A block title goes above the grid, uncaptioned, rather than into
+   * it, where it would be laid out as a column of its own.
+   */
+  async layoutBlock(node, fallback) {
+    const isSet = node.hasRole('columns')
+    if (!isSet && !node.hasRole('column')) {
+      return fallback()
+    }
+    const roles = node.getRoles().filter((role) => role !== 'columns' && role !== 'column')
+    const alignRole = isSet
+      ? null
+      : roles.find((role) => COLUMN_ALIGNMENTS.some((align) => role === `text-${align}`))
+    const classes = [
+      isSet ? 'columns' : 'column',
+      alignRole ? columnAlignClass(alignRole.slice('text-'.length)) : null,
+      ...roles.filter((role) => role !== alignRole)
+    ]
+      .filter(Boolean)
+      .join(' ')
+    const idAttr = node.id ? ` id="${node.id}"` : ''
+    const title = isSet && node.hasTitle() ? `<div class="title">${node.title}</div>\n` : ''
+    return `${title}<div${idAttr} class="${classes}"${this.lineAttr(node)}>\n${await node.content()}\n</div>`
+  }
+
+  /**
+   * The four delimited blocks that can hold other blocks, each checked for a wiki block's style and
+   * then for the roles that lay a page out in columns.
    *
    * All four, because this is how AsciiDoc nests: not by growing the fence the way MDC does, but by
    * ALTERNATING the delimiter. A tabset is `====` (example) with each of its tabs a `--` (open)
    * inside it, and a third level would reach for `****` (sidebar).
    */
   async convert_example(node) {
-    return this.isWikiBlock(node) ? this.wikiBlock(node) : super.convert_example(node)
+    return this.isWikiBlock(node)
+      ? this.wikiBlock(node)
+      : this.layoutBlock(node, () => super.convert_example(node))
   }
 
   async convert_open(node) {
-    return this.isWikiBlock(node) ? this.wikiBlock(node) : super.convert_open(node)
+    return this.isWikiBlock(node)
+      ? this.wikiBlock(node)
+      : this.layoutBlock(node, () => super.convert_open(node))
   }
 
   async convert_sidebar(node) {
-    return this.isWikiBlock(node) ? this.wikiBlock(node) : super.convert_sidebar(node)
+    return this.isWikiBlock(node)
+      ? this.wikiBlock(node)
+      : this.layoutBlock(node, () => super.convert_sidebar(node))
   }
 
   async convert_quote(node) {
-    return this.isWikiBlock(node) ? this.wikiBlock(node) : super.convert_quote(node)
+    return this.isWikiBlock(node)
+      ? this.wikiBlock(node)
+      : this.layoutBlock(node, () => super.convert_quote(node))
   }
 
   isWikiBlock(node) {

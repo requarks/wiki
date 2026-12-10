@@ -173,6 +173,60 @@ function attributesOf(node: TurndownService.Node): Array<{ name: string; value: 
 }
 
 /**
+ * The alignments a column may name, as `align="…"` writes them and `column-align-…` renders them --
+ * `COLUMN_ALIGNMENTS` in the frontend's `renderers/modules/markdown-it-columns.js`, which the backend
+ * cannot import.
+ */
+const COLUMN_ALIGNMENTS = ['left', 'center', 'right', 'justify']
+
+/** An element's classes. */
+function classesOf(node: TurndownService.Node): string[] {
+  return (elementOf(node).getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
+}
+
+/** A `<div>` with the given class. */
+function isDivWith(node: TurndownService.Node, name: string): boolean {
+  return node.nodeName === 'DIV' && classesOf(node).includes(name)
+}
+
+/** A `div.columns` holding `div.column`s and nothing else: the markup the renderer draws for one. */
+function isColumns(node: TurndownService.Node): boolean {
+  if (!isDivWith(node, 'columns')) {
+    return false
+  }
+  const children = Array.from(node.children ?? []) as unknown as TurndownService.Node[]
+  return children.length > 0 && children.every((child) => isDivWith(child, 'column'))
+}
+
+/**
+ * What a columns or column element carries besides the class that makes it one: an author's own `id`
+ * and classes, as MDC props. Nothing else survives the sanitizer to be read back.
+ */
+function layoutProps(node: TurndownService.Node, ownClass: string): Array<[string, string]> {
+  const props: Array<[string, string]> = []
+  const id = elementOf(node).getAttribute('id')
+  if (id) {
+    props.push(['id', id])
+  }
+  const classes = classesOf(node).filter((name) => name !== ownClass)
+  if (classes.length > 0) {
+    props.push(['class', classes.join(' ')])
+  }
+  return props
+}
+
+/**
+ * Props as MDC writes them, `{a="b"}`, or nothing when there are none. A double quote becomes a single
+ * one, since MDC has no escape for it -- as the Visual editor writes them.
+ */
+function mdcProps(props: Array<[string, string]>): string {
+  const written = props
+    .filter(([, value]) => value !== '')
+    .map(([name, value]) => `${name}="${value.replaceAll('"', "'")}"`)
+  return written.length > 0 ? `{${written.join(' ')}}` : ''
+}
+
+/**
  * What the wiki's markdown has syntax for and plain HTML spells another way: an alert, a disclosure,
  * an inline block and an image's size. Each is the inverse of what the renderer draws, so a render
  * converted back to markdown — an agent reading a page — gets the source an author would have written,
@@ -243,6 +297,47 @@ function addWikiRules(service: TurndownService): void {
         .map((attr) => `${attr.name}="${attr.value.replaceAll('"', "'")}"`)
       const suffix = attrs.length > 0 ? `{${attrs.join(' ')}}` : ''
       return `\n\n::block-tab${suffix}\n${content.trim()}\n::\n\n`
+    }
+  })
+
+  /*
+    Columns, as the fences `::columns` is written with -- the inverse of
+    `frontend/src/renderers/modules/markdown-it-columns.js`, and what Import from Confluence turns a
+    page layout into (`confluenceStorage.ts`). Three colons round the set and two round each column,
+    the way the tabset above is written, and spaced as the Visual editor writes them: fences that meet
+    on consecutive lines, a column's content set apart from its fences by blank lines. A column opens
+    and ends on a single newline, which is what Turndown then joins two of them with.
+
+    Held to the shape the renderer draws -- a `div.columns` whose every element child is a
+    `div.column` -- since those are ordinary class names, and HTML from elsewhere that happens to use
+    them for something else is better left as the plain content it was.
+  */
+  service.addRule('columns', {
+    filter: (node) => isColumns(node),
+    replacement: (content, node) =>
+      `\n\n:::columns${mdcProps(layoutProps(node, 'columns'))}\n${content.trim()}\n:::\n\n`
+  })
+  service.addRule('column', {
+    filter: (node) =>
+      isDivWith(node, 'column') &&
+      node.parentNode !== null &&
+      isColumns(node.parentNode as unknown as TurndownService.Node),
+    replacement: (content, node) => {
+      const classes = classesOf(node)
+      const align = COLUMN_ALIGNMENTS.find((name) => classes.includes(`column-align-${name}`))
+      const props = layoutProps(node, 'column').map(([name, value]): [string, string] =>
+        name === 'class'
+          ? [
+              name,
+              value
+                .split(/\s+/)
+                .filter((entry) => !entry.startsWith('column-align-'))
+                .join(' ')
+            ]
+          : [name, value]
+      )
+      const body = content.trim()
+      return `\n::column${mdcProps([...(align ? [['align', align] as [string, string]] : []), ...props])}\n\n${body ? `${body}\n\n` : ''}::\n`
     }
   })
 

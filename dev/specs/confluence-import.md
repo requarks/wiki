@@ -144,7 +144,7 @@ writes HTML entities into its "XHTML".
 | `ri:user` mention | `@Name` as text — a mention here is `@handle` and is resolved at display |
 | emoticons | the character: `emoji-id`'s codepoint, the fallback, or a short table of Atlassian's names |
 | `<time>` | the date as text — a calendar date, not a moment to shift by timezone |
-| layouts | unwrapped, top to bottom |
+| layouts | a section of two or more cells → `::columns`, equal widths; a one-cell section unwrapped |
 | `toc`, `recently-updated`, `blog-posts`, `create-from-template`, reports… | dropped and counted: what they showed was computed |
 | anything else | a line naming the macro where it stood, and counted |
 

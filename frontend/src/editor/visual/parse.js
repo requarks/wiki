@@ -1,6 +1,7 @@
 import { MarkdownParser } from 'prosemirror-markdown'
 
 import { KINDS, MARKER } from '@/renderers/modules/github-alerts'
+import { COLUMN_ALIGNMENTS } from '@/renderers/modules/markdown-it-columns'
 
 import { readMdAttrs, schema } from './schema'
 
@@ -289,6 +290,12 @@ function normalize(tokens, source, config, containers) {
             depth.pop()
           }
         }
+        // -> A layout rather than a block component, with nodes of its own -- see `normalizeColumns`
+        if (tok.tag === 'columns' || tok.tag === 'column') {
+          out.push(...normalizeColumns(tokens.slice(i, end + 1), source, config, containers))
+          i = end
+          continue
+        }
         const name = tok.tag.replace(/^block-/, '')
         const blockAttrs = attrObject(tok.attrs)
         if (containers.has(name) || bodyIsContent(tokens.slice(i + 1, end))) {
@@ -386,6 +393,72 @@ function normalize(tokens, source, config, containers) {
     }
   }
 
+  return out
+}
+
+/**
+ * A `columns` block, from its opening token to its closing one, as a `columns` node holding nothing
+ * but `column` nodes.
+ *
+ * The schema allows exactly that and `MarkdownParser` drops what the schema cannot hold, silently --
+ * so whatever the markdown has between the columns, a paragraph written outside any `::column`, is
+ * gathered into a column of its own rather than lost. A `::column` standing outside any `columns` is
+ * given one around it for the same reason: a column node has nowhere else it may go. Both change how
+ * the page lays out, which `verifyRoundTrip` reports when a page is converted, rather than letting it
+ * pass unnoticed.
+ *
+ * A column's `align` is its own attribute, the one the editor's buttons set; every other prop rides
+ * along in `blockAttrs`. An `align` naming no alignment there is dropped, as the renderer ignores it.
+ *
+ * @param {object[]} span The block's tokens, its opening and closing ones included.
+ */
+function normalizeColumns(span, source, config, containers) {
+  const [open] = span
+  const isSet = open.tag === 'columns'
+  const body = isSet ? span.slice(1, -1) : span
+  const out = [
+    token('md_columns_open', { meta: { blockAttrs: isSet ? attrObject(open.attrs) : null } })
+  ]
+
+  let loose = []
+  const flushLoose = () => {
+    if (loose.length > 0) {
+      out.push(token('md_column_open', { meta: { align: null, blockAttrs: null } }))
+      out.push(...normalize(loose, source, config, containers))
+      out.push(token('md_column_close'))
+      loose = []
+    }
+  }
+
+  for (let i = 0; i < body.length; i++) {
+    const tok = body[i]
+    if (tok.type !== 'mdc_block_open' || tok.tag !== 'column' || tok.level !== body[0].level) {
+      loose.push(tok)
+      continue
+    }
+    flushLoose()
+    // -> markdown-it gives a block's closing token the level of its opening one
+    let end = i + 1
+    while (
+      end < body.length &&
+      !(body[end].type === 'mdc_block_close' && body[end].level === tok.level)
+    ) {
+      end++
+    }
+    const align = tok.attrGet('align')
+    const rest = attrObject(tok.attrs?.filter(([name]) => name !== 'align'))
+    out.push(
+      token('md_column_open', {
+        meta: { align: COLUMN_ALIGNMENTS.includes(align) ? align : null, blockAttrs: rest }
+      })
+    )
+    out.push(...normalize(body.slice(i + 1, end), source, config, containers))
+    out.push(token('md_column_close'))
+    i = end
+  }
+  flushLoose()
+
+  out.push(token('md_columns_close'))
   return out
 }
 
@@ -517,6 +590,11 @@ const tokenSpecs = {
   mdc_container: {
     block: 'block_container',
     getAttrs: (tok) => ({ name: tok.meta.name, blockAttrs: tok.meta.blockAttrs })
+  },
+  md_columns: { block: 'columns', getAttrs: (tok) => ({ blockAttrs: tok.meta.blockAttrs }) },
+  md_column: {
+    block: 'column',
+    getAttrs: (tok) => ({ align: tok.meta.align, blockAttrs: tok.meta.blockAttrs })
   },
   mdc_atom: {
     node: 'block_component',

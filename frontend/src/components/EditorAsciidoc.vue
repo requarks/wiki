@@ -26,6 +26,11 @@
             t('editor.markup.insertTabset')
           }}</w-tooltip>
         </w-btn>
+        <w-btn icon="mdi:view-week" padding="sm sm" flat @click="insertColumns">
+          <w-tooltip anchor="center right" self="center left">{{
+            t('editor.markup.insertColumns')
+          }}</w-tooltip>
+        </w-btn>
         <w-btn icon="mdi:toy-brick-plus" padding="sm sm" flat @click="insertBlock">
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertBlock')
@@ -769,13 +774,40 @@ function selectFirstTabLabel(source, start) {
   if (!match) {
     return
   }
-  const [from, to] = match.indices[1]
+  selectWithinInsert(source, match.indices[1], start)
+}
+
+/**
+ * Select a stretch of markup that has just been inserted, given as offsets into that markup and where
+ * `insertBlockClb` says it began. The stretch must sit on one line.
+ */
+function selectWithinInsert(source, [from, to], start) {
   const lines = source.slice(0, from).split('\n')
   const lineNumber = start.lineNumber + lines.length - 1
   // -> Only the first line of the insert begins at the cursor's column; every later one begins at 1
   const column = (lines.length > 1 ? 1 : start.column) + lines.at(-1).length
   editor.setSelection(new Range(lineNumber, column, lineNumber, column + (to - from)))
   editor.revealLineInCenterIfOutsideViewport(lineNumber)
+}
+
+/**
+ * Two columns, with the first one's placeholder selected to be typed over.
+ *
+ * An example block holding an open block per column, as `layoutBlock` in `renderers/asciidoc.js`
+ * describes; the alignment is one of Asciidoctor's own roles on the column, `[.column.text-center]`.
+ * Not a block a site switches on, so nothing is asked of the server first.
+ */
+function insertColumns() {
+  const placeholders = [1, 2].map((index) => t('editor.markup.columnPlaceholder', { index }))
+  const source = [
+    '[.columns]',
+    '====',
+    placeholders.map((text) => ['[.column]', '--', text, '--'].join('\n')).join('\n\n'),
+    '===='
+  ].join('\n')
+  const start = insertBlockClb(source)
+  const from = source.indexOf(placeholders[0])
+  selectWithinInsert(source, [from, from + placeholders[0].length], start)
 }
 
 /** The block as this site describes it, or undefined for one it does not list. */

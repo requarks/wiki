@@ -517,6 +517,15 @@ export function insertNode(type, attrs = {}, content = null) {
 }
 
 /**
+ * A layout of empty columns, with the caret in the first. More are added from the layout's own
+ * header, so this only has to start somewhere useful.
+ */
+export function insertColumns(count = 2) {
+  const columns = Array.from({ length: count }, () => schema.nodes.column.createAndFill())
+  return insertNode(schema.nodes.columns, {}, columns)
+}
+
+/**
  * An empty definition list — one term and its definition — with the caret in the term.
  *
  * Built as nodes rather than parsed from markdown, unlike most of what the toolbar inserts: an empty

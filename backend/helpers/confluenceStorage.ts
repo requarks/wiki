@@ -382,7 +382,24 @@ export function storageToHtml(
   convertMacros($, ctx, losses)
   convertAdf($, losses)
 
-  // -> A page laid out in columns reads the same top to bottom, which is all markdown can do
+  /*
+    A page laid out in columns keeps them: a section of two or more cells becomes the markup
+    `::columns` renders, which `htmlToMarkdown` writes back as that. The cells come out equal in
+    width, since columns here have no widths -- a sidebar layout loses its proportions, not its
+    columns. A section of one cell is not a layout at all, and is unwrapped with the rest below.
+  */
+  $(tag('ac:layout-section')).each((_, section) => {
+    const cells = $(section).children(tag('ac:layout-cell'))
+    if (cells.length < 2) {
+      return
+    }
+    cells.each((_, cell) => {
+      $(cell).replaceWith($('<div class="column"></div>').append($(cell).contents()))
+    })
+    $(section).replaceWith($('<div class="columns"></div>').append($(section).contents()))
+  })
+
+  // -> Whatever is left of a layout reads the same top to bottom
   for (const name of ['ac:layout', 'ac:layout-section', 'ac:layout-cell']) {
     $(tag(name)).each((_, el) => {
       $(el).replaceWith($(el).contents())

@@ -26,7 +26,9 @@ import { lockedValues } from '@/helpers/blocks'
  *   - `blockSnippet(definition, nameContext)`: a whole new block, as a Monaco snippet.
  *
  * Answered from the definitions the editor already reads for its "Edit Block Parameters" lens, so a
- * block the site does not list gets nothing.
+ * block the site does not list gets nothing. A layout's props (`::column{align="…"}`) are answered from
+ * `layouts` instead, when `attributeContext` says the list is a layout's: those are the renderer's own
+ * and no site lists them.
  *
  * Call it during `setup`. Then `register()` once the editor exists, and `dispose()` with the editor.
  *
@@ -38,10 +40,12 @@ import { lockedValues } from '@/helpers/blocks'
  * @param {(text: string, line: number, column: number) => object|null} opts.nameContext
  * @param {(text: string, line: number, column: number) => object|null} opts.attributeContext
  * @param {(definition: object, context: object) => string} opts.blockSnippet
+ * @param {Array<object>} [opts.layouts] Layout definitions, shaped as a block's is: `block` and `props`.
  */
 export function useBlockCompletions({
   getEditor,
   getBlocks,
+  layouts = [],
   languageId,
   triggerCharacters,
   nameContext,
@@ -83,7 +87,9 @@ export function useBlockCompletions({
       return { suggestions: nameSuggestions(name, position) }
     }
     const context = attributeContext(text, position.lineNumber, position.column)
-    const definition = context && getBlocks().find((block) => block.block === context.block)
+    const definition =
+      context &&
+      (context.layout ? layouts : getBlocks()).find((block) => block.block === context.block)
     if (!definition?.props?.length) {
       return none
     }

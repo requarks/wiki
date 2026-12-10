@@ -45,6 +45,11 @@
             t('editor.markup.insertTabset')
           }}</w-tooltip>
         </w-btn>
+        <w-btn icon="mdi:view-week" padding="sm sm" flat @click="insertColumns">
+          <w-tooltip anchor="center right" self="center left">{{
+            t('editor.markup.insertColumns')
+          }}</w-tooltip>
+        </w-btn>
         <w-btn icon="mdi:toy-brick-plus" padding="sm sm" flat @click="insertBlock">
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertBlock')
@@ -414,6 +419,7 @@ import { usePreviewScrollSync } from '@/composables/previewScrollSync'
 import { useFenceCompletions } from '@/composables/fenceCompletions'
 import { useLinkCompletions } from '@/composables/linkCompletions'
 import { useBlockFolding } from '@/composables/blockFolding'
+import { useSetGuides } from '@/composables/setGuides'
 import { useImagePropertiesLens } from '@/composables/imagePropertiesLens'
 import { notify } from '@/composables/notify'
 import { useTableCellNavigation } from '@/composables/tableCellNavigation'
@@ -428,11 +434,16 @@ import {
   blockBodyAt,
   blockSnippet,
   blockValues,
+  columnAlign,
   findBlockContent,
   findBlockRegions,
   findBlocks,
+  findColumnSets,
+  findSetMembers,
+  withColumnAlign,
   writeBlockContent
 } from '@/helpers/markdownBlocks'
+import { COLUMN_ALIGNMENTS } from '@/renderers/modules/markdown-it-columns'
 import { findImages, imageValues, writeImage } from '@/helpers/markdownImages'
 import { findEditableTables, tableRowToAdd, tableWithColumnAdded } from '@/helpers/markdownTable'
 
@@ -616,9 +627,46 @@ const imageLens = useImagePropertiesLens({
   A block's name after `::block-`, and its parameters inside its braces. The hyphen is what ends
   `::block-`; a space begins the next attribute, a brace the first, and a quote a value.
 */
+/**
+ * The lenses over a column's opening line, in the order they are drawn, each with its title. Written
+ * out rather than built from `COLUMN_ALIGNMENTS`, so the keys can be found by searching for them.
+ */
+const COLUMN_ALIGN_LENSES = [
+  ['left', 'editor.markup.columnAlignLeft'],
+  ['center', 'editor.markup.columnAlignCenter'],
+  ['right', 'editor.markup.columnAlignRight'],
+  ['justify', 'editor.markup.columnAlignJustify']
+]
+
+// -> Which column of a `::columns` set, or which tab of a tabset, each line of the source is in
+const setGuides = useSetGuides({
+  getEditor: () => editor,
+  findSetMembers,
+  label: (member) =>
+    t(member.kind === 'tab' ? 'editor.markup.tabGuide' : 'editor.markup.columnGuide', {
+      index: member.index + 1,
+      count: member.count
+    })
+})
+
 const blockCompletions = useBlockCompletions({
   getEditor: () => editor,
   getBlocks: () => siteBlocks,
+  // -> A column's props, which are the renderer's own rather than a block a site lists
+  layouts: [
+    {
+      block: 'column',
+      props: [
+        {
+          name: 'align',
+          label: t('editor.markup.columnAlign'),
+          hint: t('editor.markup.columnAlignHint'),
+          type: 'select',
+          options: COLUMN_ALIGNMENTS
+        }
+      ]
+    }
+  ],
   languageId: 'markdown',
   triggerCharacters: ['-', ' ', '{', '"'],
   nameContext: blockNameContext,
@@ -1030,13 +1078,41 @@ function selectFirstTabLabel(markdown, start) {
   if (!match) {
     return
   }
-  const [from, to] = match.indices[1]
+  selectWithinInsert(markdown, match.indices[1], start)
+}
+
+/**
+ * Select a stretch of markup that has just been inserted, given as offsets into that markup and where
+ * `insertBlockClb` says it began. The stretch must sit on one line.
+ */
+function selectWithinInsert(markdown, [from, to], start) {
   const lines = markdown.slice(0, from).split('\n')
   const lineNumber = start.lineNumber + lines.length - 1
   // -> Only the first line of the insert begins at the cursor's column; every later one begins at 1
   const column = (lines.length > 1 ? 1 : start.column) + lines.at(-1).length
   editor.setSelection(new Range(lineNumber, column, lineNumber, column + (to - from)))
   editor.revealLineInCenterIfOutsideViewport(lineNumber)
+}
+
+/**
+ * Two columns, with the first one's placeholder selected to be typed over.
+ *
+ * Written out here rather than built from a block definition, because columns are not a block: there
+ * is nothing for a site to switch off and nothing to load -- see `renderers/modules/markdown-it-columns.js`.
+ * Spelled the way the Visual editor writes them -- fences that meet on consecutive lines, a column's
+ * content set apart from its fences by blank lines -- so a page does not change shape when it moves
+ * between the two.
+ */
+function insertColumns() {
+  const placeholders = [1, 2].map((index) => t('editor.markup.columnPlaceholder', { index }))
+  const markdown = [
+    ':::columns',
+    ...placeholders.flatMap((text) => ['::column', '', text, '', '::']),
+    ':::'
+  ].join('\n')
+  const start = insertBlockClb(markdown)
+  const from = markdown.indexOf(placeholders[0])
+  selectWithinInsert(markdown, [from, from + placeholders[0].length], start)
 }
 
 function insertTable() {
@@ -1113,6 +1189,55 @@ function addTableColumn(line) {
     }
   ])
   editor.setPosition(new Position(result.caret.line, result.caret.column))
+  editor.focus()
+}
+
+/**
+ * A column added at the end of a `columns` block -- what the lens over one does -- with its
+ * placeholder selected to be typed over.
+ *
+ * Looked up again by its opening line, for the reason `editTable` gives. Written with the fence the
+ * set's own columns use, straight above the set's closing fence, as `insertColumns` writes one.
+ */
+function addColumn(line) {
+  const model = editor.getModel()
+  const set = findColumnSets(model.getValue()).find((entry) => entry.line === line)
+  if (!set) {
+    return
+  }
+  const placeholder = t('editor.markup.columnPlaceholder', { index: set.count + 1 })
+  editor.executeEdits('columns', [
+    {
+      range: new Range(set.closeLine, 1, set.closeLine, 1),
+      text: `${set.childFence}column\n\n${placeholder}\n\n${set.childFence}\n`
+    }
+  ])
+  const placeholderLine = set.closeLine + 2
+  editor.setSelection(new Range(placeholderLine, 1, placeholderLine, placeholder.length + 1))
+  editor.revealLineInCenterIfOutsideViewport(placeholderLine)
+  editor.focus()
+}
+
+/**
+ * A column's alignment, set from the lenses over its opening line -- or taken away, when the lens
+ * picked is the alignment it already has, which puts the column back to the page's own.
+ *
+ * Only that line is rewritten (`withColumnAlign`), and only if it is still a column's opening line:
+ * a lens carries the line it was drawn on, which an edit since may have moved.
+ */
+function setColumnAlign(line, align) {
+  const model = editor.getModel()
+  if (line > model.getLineCount()) {
+    return
+  }
+  const source = model.getLineContent(line)
+  const written = withColumnAlign(source, columnAlign(source) === align ? null : align)
+  if (written === null || written === source) {
+    return
+  }
+  editor.executeEdits('columns', [
+    { range: new Range(line, 1, line, model.getLineMaxColumn(line)), text: written }
+  ])
   editor.focus()
 }
 
@@ -2193,6 +2318,10 @@ onMounted(async () => {
   const editBlockContentCommand = editor.addCommand(0, (_accessor, line, block) =>
     editBlockContent(line, block)
   )
+  const addColumnCommand = editor.addCommand(0, (_accessor, line) => addColumn(line))
+  const setColumnAlignCommand = editor.addCommand(0, (_accessor, line, align) =>
+    setColumnAlign(line, align)
+  )
   blockLensProvider = monaco.languages.registerCodeLensProvider('markdown', {
     provideCodeLenses(model) {
       const text = model.getValue()
@@ -2224,12 +2353,45 @@ onMounted(async () => {
           })
         }
       }
+      /*
+        The four alignments over each column, the one it has marked: picking that one again takes it
+        away. From the line itself rather than the parse, so the mark is what the source says.
+      */
+      const lines = text.split('\n')
+      for (const member of findSetMembers(text)) {
+        if (member.kind !== 'column') {
+          continue
+        }
+        const current = columnAlign(lines[member.line - 1] ?? '')
+        for (const [align, key] of COLUMN_ALIGN_LENSES) {
+          lenses.push({
+            range: new Range(member.line, 1, member.line, 1),
+            command: {
+              id: setColumnAlignCommand,
+              title: `${align === current ? '$(check) ' : ''}${t(key)}`,
+              arguments: [member.line, align]
+            }
+          })
+        }
+      }
+      // -> "Add Column" over a set of columns, which is a layout and so never among `findBlocks`
+      for (const set of findColumnSets(text)) {
+        lenses.push({
+          range: new Range(set.line, 1, set.line, 1),
+          command: {
+            id: addColumnCommand,
+            title: t('editor.markup.addColumn'),
+            arguments: [set.line]
+          }
+        })
+      }
       return { lenses, dispose() {} }
     }
   })
 
   // -> Block names and parameters, code fence attributes and HTML tags, as they are typed
   blockCompletions.register()
+  setGuides.register()
   fenceCompletions.register()
   tagCompletions.register()
   linkCompletions.register()
@@ -2509,6 +2671,7 @@ onBeforeUnmount(() => {
   tableLensProvider?.dispose()
   blockLensProvider?.dispose()
   blockCompletions.dispose()
+  setGuides.dispose()
   fenceCompletions.dispose()
   tagCompletions.dispose()
   linkCompletions.dispose()
@@ -2547,6 +2710,7 @@ function notImplemented() {
 
 <style lang="scss">
 @use 'sass:color';
+@use 'sass:list';
 @use '@/css/_bricks.scss' as *;
 
 $editor-height: calc(100vh - 64px - 96px);
@@ -2839,5 +3003,96 @@ $editor-height-mobile: calc(100vh - 112px - 16px);
     align-items: center;
     padding: 12px 0;
   }
+}
+
+/*
+  Which member of a set a line is in -- a column of a `::columns` block, a tab of a tabset. See
+  `useSetGuides`, which puts these classes on Monaco's line decorations and on the label after each
+  member's opening fence.
+
+  One hue per member of a set, as many as `HUES` there, picked to stand apart on the editor's
+  near-black and from the tokens the theme colours. The kind is told by shape instead: a column's
+  guide is a solid bar with rounded ends, a tab's a thinner bracket with a tick at each end.
+
+  The guide is drawn rather than being the element itself, since Monaco sizes that element to the
+  whole decorations lane. Its first and last lines carry `--start` and `--end`, which stop it a pixel
+  short so that one member's guide ending does not run into the next one's starting.
+*/
+$set-guide-hues: #4fc3f7, #ffb74d, #81c784, #f06292, #4db6ac, #ba68c8;
+
+@for $index from 1 through list.length($set-guide-hues) {
+  .set-guide--hue-#{$index - 1} {
+    --set-guide-hue: #{list.nth($set-guide-hues, $index)};
+  }
+}
+
+.set-guide::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /*
+    Clear of the line numbers, which end where the lane begins. The lane is 26px with folding on --
+    Monaco's 10 for decorations and 16 for the fold arrow, which is centred in it -- so the first
+    guide stays left of an arrow. A nested member's guide, a step further in, may meet an arrow's edge
+    on the rare line that carries both.
+  */
+  left: 4px;
+  box-sizing: border-box;
+}
+
+.set-guide--start::before {
+  top: 1px;
+}
+
+.set-guide--end::before {
+  bottom: 1px;
+}
+
+.set-guide--depth-1::before {
+  left: 8px;
+}
+
+.set-guide--depth-2::before {
+  left: 12px;
+}
+
+/* -> A column: a solid bar, its ends rounded */
+.set-guide--column::before {
+  width: 3px;
+  background-color: var(--set-guide-hue);
+}
+
+.set-guide--column.set-guide--start::before {
+  border-top-left-radius: 1.5px;
+  border-top-right-radius: 1.5px;
+}
+
+.set-guide--column.set-guide--end::before {
+  border-bottom-left-radius: 1.5px;
+  border-bottom-right-radius: 1.5px;
+}
+
+/* -> A tab: a bracket, a thinner stroke with a tick out to the right at each end */
+.set-guide--tab::before {
+  width: 5px;
+  border-left: 2px solid var(--set-guide-hue);
+}
+
+.set-guide--tab.set-guide--start::before {
+  border-top: 2px solid var(--set-guide-hue);
+}
+
+.set-guide--tab.set-guide--end::before {
+  border-bottom: 2px solid var(--set-guide-hue);
+}
+
+/* -> Under the editor, or the token colour Monaco puts on every span of a line wins */
+.monaco-editor .set-guide-label {
+  color: var(--set-guide-hue);
+  /* -> Smaller than the source it trails. Safe at the end of a line, where no caret position comes after it */
+  font-size: 0.85em;
+  font-style: italic;
+  opacity: 0.75;
 }
 </style>

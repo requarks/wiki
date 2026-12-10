@@ -1,6 +1,8 @@
 import { TextSelection } from 'prosemirror-state'
 
+import { BUNDLED_ICONS } from '@/assets/icons.generated'
 import { twemojiHtml } from '@/renderers/markdown'
+import { columnAlignClass } from '@/renderers/modules/markdown-it-columns'
 import { fileSrc } from '@/renderers/shared'
 import { sanitizeRender } from '@/helpers/sanitizeRender'
 
@@ -610,6 +612,240 @@ class TabsetView {
 
   stopEvent(event) {
     return this.strip.contains(event.target)
+  }
+}
+
+/**
+ * The alignments a column offers, in the order its buttons are drawn, each with its icon -- written
+ * out literally so `scripts/generate-icons.mjs` bundles them.
+ */
+const COLUMN_ALIGN_BUTTONS = [
+  { align: 'left', icon: 'mdi:format-align-left', label: 'editor.visual.columns.alignLeft' },
+  { align: 'center', icon: 'mdi:format-align-center', label: 'editor.visual.columns.alignCenter' },
+  { align: 'right', icon: 'mdi:format-align-right', label: 'editor.visual.columns.alignRight' },
+  {
+    align: 'justify',
+    icon: 'mdi:format-align-justify',
+    label: 'editor.visual.columns.alignJustify'
+  }
+]
+
+/** A bundled icon as an SVG element, for chrome drawn outside Vue -- see `helpers/renderedContent.js`. */
+function iconElement(name) {
+  const icon = BUNDLED_ICONS[name]
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', `0 0 ${icon?.width ?? 24} ${icon?.height ?? 24}`)
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('focusable', 'false')
+  svg.innerHTML = icon?.body ?? ''
+  return svg
+}
+
+/** A button in a column's bar: an icon, a tooltip, and no stealing of the selection. */
+function columnButton({ icon, title, className, onClick }) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = className
+  button.title = title
+  button.setAttribute('aria-label', title)
+  button.append(iconElement(icon))
+  button.addEventListener('mousedown', (event) => event.preventDefault())
+  button.addEventListener('click', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    onClick()
+  })
+  return button
+}
+
+/**
+ * A page laid out in columns: a labelled frame round the grid, whose header adds a column or takes
+ * the layout away.
+ *
+ * The grid itself is `contentDOM`, carrying the very `columns` class the page renders, so the content
+ * stylesheet lays the columns out here exactly as it does on the page. Each column is a `ColumnView`.
+ */
+class ColumnsView {
+  constructor(node, view, getPos, context) {
+    this.node = node
+    this.view = view
+    this.getPos = getPos
+    this.context = context
+
+    this.dom = document.createElement('div')
+    this.dom.className = 'visual-columns'
+    this.header = this.buildHeader()
+    this.contentDOM = document.createElement('div')
+    this.contentDOM.className = 'columns'
+    this.dom.append(this.header, this.contentDOM)
+  }
+
+  buildHeader() {
+    const { t } = this.context
+    return blockHeader({
+      name: t('editor.visual.columns.name'),
+      attrs: this.node.attrs.blockAttrs,
+      actions: [
+        {
+          label: t('editor.visual.columns.add'),
+          title: t('editor.visual.columns.addHint'),
+          run: () => this.addColumn()
+        },
+        {
+          label: t('editor.visual.block.remove'),
+          title: t('editor.visual.columns.removeHint'),
+          run: () => this.unwrap()
+        }
+      ]
+    })
+  }
+
+  /** A new empty column at the end, with the caret in it. */
+  addColumn() {
+    const pos = this.getPos()
+    const column = schema.nodes.column.createAndFill()
+    if (pos === undefined || !column) {
+      return
+    }
+    const end = pos + this.node.nodeSize - 1
+    const tr = this.view.state.tr.insert(end, column)
+    tr.setSelection(TextSelection.near(tr.doc.resolve(end + 2)))
+    this.view.dispatch(tr.scrollIntoView())
+    this.view.focus()
+  }
+
+  /** The layout gone and its content kept, every column's in turn, one after the other. */
+  unwrap() {
+    const pos = this.getPos()
+    if (pos === undefined) {
+      return
+    }
+    const content = []
+    this.node.forEach((column) => column.forEach((block) => content.push(block)))
+    this.view.dispatch(this.view.state.tr.replaceWith(pos, pos + this.node.nodeSize, content))
+    this.view.focus()
+  }
+
+  update(node) {
+    if (node.type !== this.node.type) {
+      return false
+    }
+    const changed =
+      JSON.stringify(node.attrs.blockAttrs) !== JSON.stringify(this.node.attrs.blockAttrs)
+    this.node = node
+    if (changed) {
+      const header = this.buildHeader()
+      this.header.replaceWith(header)
+      this.header = header
+    }
+    return true
+  }
+
+  ignoreMutation(mutation) {
+    return this.header.contains(mutation.target)
+  }
+
+  stopEvent(event) {
+    return this.header.contains(event.target)
+  }
+}
+
+/**
+ * One column: a bar of alignment buttons over its content, and a button that removes it.
+ *
+ * The content is `contentDOM`, carrying the `column` class and the alignment's class as the page
+ * renders them, so a column set to justify is justified while it is being written. The bar sits
+ * outside it, so its buttons are never aligned with the text.
+ *
+ * The remove button deletes the column and what it holds, as removing a tab does; the stylesheet
+ * hides it on a column with no siblings, where taking the column away is taking the layout away --
+ * which the frame's own Remove does, keeping the content.
+ */
+class ColumnView {
+  constructor(node, view, getPos, context) {
+    this.node = node
+    this.view = view
+    this.getPos = getPos
+    this.context = context
+
+    this.dom = document.createElement('div')
+    this.dom.className = 'visual-column'
+    this.bar = document.createElement('div')
+    this.bar.className = 'visual-column-bar'
+    this.bar.contentEditable = 'false'
+    this.contentDOM = document.createElement('div')
+    this.dom.append(this.bar, this.contentDOM)
+    this.render()
+  }
+
+  render() {
+    const { t } = this.context
+    const current = this.node.attrs.align
+    this.contentDOM.className = ['column', columnAlignClass(current)].filter(Boolean).join(' ')
+
+    const buttons = COLUMN_ALIGN_BUTTONS.map(({ align, icon, label }) => {
+      const button = columnButton({
+        icon,
+        title: t(label),
+        className: `visual-column-action${align === current ? ' is-active' : ''}`,
+        // -> The alignment that is set, pressed again, goes back to the page's own
+        onClick: () => this.setAlign(align === current ? null : align)
+      })
+      button.setAttribute('aria-pressed', String(align === current))
+      return button
+    })
+    const remove = columnButton({
+      icon: 'mdi:close',
+      title: t('editor.visual.columns.removeColumnHint'),
+      className: 'visual-column-action visual-column-remove',
+      onClick: () => this.remove()
+    })
+    this.bar.replaceChildren(...buttons, remove)
+  }
+
+  setAlign(align) {
+    const pos = this.getPos()
+    if (pos === undefined) {
+      return
+    }
+    this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, null, { ...this.node.attrs, align }))
+    this.view.focus()
+  }
+
+  remove() {
+    const pos = this.getPos()
+    if (pos === undefined) {
+      return
+    }
+    this.view.dispatch(this.view.state.tr.delete(pos, pos + this.node.nodeSize))
+    this.view.focus()
+  }
+
+  update(node) {
+    if (node.type !== this.node.type) {
+      return false
+    }
+    const changed = node.attrs.align !== this.node.attrs.align
+    this.node = node
+    if (changed) {
+      this.render()
+    }
+    return true
+  }
+
+  /*
+    The bar is chrome. So is the class an alignment puts on `contentDOM`: it is set here, from the
+    node, and is not an edit for ProseMirror to read back.
+  */
+  ignoreMutation(mutation) {
+    return (
+      this.bar.contains(mutation.target) ||
+      (mutation.type === 'attributes' && mutation.target === this.contentDOM)
+    )
+  }
+
+  stopEvent(event) {
+    return this.bar.contains(event.target)
   }
 }
 
@@ -1314,6 +1550,8 @@ export function createNodeViews(context) {
       }
       return new BlockContainerView(node, view, getPos, context)
     },
+    columns: (node, view, getPos) => new ColumnsView(node, view, getPos, context),
+    column: (node, view, getPos) => new ColumnView(node, view, getPos, context),
     code_block: (node, view, getPos) => new CodeBlockView(node, view, getPos, context),
     alert: (node, view, getPos) => new AlertView(node, view, getPos, context),
     definition_list: (node, view, getPos) => new DefinitionListView(node, view, getPos, context),

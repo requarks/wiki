@@ -1320,6 +1320,83 @@
   }
 
   // ---------------------------------------------------------------------------
+  // COLUMNS
+  // ---------------------------------------------------------------------------
+
+  /*
+    `::columns` holding `::column` blocks, which `renderers/modules/markdown-it-columns.js` renders
+    as these two plain `<div>`s -- and AsciiDoc's `[.columns]` example block, which
+    `renderers/asciidoc.js` renders the same way. A layout, not a component: this is all of it.
+
+    As many equal tracks as there are columns, each `minmax(0, 1fr)` rather than `1fr`, whose minimum
+    is the content's own: a code block or a table wider than its share would otherwise push its column
+    wider and squeeze the others, where it should scroll inside its own as it does in the article.
+
+    The tracks are implicit, laid out by `grid-auto-flow: column`, so a column added or taken away
+    needs nothing here to change -- and the editor's own wrapper round each column (see
+    `_visual-editor.scss`) is a track the same way the column is on the page.
+  */
+  .columns {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    column-gap: 2rem;
+    margin: 0 0 1.15em;
+
+    /*
+      Stacked on a phone, in source order, which is the order the page reads in anywhere that does not
+      know about columns at all. Side by side, three columns there would be a word or two to a line.
+    */
+    @media (max-width: $breakpoint-xs-max) {
+      grid-auto-flow: row;
+      grid-auto-columns: auto;
+      row-gap: 1.15em;
+    }
+  }
+
+  /*
+    A column's top and bottom are the grid's, not its first and last blocks': without this a column
+    opening with a heading starts a heading's margin lower than the one beside it opening with a
+    paragraph, and the two never line up.
+  */
+  .column {
+    > :first-child {
+      margin-top: 0;
+    }
+
+    > :last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  /*
+    The alignment a column's `align` prop names. Inherited by everything in the column, as the author
+    asked -- except code, whose lines are meant to start where they start: a centred listing is not
+    one anybody wants.
+  */
+  .column-align-left {
+    text-align: left;
+  }
+
+  .column-align-center {
+    text-align: center;
+  }
+
+  .column-align-right {
+    text-align: right;
+  }
+
+  /* -> Hyphenated, or a narrow column of justified text opens rivers between its words */
+  .column-align-justify {
+    text-align: justify;
+    hyphens: auto;
+  }
+
+  .column[class*='column-align-'] pre {
+    text-align: start;
+  }
+
+  // ---------------------------------------------------------------------------
   // QUOTES AND ADMONITIONS
   // ---------------------------------------------------------------------------
 

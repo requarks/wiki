@@ -20,6 +20,7 @@ import mdBlockquoteAuthor from './modules/blockquote-author'
 import mdWikiLinks from './modules/markdown-it-wikilinks'
 import mdInlineMath from './modules/markdown-it-inline-math'
 import mdInlineBlocks from './modules/markdown-it-inline-blocks'
+import mdColumns from './modules/markdown-it-columns'
 import twemoji from '@twemoji/api'
 
 // -> Relative, like this file's other in-repo imports: it is also reachable from the headless
@@ -440,6 +441,9 @@ export class MarkdownRenderer {
       rule, so it is added after that rule exists.
     */
     this.md.use(mdInlineBlocks)
+
+    // -> `::columns` / `::column{align="…"}`, drawn as plain `<div>`s rather than as elements -- see the module
+    this.md.use(mdColumns)
 
     /*
       MultiMarkdown tables: multi-line cells, `^^` rowspans, and a table with no header row.

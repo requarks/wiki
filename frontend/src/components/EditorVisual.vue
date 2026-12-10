@@ -31,6 +31,11 @@
             t('editor.markup.insertTabset')
           }}</w-tooltip>
         </w-btn>
+        <w-btn icon="mdi:view-week" padding="sm sm" flat @click="insertColumns">
+          <w-tooltip anchor="center right" self="center left">{{
+            t('editor.markup.insertColumns')
+          }}</w-tooltip>
+        </w-btn>
         <w-btn icon="mdi:toy-brick-plus" padding="sm sm" flat @click="insertBlock">
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertBlock')
@@ -520,6 +525,7 @@ import 'prosemirror-gapcursor/style/gapcursor.css'
 import { createVisualEditor } from '@/editor/visual'
 import { readFencedBody, writeFencedBody } from '@/editor/visual/blockBody'
 import {
+  insertColumns as insertColumnsCommand,
   insertDefinitionList as insertDefinitionListCommand,
   insertNode,
   findTable,
@@ -922,6 +928,15 @@ function slashItems() {
       keywords: ['hr', 'divider', 'line', 'separator', 'rule'],
       run: insertHorizontalBar
     },
+    // -> Ahead of Table, whose keywords include `columns` too: `/columns` should pick this
+    {
+      key: 'columns',
+      icon: 'mdi:view-column-outline',
+      title: t('editor.visual.slash.columns'),
+      description: t('editor.visual.slash.columnsHint'),
+      keywords: ['columns', 'layout', 'side by side', 'split'],
+      run: insertColumns
+    },
     {
       key: 'table',
       icon: 'mdi:table-large-plus',
@@ -1283,6 +1298,10 @@ function insertCodeBlock(language) {
 
 function insertTable() {
   run(insertTableCommand(3, 3))
+}
+
+function insertColumns() {
+  run(insertColumnsCommand(2))
 }
 
 function insertHorizontalBar() {
