@@ -50,7 +50,7 @@ import {
   splitLocalePath,
   stripPageExtension
 } from './helpers/common.ts'
-import { corsOrigin } from './helpers/security.ts'
+import { corsOrigin, privateCacheControl } from './helpers/security.ts'
 
 const nanoid = customAlphabet('1234567890abcdef', 10)
 
@@ -102,6 +102,32 @@ function isServerUrl(urlPath: string): boolean {
     return segments[3] === 'avatar'
   }
   return SERVER_ROUTE_SEGMENTS.has(segments[1] ?? '')
+}
+
+/** The session cookie's name. */
+const SESSION_COOKIE = 'wikiSession'
+
+/**
+ * The URLs served without the session: the same bytes for everyone, cached hard, and read by nothing
+ * that asks who the requester is — the frontend's build, the icons, the compiled blocks, a site's
+ * logo, favicon and login background, and the two root files no maintenance mode refuses.
+ *
+ * Not for the cost alone, though it is most of what a page load asks for and the session is a row
+ * read and written per request. These are exactly the responses a shared cache stores, and a session
+ * cookie travelling with one is handed to everyone the cache answers after (see
+ * `privateCacheControl`). Kept out of the session entirely, they never carry one in the first place.
+ *
+ * Nothing on this list may read the session: it sees a requester with none. `sitemap.xml` is absent
+ * for that reason — a restricted site's maintenance hook decides from the session whether to answer it.
+ */
+const SESSIONLESS_ROUTE_SEGMENTS = new Set(['_assets', '_blocks', '_icons', '_site'])
+const SESSIONLESS_ROOT_FILES = new Set(['/favicon.ico', '/robots.txt'])
+
+function isSessionlessUrl(urlPath: string): boolean {
+  return (
+    SESSIONLESS_ROOT_FILES.has(urlPath) ||
+    SESSIONLESS_ROUTE_SEGMENTS.has(urlPath.split('/')[1] ?? '')
+  )
 }
 
 if (!semver.satisfies(process.version, '>=26')) {
@@ -466,9 +492,22 @@ async function initHTTPServer() {
     secret: WIKI.config.auth.secret,
     hook: 'onRequest'
   })
+
+  // -> Between the cookie and session plugins: with its cookie gone, the session plugin finds a
+  //    requester with no session, reads no row, saves nothing and sets no cookie. See
+  //    `isSessionlessUrl`. It only ever takes a session away, never lends one
+  app.addHook('onRequest', async (req) => {
+    if (
+      req.cookies[SESSION_COOKIE] !== undefined &&
+      isSessionlessUrl(req.raw.url!.split('?')[0]!)
+    ) {
+      delete req.cookies[SESSION_COOKIE]
+    }
+  })
+
   app.register(fastifySession, {
     secret: WIKI.config.auth.secret,
-    cookieName: 'wikiSession',
+    cookieName: SESSION_COOKIE,
     cookie: {
       httpOnly: true,
       maxAge: SESSION_MAX_AGE_DAYS * 24 * 60 * 60 * 1000,
@@ -525,6 +564,21 @@ async function initHTTPServer() {
         }
       }
     }
+  })
+
+  /*
+    Nothing that sets a cookie may be stored by a shared cache — see `privateCacheControl`. The
+    session plugin re-issues its cookie on every response to a request that brought one (`rolling`),
+    so this is most responses to a signed-in browser, redirects included.
+
+    After the session plugin, since `addHook` keeps registration order and its `onSend` is what sets
+    the session cookie; a route's own cookies and `Cache-Control` are set by its handler, earlier still.
+  */
+  app.addHook('onSend', async (_req, reply, payload) => {
+    if (reply.hasHeader('set-cookie')) {
+      reply.header('Cache-Control', privateCacheControl(reply.getHeader('cache-control')))
+    }
+    return payload
   })
 
   // ----------------------------------------

@@ -109,8 +109,10 @@ class Sessions {
    * -- a browser closed, a cookie expired. Anonymous requests leave rows too, since unlocking a
    * password-protected page or starting a passkey or SSO login writes to the session.
    *
-   * The cookie is re-issued and the row saved on every request (`rolling`), so `updatedAt` is when
-   * the session was last used, and past the cutoff no browser holds a cookie for it any more. One
+   * The cookie is re-issued and the row saved on every request (`rolling`) — all but those to the
+   * static asset paths, which are served without the session (`isSessionlessUrl` in `index.ts`) — so
+   * `updatedAt` is when the session was last used, and past the cutoff no browser holds a cookie for
+   * it any more. One
    * presented regardless would be treated as expired by @fastify/session anyway.
    *
    * @returns How many sessions were deleted.
