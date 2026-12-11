@@ -1,0 +1,27 @@
+diff --git a/node_modules/monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js b/node_modules/monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js
+index db49a74..50f90e4 100644
+--- a/node_modules/monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js
++++ b/node_modules/monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js
+@@ -20,6 +20,7 @@ import { basename } from '../../../base/common/resources.js';
+ import Severity from '../../../base/common/severity.js';
+ import { format } from '../../../base/common/strings.js';
+ import { URI } from '../../../base/common/uri.js';
++import { SnippetParser } from '../../contrib/snippet/browser/snippetParser.js';
+ import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
+ import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
+ import { IAccessibilitySignalService } from '../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
+@@ -537,7 +538,13 @@ let StandaloneBulkEditService = class StandaloneBulkEditService {
+                 array = [];
+                 textEdits.set(model, array);
+             }
+-            array.push(EditOperation.replaceMove(Range.lift(edit.textEdit.range), edit.textEdit.text));
++            // Wiki.js patch: an edit marked `insertAsSnippet` carries snippet syntax (paste and drop edits
++            // always do -- `<escaped text>$0`). Resolve it to the text it stands for rather than inserting
++            // the syntax itself. See frontend/patches/README.md.
++            const text = edit.textEdit.insertAsSnippet
++                ? new SnippetParser().parse(edit.textEdit.text).toString()
++                : edit.textEdit.text;
++            array.push(EditOperation.replaceMove(Range.lift(edit.textEdit.range), text));
+         }
+         let totalEdits = 0;
+         let totalFiles = 0;

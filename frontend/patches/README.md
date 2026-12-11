@@ -74,3 +74,37 @@ A 2.x line is published under a different package name, `@y/prosemirror` (only a
 prerelease as of November 2026). Moving to it means changing the import in `collab.js` and checking its
 API, not just bumping a version. Check whether it handles marks on non-text nodes before carrying this
 patch over.
+
+## `monaco-editor+0.58.0.patch`: `$0` after a pasted or dropped URL
+
+**File:** `node_modules/monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js`. This is
+the ESM build, which the `import` export resolves to. The `min/` and `dev/` builds are not patched, and
+nothing in the app loads them.
+
+**Symptom.** In every Monaco editor (Markdown, AsciiDoc, a block's code), text inserted by Monaco's
+paste-as or drop-into-editor feature comes out with a literal `$0` on the end, and with a backslash
+before any `$`, `}` or `\` in it: `https://example.com/$0`. Dropping a link or text dragged in from
+another page does it every time. Pasting does it only when the clipboard also carries `text/uri-list`,
+which depends on the browser, the OS and where the URL was copied from. A plain-text paste takes
+Monaco's ordinary paste path and is unaffected, which is why it is hard to reproduce by pasting.
+
+**Cause.** Paste and drop edits are built by `createCombinedWorkspaceEdit`
+(`contrib/dropOrPasteInto/browser/edit.js`) as a snippet, `SnippetParser.escape(text) + '$0'`, marked
+`insertAsSnippet: true`, and handed to the bulk edit service. VS Code's service expands the snippet. The
+standalone one, `StandaloneBulkEditService.apply`, ignores `insertAsSnippet` and inserts the snippet
+source as text.
+
+**What the patch does.** When an edit is marked `insertAsSnippet`, `apply` parses it with
+`SnippetParser` and inserts the resolved text (`parse(text).toString()`). `replaceMove` leaves the cursor
+at the end of it, which is where the `$0` asked for it to be. Tab stops in a snippet with more than one
+are not offered, only their text inserted; no paste or drop provider here produces one.
+
+### Upgrading monaco-editor
+
+1. Bump the version and run `npm install`. The install stops at the patch.
+2. If the new release's `StandaloneBulkEditService.apply` handles `edit.textEdit.insertAsSnippet`,
+   delete this patch and its section here. If no other patch is left, remove the `postinstall` script
+   and the `patch-package` devDependency as well.
+3. Otherwise, make the same change in the new file (the patch file shows it in full), run
+   `npx patch-package monaco-editor`, delete the old patch file and update the section heading above.
+4. Drag a link from another tab into the Markdown editor: it should land without a `$0`.
