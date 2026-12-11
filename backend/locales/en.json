@@ -1093,7 +1093,7 @@
   "admin.mcp.group.suggest": "Suggest Edits",
   "admin.mcp.groupHint.assets": "List and read uploaded files and images, and upload new ones.",
   "admin.mcp.groupHint.comments": "Read a page's discussion, and post comments that flag a problem.",
-  "admin.mcp.groupHint.destructive": "Move pages and send them to the recycle bin. A reorganisation rather than a contribution.",
+  "admin.mcp.groupHint.destructive": "Move pages, send them to the recycle bin, and remove the empty folders left behind. A reorganisation rather than a contribution.",
   "admin.mcp.groupHint.discover": "Full-text search, browsing the tree, tags and recent changes.",
   "admin.mcp.groupHint.edit": "Create pages and correct existing ones, with a reason recorded on every change.",
   "admin.mcp.groupHint.glossary": "Look up terms, and define new ones.",

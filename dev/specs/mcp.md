@@ -162,7 +162,7 @@ contributions list, and `mcp:read` hiding every write tool from a token that hol
 | Piece                                                                     | Where                                                                                                                                                                                                                         |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list_assets`, `get_asset` (images as MCP image content), `upload_asset`  | `mcp/tools/assets.ts`; `ImageContent` in `mcp/tool.ts`; raw bodies through `callApi`                                                                                                                                          |
-| `move_page`, `delete_page`                                                | `mcp/tools/destructive.ts`                                                                                                                                                                                                    |
+| `move_page`, `delete_page`, `delete_folder`                               | `mcp/tools/destructive.ts`                                                                                                                                                                                                    |
 | The OAuth authorization server: discovery, registration, authorize, token | `controllers/oauth.ts`, `models/oauth.ts`; `oauthClients` and `oauthCodes`, and `clientId` / `refreshHash` on `personalTokens` (migration `mcp`); `.well-known` in `RESERVED_ROOT_FILES`, `_oauth` in `SERVER_ROUTE_SEGMENTS` |
 | The consent screen                                                        | `pages/OAuthConsent.vue` at `/_authorize`; `GET`/`POST /oauth/authorize` in `api/oauth.ts`                                                                                                                                    |
 | Grant tokens confined to `/_mcp`                                          | `oauthClientId` on `ApiKeyIdentity`; the bearer hook in `index.ts`                                                                                                                                                            |
@@ -506,22 +506,22 @@ Four things decide whether a call goes through, and they are asked in this order
 
 ### 5.2 The tools
 
-| Group         | Tools                                                                 | Scope              | Page permission                                            | Default |
-| ------------- | --------------------------------------------------------------------- | ------------------ | ---------------------------------------------------------- | ------- |
-| `discover`    | `search_pages`, `browse_tree`, `list_tags`, `recent_changes`          | `pages:read`       | `read:pages`                                               | on      |
-| `pages`       | `get_page`; `get_page_links`, `get_backlinks`                         | `pages:read`       | `read:pages`, `read:source` for the source                 | on      |
-| `history`     | `list_versions`, `get_version`, `diff_versions`                       | `pages:read`       | `read:history`                                             | on      |
-| `glossary`    | `lookup_term`, `list_terms`                                           | `glossary:read`    | `read:glossary`                                            | on      |
-|               | `define_term`, `update_term`                                          | `glossary:write`   | `manage:glossary`                                          |         |
-| `navigation`  | `get_navigation`                                                      | `navigation:read`  | `read:pages`; `manage:navigation` in full                  | on      |
-|               | `update_navigation`                                                   | `navigation:write` | `manage:navigation`, at the menu's owner too for its items |         |
-| `comments`    | `list_comments`                                                       | `comments:read`    | `read:comments`                                            | on      |
-|               | `post_comment`, with optional annotations                             | `comments:write`   | `write:comments`                                           |         |
-| `suggest`     | `suggest_edit` through the approvals flow                             | `approvals:write`  | the site's approval rules                                  | on      |
-| `edit`        | `create_page`, `update_page`                                          | `pages:write`      | `write:pages`, `write:tags` for tags                       | on      |
-| `assets`      | `list_assets`, `get_asset` — images as MCP image content, size-capped | `assets:read`      | `read:assets`                                              | off     |
-|               | `upload_asset`                                                        | `assets:write`     | `write:assets`                                             |         |
-| `destructive` | `move_page`, `delete_page` (to the recycle bin)                       | `pages:write`      | `manage:pages`, `delete:pages`                             | off     |
+| Group         | Tools                                                                         | Scope              | Page permission                                            | Default |
+| ------------- | ----------------------------------------------------------------------------- | ------------------ | ---------------------------------------------------------- | ------- |
+| `discover`    | `search_pages`, `browse_tree`, `list_tags`, `recent_changes`                  | `pages:read`       | `read:pages`                                               | on      |
+| `pages`       | `get_page`; `get_page_links`, `get_backlinks`                                 | `pages:read`       | `read:pages`, `read:source` for the source                 | on      |
+| `history`     | `list_versions`, `get_version`, `diff_versions`                               | `pages:read`       | `read:history`                                             | on      |
+| `glossary`    | `lookup_term`, `list_terms`                                                   | `glossary:read`    | `read:glossary`                                            | on      |
+|               | `define_term`, `update_term`                                                  | `glossary:write`   | `manage:glossary`                                          |         |
+| `navigation`  | `get_navigation`                                                              | `navigation:read`  | `read:pages`; `manage:navigation` in full                  | on      |
+|               | `update_navigation`                                                           | `navigation:write` | `manage:navigation`, at the menu's owner too for its items |         |
+| `comments`    | `list_comments`                                                               | `comments:read`    | `read:comments`                                            | on      |
+|               | `post_comment`, with optional annotations                                     | `comments:write`   | `write:comments`                                           |         |
+| `suggest`     | `suggest_edit` through the approvals flow                                     | `approvals:write`  | the site's approval rules                                  | on      |
+| `edit`        | `create_page`, `update_page`                                                  | `pages:write`      | `write:pages`, `write:tags` for tags                       | on      |
+| `assets`      | `list_assets`, `get_asset` — images as MCP image content, size-capped         | `assets:read`      | `read:assets`                                              | off     |
+|               | `upload_asset`                                                                | `assets:write`     | `write:assets`                                             |         |
+| `destructive` | `move_page`, `delete_page` (to the recycle bin), `delete_folder` (empty only) | `pages:write`      | `manage:pages`, `delete:pages`                             | off     |
 
 Every tool needs `mcp` at the same level as well as the scope in the table, so a read tool needs
 `mcp:read` and a write tool `mcp:write`. Each tool's category is the one the `/_api` route doing the
@@ -807,6 +807,13 @@ rewrites links on pages the agent never read. Both are built (`mcp/tools/destruc
 - **`delete_page`** sends the page to the recycle bin, from which a person holding `delete:pages`
   restores it; its watchers are told. Both descriptions tell the agent to do it only when the person
   it works for asked.
+- **`delete_folder`** removes an empty folder, its sidebar menu and any empty folders under it,
+  through `DELETE …/tree/folders/:folderId`. A folder is not removed when its last page goes, so this
+  is what clears one up after a move or a deletion. It is named by `path` (as `browse_tree` lists it)
+  or by `id` (as `get_navigation` names it), and a folder the caller may not read is not there. It
+  refuses a folder holding a page or a file anywhere below it, although the route would take the
+  whole branch: emptying a section is a decision about each page in it, made through `move_page` and
+  `delete_page`, and the files under it would not go to any recycle bin.
 
 ---
 
