@@ -341,7 +341,13 @@
                 ">
                 <w-separator class="my-6" />
                 <div class="flex flex-wrap">
-                  <div class="min-w-0 flex-1 text-left" v-if="relationsLeft.length > 0">
+                  <!--
+                    A side column stays as an empty spacer while there is a center relation, so that
+                    the center one keeps the middle third rather than sharing the row with one side.
+                  -->
+                  <div
+                    class="min-w-0 flex-1 text-left"
+                    v-if="relationsLeft.length > 0 || relationsCenter.length > 0">
                     <w-btn
                       class="mr-2 mb-2"
                       padding="sm md"
@@ -374,7 +380,9 @@
                       </w-btn>
                     </div>
                   </div>
-                  <div class="min-w-0 flex-1 text-right" v-if="relationsRight.length > 0">
+                  <div
+                    class="min-w-0 flex-1 text-right"
+                    v-if="relationsRight.length > 0 || relationsCenter.length > 0">
                     <w-btn
                       class="ml-2 mb-2"
                       padding="sm md"
