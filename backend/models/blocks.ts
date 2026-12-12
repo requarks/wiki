@@ -3,7 +3,12 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import path from 'node:path'
 import { and, eq, inArray } from 'drizzle-orm'
 import { blocks as blocksTable, sites as sitesTable } from '../db/schema.ts'
-import { CustomError, isValidPathSegment, normalizePagePath } from '../helpers/common.ts'
+import {
+  CustomError,
+  internalDataPath,
+  isValidPathSegment,
+  normalizePagePath
+} from '../helpers/common.ts'
 import { readBlockPackage } from '../helpers/wkblock.ts'
 import { readDeclaredSources, resolveDeclaredSources } from '../helpers/csp.ts'
 
@@ -854,7 +859,7 @@ class Blocks {
 
   /** Where unpacked custom blocks live. Derived and disposable — the packages are in the database. */
   get cachePath(): string {
-    return path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'cache/blocks')
+    return internalDataPath('cache', 'blocks')
   }
 
   /**

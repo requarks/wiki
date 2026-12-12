@@ -7,8 +7,9 @@ import { isEqual } from 'es-toolkit/predicate'
 import {
   CustomError,
   dataPathRoot,
+  dataPathSegments,
+  INTERNAL_DATA_DIRS,
   isSensitiveMask,
-  isWithinDataPath,
   parseModuleProps,
   resolveLocalPath
 } from '../helpers/common.ts'
@@ -37,6 +38,12 @@ const importSource = new AsyncLocalStorage<string>()
 
 /** The batch the changes being made belong to. See `Storage.inBatch`. */
 const batchScope = new AsyncLocalStorage<string>()
+
+/** Whether absolute path `inner` is `outer` or somewhere below it. */
+function isSameOrInside(inner: string, outer: string): boolean {
+  const relative = path.relative(outer, inner)
+  return relative.length < 1 || (!relative.startsWith('..') && !path.isAbsolute(relative))
+}
 
 /**
  * The first half of every per-target advisory lock (`exclusivelyFor`), the target's id hashed being
@@ -313,6 +320,13 @@ export interface StorageTarget {
    * thing that writes it. Not part of `StorageTargetInput`: it is observed, not configured.
    */
   state: StorageTargetState
+}
+
+/** A folder on this server that one storage target is configured to use. See `Storage.localRoots`. */
+export interface StorageLocalRoot {
+  targetId: string
+  /** Absolute */
+  path: string
 }
 
 /** The shape a target is written with. Every field is optional, i.e. it doubles as a patch. */
@@ -899,28 +913,46 @@ class Storage {
   /**
    * Whether this caller may set a path prop to this value.
    *
-   * Only reached for a caller who does NOT hold `manage:system` — i.e. a `manage:storage` holder. Three
-   * things follow from the fact that a path on this server is the operator's territory rather than a
-   * site's, and only the first is about where the path points:
+   * Only reached for a caller who does NOT hold `manage:system` — i.e. a `manage:storage` holder. A
+   * path on this server is the operator's territory rather than a site's, so:
    *
    * - **An unchanged value is always allowed.** A `manage:system` operator may point a target
    *   wherever they like, and a site administrator saving any other field on that target sends the
    *   whole configuration back — so treating a value they did not touch as a change would lock them
    *   out of the rest of the form. The comparison is between RESOLVED paths, so re-spelling
    *   `./data/content` as `data/content` is correctly not a change.
-   * - **A `data` path must land inside the data directory.** That directory is the wiki's own, so
-   *   there is nothing there a site administrator did not already have. Moving a target from an
-   *   outside path INTO it is therefore allowed, and is the one way they can change such a value:
-   *   it gives reach up, never out.
+   * - **A `data` path must be a folder of its own inside the data directory.** Inside, because
+   *   anywhere else on the machine is the operator's. A folder OF ITS OWN, because the data directory
+   *   also holds what the wiki keeps for itself and what other targets keep, and a disk target
+   *   reads every file in its folder in and writes uploads out into it, while a git target runs
+   *   `git clean -ffdx` over its own. So a value is refused when it is:
+   *   - the data directory itself, which contains everything below;
+   *   - inside one of `INTERNAL_DATA_DIRS` — `secure` holds other targets' SSH keys, `cache` the
+   *     files and blocks served to readers;
+   *   - under a folder named with a leading dot, which is how `.git` is kept out: a disk target
+   *     writing into a repository's `.git` can put a `core.fsmonitor` in its `config`, which git runs
+   *     as a command. Nothing a storage target writes for itself starts with a dot (`isIgnoredPath`);
+   *   - the same folder as another target's, or inside it, or around it — on any site, enabled or not,
+   *     since enabling a target later is not a path change and is never checked again.
+   *   Compared without case, since a case-insensitive file system makes `Secure` the same folder.
+   *   Moving a target from an outside path INTO a folder of its own is still allowed, and is the
+   *   one way such a caller can change an outside value: it gives reach up, never out.
    * - **A `system` path cannot be set at all.** `gitBinaryPath` is an executable this server runs
    *   and `sshPrivateKeyPath` is a key it reads; neither has a sensible value inside the data
    *   directory, so there is no confined form of them to offer. Keeping the stored value is all a
    *   site administrator can do.
    *
    * @param stored The value as it currently stands, absent on a target being created
+   * @param otherRoots The folders every OTHER target uses, as they will stand once this request is
+   *   applied — see `localRoots`
    * @returns The reason it is refused, or null when it is allowed
    */
-  checkLocalPath(prop: ModuleProp, value: unknown, stored: unknown): string | null {
+  checkLocalPath(
+    prop: ModuleProp,
+    value: unknown,
+    stored: unknown,
+    otherRoots: StorageLocalRoot[]
+  ): string | null {
     if (typeof value !== 'string') {
       // -> Left to the type check below, which words it for the prop rather than for the path
       return null
@@ -943,10 +975,63 @@ class Storage {
     if (prop.localPath === 'system') {
       return `Only a system administrator can set ${prop.title}, as it points somewhere on this server rather than inside this wiki.`
     }
-    if (!isWithinDataPath(value)) {
+    const segments = dataPathSegments(value)?.map((segment) => segment.toLowerCase())
+    if (!segments) {
       return `${prop.title} has to be inside the wiki's data directory (${dataPathRoot()}). Only a system administrator can point it somewhere else.`
     }
+    if (segments.length < 1) {
+      return `${prop.title} has to be a folder of its own inside the wiki's data directory, not the data directory itself.`
+    }
+    if ((INTERNAL_DATA_DIRS as readonly string[]).includes(segments[0])) {
+      return `${prop.title} cannot be the "${segments[0]}" folder of the data directory, or inside it: the wiki keeps that folder for itself.`
+    }
+    if (segments.some((segment) => segment.startsWith('.'))) {
+      return `${prop.title} cannot be a folder whose name starts with a dot, or inside one.`
+    }
+    const resolved = resolveLocalPath(value).toLowerCase()
+    const overlapping = otherRoots.find((root) => {
+      const other = root.path.toLowerCase()
+      return isSameOrInside(resolved, other) || isSameOrInside(other, resolved)
+    })
+    if (overlapping) {
+      return `${prop.title} overlaps ${overlapping.path}, which another storage target uses. Each target needs a folder of its own, neither inside another target's nor around it.`
+    }
     return null
+  }
+
+  /**
+   * Every folder on this server that a storage target is configured to use: one entry per `data`
+   * path prop of every target of every site, enabled or not, with these pending patches applied —
+   * so that two targets moved onto the same folder in one request are each refused.
+   *
+   * An empty value counts as the prop's default, which is the folder the module falls back on.
+   */
+  async localRoots(
+    patches: Array<{ target: StorageTarget; patch: StorageTargetInput }>
+  ): Promise<StorageLocalRoot[]> {
+    const roots: StorageLocalRoot[] = []
+    for (const row of await this.getTargets()) {
+      const definition = this.getDefinition(row.module)
+      if (!definition) {
+        continue
+      }
+      const pending = patches.find(({ target }) => target.id === row.id)?.patch.config
+      const config = this.buildConfig(
+        row.module,
+        pending ?? {},
+        (row.config ?? {}) as Record<string, any>
+      )
+      for (const [key, prop] of Object.entries(definition.props)) {
+        if (prop.localPath !== 'data') {
+          continue
+        }
+        const value = config[key] || prop.default
+        if (typeof value === 'string' && value.length > 0) {
+          roots.push({ targetId: row.id, path: resolveLocalPath(value) })
+        }
+      }
+    }
+    return roots
   }
 
   /**
@@ -959,12 +1044,18 @@ class Storage {
    *   against to decide whether this request is CHANGING it. Omit on a create, where there is none.
    * @param options.unconfined Whether the caller may point a path prop anywhere on the machine, i.e.
    *   whether they hold `manage:system`. See `checkLocalPath`.
+   * @param options.otherRoots What every other target's folders will be — see `localRoots`. Unused,
+   *   and may be empty, when `unconfined`.
    * @returns The reason it is invalid, or null when it is fine
    */
   validateConfig(
     moduleKey: string,
     incoming: Record<string, any> = {},
-    options: { stored?: Record<string, any>; unconfined?: boolean } = {}
+    options: {
+      stored?: Record<string, any>
+      unconfined: boolean
+      otherRoots: StorageLocalRoot[]
+    }
   ): string | null {
     const props = this.getDefinition(moduleKey)?.props ?? {}
     for (const [key, value] of Object.entries(incoming)) {
@@ -976,7 +1067,7 @@ class Storage {
         continue
       }
       if (prop.localPath && !options.unconfined) {
-        const refusal = this.checkLocalPath(prop, value, options.stored?.[key])
+        const refusal = this.checkLocalPath(prop, value, options.stored?.[key], options.otherRoots)
         if (refusal) {
           return refusal
         }
@@ -1014,12 +1105,14 @@ class Storage {
    *
    * @param options.unconfined Whether the caller may point a path prop anywhere on this server, i.e.
    *   whether they hold `manage:system`. See `checkLocalPath`.
+   * @param options.roots Every target's folders once this request is applied — see `localRoots`.
+   *   Unused, and may be empty, when `unconfined`.
    * @returns The reason it is invalid, or null when it is fine
    */
   validateTarget(
     target: StorageTarget,
     patch: StorageTargetInput,
-    options: { unconfined?: boolean } = {}
+    options: { unconfined: boolean; roots: StorageLocalRoot[] }
   ): string | null {
     const definition = this.getDefinition(target.module)!
     if (patch.isEnabled === false && target.module === DB_MODULE) {
@@ -1088,7 +1181,8 @@ class Storage {
     }
     return this.validateConfig(target.module, patch.config, {
       stored: target.config,
-      unconfined: options.unconfined
+      unconfined: options.unconfined,
+      otherRoots: options.roots.filter((root) => root.targetId !== target.id)
     })
   }
 

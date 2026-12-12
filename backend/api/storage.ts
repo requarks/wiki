@@ -1,5 +1,5 @@
 import { audit } from '../helpers/audit.ts'
-import { dataPathRoot, maskSensitiveProps } from '../helpers/common.ts'
+import { dataPathRoot, INTERNAL_DATA_DIRS, maskSensitiveProps } from '../helpers/common.ts'
 import { STORAGE_DIRECT_ACCESS_FALLBACKS, STORAGE_TARGET_STATUSES } from '../models/storage.ts'
 import { userRequired } from './pages.ts'
 import type { FastifyInstance } from 'fastify'
@@ -18,8 +18,8 @@ import type { StorageSiteConfigInput, StorageTargetInput } from '../models/stora
  * `readOnly`, which already means exactly that to the admin area: it disables the control and leaves
  * the prop out of what is sent back, so whatever is stored is kept.
  *
- * A `data` path stays editable, because such a caller CAN set one — anywhere inside the wiki's data
- * directory, which is where the default already is. Only its hint changes, to say where.
+ * A `data` path stays editable, because such a caller CAN set one — a folder of its own inside the
+ * wiki's data directory, which is where the default already is. Only its hint changes, to say where.
  *
  * The values are untouched either way: a path is not a secret, and hiding where a site's content is
  * kept from the person administering that site would help nobody.
@@ -48,7 +48,7 @@ function describeLocalPaths(
           key,
           {
             ...prop,
-            hint: `${prop.hint} Has to be inside the wiki's data directory (${dataPathRoot()}) unless a system administrator sets it.`.trim()
+            hint: `${prop.hint} Unless a system administrator sets it, it has to be a folder of its own inside the wiki's data directory (${dataPathRoot()}): not inside ${INTERNAL_DATA_DIRS.map((dir) => `"${dir}"`).join(' or ')}, not under a folder starting with a dot, and not inside or around another storage target's folder.`.trim()
           }
         ]
       }
@@ -358,11 +358,16 @@ async function routes(app: FastifyInstance) {
         if (!target) {
           return reply.notFound(`Storage target ${patch.id} does not exist.`)
         }
-        const invalid = WIKI.models.storage.validateTarget(target, patch, { unconfined })
+        patches.push({ target, patch })
+      }
+      // -> Every target's folders as they will stand after this request, the ones it moves included,
+      //    since a confined path may not overlap any of them
+      const roots = unconfined ? [] : await WIKI.models.storage.localRoots(patches)
+      for (const { target, patch } of patches) {
+        const invalid = WIKI.models.storage.validateTarget(target, patch, { unconfined, roots })
         if (invalid) {
           return reply.badRequest(invalid)
         }
-        patches.push({ target, patch })
       }
 
       await WIKI.models.storage.updateSiteConfig(req.params.siteId, req.body)

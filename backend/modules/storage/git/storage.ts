@@ -16,7 +16,7 @@ import {
   resolveRoot,
   serializePage
 } from '../../../helpers/storageFiles.ts'
-import { generatePathHash } from '../../../helpers/common.ts'
+import { generatePathHash, internalDataPath } from '../../../helpers/common.ts'
 import { pageFileExtension } from '../../../models/pages.ts'
 import type { ImportSummary, StoredFile } from '../../../helpers/storageFiles.ts'
 import type { SimpleGit } from 'simple-git'
@@ -113,7 +113,7 @@ function configFingerprint(target: StorageTarget): string {
 
 /** Where an inline SSH key is written, one file per target so two of them cannot collide. */
 function sshKeyPath(target: StorageTarget): string {
-  return path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'secure', `git-ssh-${target.id}.pem`)
+  return internalDataPath('secure', `git-ssh-${target.id}.pem`)
 }
 
 /**
@@ -166,10 +166,11 @@ async function prepareRepo(target: StorageTarget): Promise<Repo> {
     caller says it means to — a library cannot tell a path an administrator typed from one that
     arrived in a query string, and for most of its users the value would be the latter.
 
-    Here it is neither: it comes from this target's own configuration, which is only writable through
-    `PUT /sites/:siteId/storage` behind `manage:system` — a permission that bypasses every check in
-    the wiki, so anybody who can set this can already do anything. Granted only for the auth type that
-    actually needs it, so a target authenticating over HTTPS carries no allowance at all.
+    Here it is neither: the only thing put into it is the key's path, which is either
+    `sshPrivateKeyPath` — a `system` path, so only `manage:system` can set it, and anybody holding
+    that can already do anything — or this target's own file under the data directory's `secure`
+    folder, which `storage.checkLocalPath` keeps every other target out of. Granted only for the auth
+    type that actually needs it, so a target authenticating over HTTPS carries no allowance at all.
   */
   const git = simpleGit(
     root,

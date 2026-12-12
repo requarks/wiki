@@ -19,9 +19,9 @@ import {
 } from '../db/schema.ts'
 import {
   CustomError,
-  dataPathRoot,
   decodeTreePath,
   decodeUrlPath,
+  internalDataPath,
   isNavLinkTarget,
   isPageUrl,
   isRedirectTarget,
@@ -849,7 +849,7 @@ class Import {
 
   /** Where a session's uploaded blobs wait for the metadata that references them. */
   stagingDir(sessionId: string): string {
-    return path.join(dataPathRoot(), 'cache', 'import', sessionId)
+    return internalDataPath('cache', 'import', sessionId)
   }
 
   /**

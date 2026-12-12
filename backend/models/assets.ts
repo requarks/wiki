@@ -7,6 +7,7 @@ import {
   CustomError,
   decodeTreePath,
   encodeTreePath,
+  internalDataPath,
   MAX_PATH_SEGMENT_BYTES,
   normalizeFolderPath
 } from '../helpers/common.ts'
@@ -1729,7 +1730,7 @@ class Assets {
 
   /** Where the disk cache lives. Derived data — deleting it costs a refill and nothing else. */
   get cachePath(): string {
-    return path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'cache/files')
+    return internalDataPath('cache', 'files')
   }
 
   /** How large the disk cache may grow, in bytes. Zero turns it off. */

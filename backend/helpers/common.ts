@@ -794,7 +794,26 @@ export function dataPathRoot(): string {
 }
 
 /**
- * Whether a path is the wiki's data directory, or something inside it.
+ * The folders the wiki keeps for itself at the top of its data directory.
+ *
+ * `cache` is derived data the models fill and sweep (served files, unpacked blocks, icons, import
+ * staging); `secure` holds credentials written out of a module's config, such as a git target's SSH
+ * key. A storage target pointed into either could read them or write over them, so
+ * `storage.checkLocalPath` refuses both to anybody without `manage:system`. Anything new the wiki
+ * writes under the data directory goes in one of these, through `internalDataPath`, or on this list.
+ */
+export const INTERNAL_DATA_DIRS = ['cache', 'secure'] as const
+
+export type InternalDataDir = (typeof INTERNAL_DATA_DIRS)[number]
+
+/** A path inside one of the wiki's own folders under the data directory. */
+export function internalDataPath(dir: InternalDataDir, ...segments: string[]): string {
+  return path.join(dataPathRoot(), dir, ...segments)
+}
+
+/**
+ * A path's segments below the data directory: empty for the data directory itself, and null for a
+ * path that is not inside it.
  *
  * Compared as resolved paths through `path.relative` rather than as strings, because a prefix test
  * would accept `/data/wiki-elsewhere` for a data directory of `/data/wiki` — the sibling whose name
@@ -803,16 +822,17 @@ export function dataPathRoot(): string {
  *
  * Symlinks are not resolved: the check is about what an administrator may WRITE in a settings field,
  * and following links would need the path to exist, which the folder a target is about to create
- * does not yet.
+ * does not yet. Nothing the wiki writes under the data directory is a link.
  */
-export function isWithinDataPath(value: string): boolean {
-  const root = dataPathRoot()
-  const resolved = resolveLocalPath(value)
-  if (resolved === root) {
-    return true
+export function dataPathSegments(value: string): string[] | null {
+  const relative = path.relative(dataPathRoot(), resolveLocalPath(value))
+  if (relative.length < 1) {
+    return []
   }
-  const relative = path.relative(root, resolved)
-  return relative.length > 0 && !relative.startsWith('..') && !path.isAbsolute(relative)
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    return null
+  }
+  return relative.split(path.sep)
 }
 
 /**

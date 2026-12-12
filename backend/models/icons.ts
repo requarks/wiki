@@ -5,6 +5,7 @@ import { chunk } from 'es-toolkit/array'
 import { escape } from 'es-toolkit/string'
 import { getIconData, iconToHTML, iconToSVG, replaceIDs } from '@iconify/utils'
 import { icons as iconsTable, iconSets as iconSetsTable } from '../db/schema.ts'
+import { internalDataPath } from '../helpers/common.ts'
 import type { IconifyIconCustomisations } from '@iconify/utils'
 import type { IconifyIcon, IconifyInfo, IconifyJSON } from '@iconify/types'
 
@@ -139,7 +140,7 @@ class Icons {
   upstreamBudget = { windowStartedAt: 0, used: 0 }
 
   get cachePath(): string {
-    return path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'cache/icons')
+    return internalDataPath('cache', 'icons')
   }
 
   get apiUrl(): string {

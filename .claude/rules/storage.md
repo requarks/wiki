@@ -350,3 +350,17 @@ default author in every case regardless: it is the repository's own `user.name`/
 
 Not to be confused with `<dataPath>/cache/files`, the serving cache in the assets model. That one is
 derived and swept; a storage target is where content actually lives.
+
+**A folder on this server is the operator's, and `manage:storage` gets only a folder of its own.** A
+module prop declaring `localPath` holds a path here: `system` (git's binary and key file) is set by
+`manage:system` alone, and `data` (disk's `path`, git's `localRepoPath`) is the one a `manage:storage`
+holder may change, and only to a folder that is theirs alone (`storage.checkLocalPath`): inside the
+data directory but not the directory itself, nothing under `cache` or `secure`
+(`INTERNAL_DATA_DIRS`), nothing under a dot folder, and not the same as, inside or around another
+target's folder on any site, enabled or not (`storage.localRoots`, taken as they will stand after the
+request). Each of those was a way from `manage:storage` to more: Import Everything over `secure`
+takes in every inline SSH key as an asset, a disk target writing into a repository's `.git` can
+upload a `config` with a `core.fsmonitor` that the next sync runs, and git's `clean -ffdx` over a
+folder around others empties them. A value that is not changed is always accepted, so what an
+operator set stays as it is. So anything new the wiki writes under the data directory is built with
+`internalDataPath` into one of `INTERNAL_DATA_DIRS`, or goes on that list.
