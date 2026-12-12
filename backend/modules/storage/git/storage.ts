@@ -17,6 +17,7 @@ import {
   serializePage
 } from '../../../helpers/storageFiles.ts'
 import { generatePathHash, internalDataPath } from '../../../helpers/common.ts'
+import { gitRemoteUrl } from '../../../helpers/git.ts'
 import { pageFileExtension } from '../../../models/pages.ts'
 import type { ImportSummary, StoredFile } from '../../../helpers/storageFiles.ts'
 import type { SimpleGit } from 'simple-git'
@@ -123,32 +124,21 @@ function sshKeyPath(target: StorageTarget): string {
  * can rotate, and a URL with it baked in would otherwise sit in the repository's own `.git/config`
  * under a name this module had stopped looking at.
  *
- * Credentials only ever go into an HTTP URL, which is the only scheme that has anywhere to put them.
- * Everything else is passed through untouched — an `ssh://` or `git@host:path` remote authenticates
- * with a key, and a bare path or `file://` is a repository on this machine and authenticates with
- * nothing at all. A URL with no scheme is the one case worth guessing about: `server.com/org/repo.git`
- * is what somebody configuring basic auth types, so it becomes HTTPS.
+ * `gitRemoteUrl` reads the address first — a bare `server.com/org/repo.git` becomes HTTPS, whatever
+ * the auth type, since that reading is what decides whether it is a folder on this machine. Then
+ * credentials go into an HTTP URL, the only kind with anywhere to put them; an `ssh://` or
+ * `git@host:path` remote authenticates with a key, and a path or `file://` with nothing at all.
  */
 function remoteUrl(target: StorageTarget): string {
   const { authType, repoUrl, basicUsername, basicPassword } = target.config
-  if (authType !== 'basic') {
-    return repoUrl
-  }
-  // -> A local path, or any scheme that is not HTTP. `git@host:path` counts: the colon is scp syntax
-  //    and there is no scheme at all, so the slash test is what tells it from `host/org/repo.git`.
-  const isHttp = /^https?:\/\//i.test(repoUrl)
-  if (!isHttp && (repoUrl.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(repoUrl))) {
-    return repoUrl
-  }
-  // -> Nothing to fold in. `https://:@host` is not the same request as `https://host` and some hosts
-  //    refuse it outright, so an unset username means the URL is left as it is.
-  if (!basicUsername) {
-    return isHttp ? repoUrl : `https://${repoUrl}`
+  const url = gitRemoteUrl(repoUrl)
+  // -> `https://:@host` is not the same request as `https://host` and some hosts refuse it outright,
+  //    so an unset username means the URL is left as it is
+  if (authType !== 'basic' || !basicUsername || !/^https?:\/\//i.test(url)) {
+    return url
   }
   const credentials = `${encodeURIComponent(basicUsername)}:${encodeURIComponent(basicPassword ?? '')}`
-  return isHttp
-    ? repoUrl.replace(/^(https?:\/\/)/i, `$1${credentials}@`)
-    : `https://${credentials}@${repoUrl}`
+  return url.replace(/^(https?:\/\/)/i, `$1${credentials}@`)
 }
 
 /**
@@ -196,7 +186,7 @@ async function prepareRepo(target: StorageTarget): Promise<Repo> {
   */
   if (!(await git.checkIsRepo(CheckRepoActions.IS_REPO_ROOT))) {
     WIKI.logger.info(`(STORAGE/GIT) Initializing local repository at ${root}...`)
-    await git.init(['--initial-branch', target.config.branch || 'main'])
+    await git.init([`--initial-branch=${branchOf(target)}`])
   }
 
   // -> Without this git escapes any non-ASCII path in its own output, and every path this module
@@ -1504,12 +1494,16 @@ async function publish(
 
   if (mode !== 'pull' && head && head !== remoteHead) {
     WIKI.logger.info(`(STORAGE/GIT) Pushing to origin/${branch}...`)
-    // -> `--force` only in push mode, which is the mode that says the wiki is the authority
-    await repo.git.push(
+    // -> `--force` only in push mode, which is the mode that says the wiki is the authority. A full
+    //    refspec rather than the bare name, so that nothing about the name is left to git to resolve
+    //    or to read as an option
+    await repo.git.raw([
+      'push',
+      '--signed=if-asked',
+      ...(mode === 'push' ? ['--force'] : []),
       'origin',
-      branch,
-      mode === 'push' ? ['--signed=if-asked', '--force'] : ['--signed=if-asked']
-    )
+      `refs/heads/${branch}:refs/heads/${branch}`
+    ])
   }
 
   const changes =

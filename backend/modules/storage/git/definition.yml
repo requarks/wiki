@@ -25,6 +25,7 @@ props:
     hint: Git-compliant URI (e.g. git@server.com:org/repo.git for SSH, https://server.com/org/repo.git for basic). Leave empty to keep a purely local repository, committed but never pushed - which lives on one instance's disk only, so needs a persistent volume and a single instance.
     icon: dns
     order: 2
+    git: remote
   branch:
     type: String
     default: 'main'
@@ -32,6 +33,7 @@ props:
     hint: The branch to use during pull / push. The first push creates it on a remote that has no branches yet.
     icon: code-fork
     order: 3
+    git: branch
   syncMode:
     type: String
     default: 'sync'

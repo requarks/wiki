@@ -6,6 +6,7 @@ paths:
   - "backend/api/storage.ts"
   - "backend/helpers/storageFiles.ts"
   - "backend/helpers/storageObjects.ts"
+  - "backend/helpers/git.ts"
   - "backend/controllers/files.ts"
   - "backend/tasks/simple/sync-storage-targets.ts"
   - "frontend/src/pages/AdminStorage.vue"
@@ -364,3 +365,19 @@ upload a `config` with a `core.fsmonitor` that the next sync runs, and git's `cl
 folder around others empties them. A value that is not changed is always accepted, so what an
 operator set stays as it is. So anything new the wiki writes under the data directory is built with
 `internalDataPath` into one of `INTERNAL_DATA_DIRS`, or goes on that list.
+
+**A git remote on this server is the operator's too.** A prop declaring `git: remote` (git's
+`repoUrl`) is held by `storage.checkGitRemote` to another machine for anybody without
+`manage:system`: an `https://`, `http://`, `ssh://` or `git://` URL, or `user@host:path`, never a path,
+a `file://` URL, a remote helper (`ext::`, `fd::`) or another scheme. A local remote gets around
+everything above. Fetching from one reads any repository the wiki can read, and pushing to one runs
+`receive-pack` in that folder under its own `config`, where `core.alternateRefsCommand` is a command.
+That `config` needs no dot folder: a folder inside another target's working copy holds whatever that
+target's remote put there, a bare repository's `HEAD`, `config` and `objects/` included.
+`gitRemoteKind` (`helpers/git.ts`) is the classification, and it reads the address as
+`gitRemoteUrl` will hand it to git. That reading must not depend on any other field: a bare
+`server.com/org/repo.git` is HTTPS whatever the auth type, because a value sent back unchanged is
+accepted without asking again, and a reading that changed with `authType` would turn it into a
+relative folder. A prop declaring `git: branch` is held to `git check-ref-format --branch`'s rules
+(`isValidBranchName`) for every caller, and the push names it as a full
+`refs/heads/<branch>:refs/heads/<branch>` refspec.

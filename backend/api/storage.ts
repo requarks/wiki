@@ -7,7 +7,7 @@ import type { ModuleProp } from '../helpers/common.ts'
 import type { StorageSiteConfigInput, StorageTargetInput } from '../models/storage.ts'
 
 /**
- * A target's path props as they stand for THIS caller.
+ * A target's path and git remote props as they stand for THIS caller.
  *
  * `storage.checkLocalPath` is the rule and refuses on save; this is the same rule said in the form,
  * so that a site administrator reads what they may enter instead of finding out by being refused.
@@ -21,10 +21,13 @@ import type { StorageSiteConfigInput, StorageTargetInput } from '../models/stora
  * A `data` path stays editable, because such a caller CAN set one — a folder of its own inside the
  * wiki's data directory, which is where the default already is. Only its hint changes, to say where.
  *
+ * A git remote stays editable too, held to another server (`storage.checkGitRemote`), and its hint
+ * says so.
+ *
  * The values are untouched either way: a path is not a secret, and hiding where a site's content is
  * kept from the person administering that site would help nobody.
  */
-function describeLocalPaths(
+function describeConfinedProps(
   props: Record<string, ModuleProp>,
   unconfined: boolean
 ): Record<string, ModuleProp> {
@@ -49,6 +52,15 @@ function describeLocalPaths(
           {
             ...prop,
             hint: `${prop.hint} Unless a system administrator sets it, it has to be a folder of its own inside the wiki's data directory (${dataPathRoot()}): not inside ${INTERNAL_DATA_DIRS.map((dir) => `"${dir}"`).join(' or ')}, not under a folder starting with a dot, and not inside or around another storage target's folder.`.trim()
+          }
+        ]
+      }
+      if (prop.git === 'remote') {
+        return [
+          key,
+          {
+            ...prop,
+            hint: `${prop.hint} Unless a system administrator sets it, it has to be a repository on another server: an https://, http://, ssh:// or git:// URL, or user@host:path.`.trim()
           }
         ]
       }
@@ -169,7 +181,7 @@ async function routes(app: FastifyInstance) {
         */
         targets: (await WIKI.models.storage.getSiteTargets(req.params.siteId)).map((target) => ({
           ...target,
-          props: describeLocalPaths(target.props, unconfined),
+          props: describeConfinedProps(target.props, unconfined),
           config: maskSensitiveProps(target.props, target.config)
         }))
       }

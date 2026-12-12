@@ -718,6 +718,20 @@ export type ModulePropDeclaration = ModulePropDefinition | string
  */
 export type ModuleLocalPathScope = 'data' | 'system'
 
+/**
+ * What a prop means to git, for a value the module puts on git's command line.
+ *
+ * `remote` is a repository's address. Git also reads a path or a `file://` URL there as a repository
+ * on THIS machine, and runs `receive-pack` in it, which takes its `config` from that folder — so a
+ * folder laid out as a repository by somebody else is a command run on the next push. That makes a
+ * remote that is not on the network the operator's, as a `system` path is: without `manage:system`
+ * it must reach another machine (`storage.checkGitRemote`).
+ *
+ * `branch` is a branch name, held to git's own rules for everybody (`isValidBranchName`), since a
+ * name starting with a dash is an option to the commands it is given to.
+ */
+export type ModuleGitValue = 'remote' | 'branch'
+
 export interface ModulePropDefinition {
   type: string
   default?: unknown
@@ -729,6 +743,7 @@ export interface ModulePropDefinition {
   sensitive?: boolean
   readOnly?: boolean
   localPath?: ModuleLocalPathScope
+  git?: ModuleGitValue
   icon?: string
   order?: number
   if?: unknown[]
@@ -748,6 +763,8 @@ export interface ModuleProp {
   readOnly: boolean
   /** Null unless this prop holds a path on this server. See `ModuleLocalPathScope`. */
   localPath: ModuleLocalPathScope | null
+  /** Null unless git reads this prop. See `ModuleGitValue`. */
+  git: ModuleGitValue | null
   icon: string
   order: number
   if: unknown[]
@@ -877,6 +894,7 @@ export function parseModuleProps(
       sensitive: def.sensitive || false,
       readOnly: def.readOnly || false,
       localPath: def.localPath ?? null,
+      git: def.git ?? null,
       icon: def.icon || 'rename',
       order: def.order || 100,
       if: def.if ?? []

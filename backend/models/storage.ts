@@ -13,6 +13,7 @@ import {
   parseModuleProps,
   resolveLocalPath
 } from '../helpers/common.ts'
+import { gitRemoteKind, isValidBranchName } from '../helpers/git.ts'
 import {
   sites as sitesTable,
   storage as storageTable,
@@ -1000,6 +1001,39 @@ class Storage {
   }
 
   /**
+   * Whether this caller may set a git remote prop to this value.
+   *
+   * Only reached for a caller who does NOT hold `manage:system`. A remote on this machine — a path,
+   * relative or absolute, or a `file://` URL — is a way past `checkLocalPath`: fetching from one
+   * reads any repository the wiki can read, and pushing to one runs `receive-pack` in that folder
+   * under ITS `config`, which can name a command (`core.alternateRefsCommand`, for one). Another
+   * target's working copy holds whatever its remote holds, a repository's layout included, so that is
+   * command execution for whoever can point one target at a folder inside another. A remote helper
+   * (`ext::`, `fd::`) or an unknown scheme is refused with it, as git's own reach rather than the
+   * network's.
+   *
+   * The same two allowances as a path: a value sent back unchanged is accepted, so a target an
+   * operator pointed at a local repository can still have its other fields saved, and an empty one
+   * is accepted, since no remote is a repository kept in the target's own confined folder.
+   *
+   * @param stored The value as it currently stands, absent on a target being created
+   * @returns The reason it is refused, or null when it is allowed
+   */
+  checkGitRemote(prop: ModuleProp, value: unknown, stored: unknown): string | null {
+    if (typeof value !== 'string' || value.length < 1 || value === stored) {
+      return null
+    }
+    switch (gitRemoteKind(value)) {
+      case 'network':
+        return null
+      case 'local':
+        return `${prop.title} has to be a repository on another server. Only a system administrator can point it at a path or a file:// URL on this one.`
+      default:
+        return `${prop.title} has to be an https://, http://, ssh:// or git:// URL, or user@host:path. Only a system administrator can use another kind of address.`
+    }
+  }
+
+  /**
    * Every folder on this server that a storage target is configured to use: one entry per `data`
    * path prop of every target of every site, enabled or not, with these pending patches applied —
    * so that two targets moved onto the same folder in one request are each refused.
@@ -1042,8 +1076,9 @@ class Storage {
    *
    * @param options.stored The config as it currently stands, which is what a path prop is compared
    *   against to decide whether this request is CHANGING it. Omit on a create, where there is none.
-   * @param options.unconfined Whether the caller may point a path prop anywhere on the machine, i.e.
-   *   whether they hold `manage:system`. See `checkLocalPath`.
+   * @param options.unconfined Whether the caller may point a path prop anywhere on the machine, or a
+   *   git remote at it, i.e. whether they hold `manage:system`. See `checkLocalPath` and
+   *   `checkGitRemote`.
    * @param options.otherRoots What every other target's folders will be — see `localRoots`. Unused,
    *   and may be empty, when `unconfined`.
    * @returns The reason it is invalid, or null when it is fine
@@ -1071,6 +1106,22 @@ class Storage {
         if (refusal) {
           return refusal
         }
+      }
+      if (prop.git === 'remote' && !options.unconfined) {
+        const refusal = this.checkGitRemote(prop, value, options.stored?.[key])
+        if (refusal) {
+          return refusal
+        }
+      }
+      // -> For everybody, and even when unchanged: a name git refuses cannot sync, and one starting
+      //    with a dash is an option to the commands it is handed to. Empty means the default
+      if (
+        prop.git === 'branch' &&
+        typeof value === 'string' &&
+        value.length > 0 &&
+        !isValidBranchName(value)
+      ) {
+        return `"${value}" is not a valid ${prop.title}. A branch name cannot start with a dash or contain spaces, "..", or any of ~ ^ : ? * [ \\.`
       }
       if (prop.enum) {
         // -> Enum entries are declared as `value` or `value|label`
