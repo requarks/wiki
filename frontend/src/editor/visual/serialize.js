@@ -245,6 +245,17 @@ function alignmentRow(table, map) {
   return `| ${delimiters.join(' | ')} |`
 }
 
+/*
+  An INLINE node writes through `state.text(…, false)`, never `state.write()`.
+
+  prosemirror-markdown (1.14 on) gathers a textblock's inline content in a buffer and writes it out
+  as a whole at the end, closing the block before it and putting a quote's or list's prefix on each
+  of its lines then. `write()` does both of those itself, on the spot -- so from inside an inline node
+  it put the previous block's blank line, or a `> `, in the middle of the paragraph:
+  `Para.\n\nText :smile: more` came back as `Para.Text \n\n:smile: more`, the words before an emoji,
+  image or inline block joined onto the paragraph above (requarks/wiki#8400). `text()` with escaping
+  off only appends to the buffer.
+*/
 const nodes = {
   paragraph(state, node) {
     state.renderInline(node)
@@ -471,8 +482,9 @@ const nodes = {
       node.attrs.width || node.attrs.height
         ? ` =${node.attrs.width ?? ''}x${node.attrs.height ?? ''}`
         : ''
-    state.write(
-      `![${state.esc(node.attrs.alt || '')}](${src}${title}${size})${writeMdAttrs(node.attrs.mdAttrs)}`
+    state.text(
+      `![${state.esc(node.attrs.alt || '')}](${src}${title}${size})${writeMdAttrs(node.attrs.mdAttrs)}`,
+      false
     )
   },
 
@@ -492,7 +504,7 @@ const nodes = {
   hard_break(state, node, parent, index) {
     const { markup } = node.attrs
     if (markup === 'html') {
-      state.write(node.attrs.source)
+      state.text(node.attrs.source, false)
       return
     }
     for (let i = index + 1; i < parent.childCount; i++) {
@@ -500,9 +512,9 @@ const nodes = {
         if (state.options.inTableCell) {
           const { allowHTML, lineBreaks } = state.options.site
           const drawn = markup === 'hard' || lineBreaks
-          state.write(drawn && allowHTML ? '<br>' : ' ')
+          state.text(drawn && allowHTML ? '<br>' : ' ', false)
         } else {
-          state.write(markup === 'soft' ? '\n' : '\\\n')
+          state.text(markup === 'soft' ? '\n' : '\\\n', false)
         }
         return
       }
@@ -510,25 +522,26 @@ const nodes = {
   },
 
   emoji(state, node) {
-    state.write(`:${node.attrs.shortcode}:`)
+    state.text(`:${node.attrs.shortcode}:`, false)
   },
 
   icon(state, node) {
-    state.write(`:${node.attrs.reference}:`)
+    state.text(`:${node.attrs.reference}:`, false)
   },
 
   footnote_ref(state, node) {
-    state.write(`[^${node.attrs.label}]`)
+    state.text(`[^${node.attrs.label}]`, false)
   },
 
   raw_inline(state, node) {
-    state.write(node.attrs.source)
+    state.text(node.attrs.source, false)
   },
 
   // -> `:block-color[#ff6600]{…}`, the value escaped the way the picker writes one
   inline_block(state, node) {
-    state.write(
-      `:block-${node.attrs.name}[${inlineMarkdownValue(node.attrs.value)}]${blockAttrSuffix(node)}`
+    state.text(
+      `:block-${node.attrs.name}[${inlineMarkdownValue(node.attrs.value)}]${blockAttrSuffix(node)}`,
+      false
     )
   },
 
