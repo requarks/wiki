@@ -51,7 +51,7 @@
                 class="rule-perms-row"
                 :class="{ 'is-section-end': SECTION_ENDS.includes(opt.permission) }"
                 tag="label">
-                <w-item-section avatar class="!min-w-0 !pr-3">
+                <w-item-section avatar top class="!min-w-0 !pr-3">
                   <w-toggle
                     v-model="state.selected"
                     :val="opt.permission"
@@ -61,6 +61,13 @@
                 <w-item-section>
                   <w-item-label>{{ opt.title }}</w-item-label>
                   <w-item-label caption>{{ opt.hint }}</w-item-label>
+                  <w-item-label
+                    v-if="opt.warning"
+                    caption
+                    class="rule-perms-warning text-deep-orange-9 dark:text-deep-orange-4">
+                    <w-icon name="la:exclamation-triangle" class="rule-perms-warning-icon" />
+                    <span>{{ opt.warning }}</span>
+                  </w-item-label>
                 </w-item-section>
               </w-item>
             </w-list>
@@ -116,8 +123,9 @@ import { useSiteStore } from '@/stores/site'
 
 const props = defineProps({
   /**
-   * What may be picked: `{ permission, title, hint, scope }`, where `scope` is `locale` for the
-   * permissions a rule's pattern does not apply to.
+   * What may be picked: `{ permission, title, hint, warning, scope }`, where `warning` is a caution
+   * shown under the hint (or nothing), and `scope` is `locale` for the permissions a rule's pattern
+   * does not apply to.
    */
   options: {
     type: Array,
@@ -287,7 +295,8 @@ function apply() {
 
   /*
     -> Each permission its own row, with room between them: a title and its hint read as a pair, and
-       the next pair starts clearly below. The toggle is centred on the two together.
+       the next pair starts clearly below. The toggle sits level with the title, at the top of the pair,
+       so a hint or warning running to several lines does not push it down into the middle.
   */
   &-row {
     min-height: 0;
@@ -296,6 +305,19 @@ function apply() {
 
     .w-item-label--caption {
       line-height: 1.3;
+    }
+
+    /* -> A caution under the hint, for a permission that hands out more than it seems to */
+    .rule-perms-warning {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.25rem;
+      margin-top: 0.25rem;
+    }
+
+    .rule-perms-warning-icon {
+      flex-shrink: 0;
+      margin-top: 0.1em;
     }
 
     &.is-section-end:not(:last-child) {

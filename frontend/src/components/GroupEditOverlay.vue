@@ -1096,7 +1096,7 @@ const rules = [
     permission: 'write:scripts',
     title: 'admin.groups.pagePermission.writeScripts',
     hint: 'admin.groups.pagePermission.writeScriptsHint',
-    warning: false,
+    warning: 'admin.groups.pagePermission.writeScriptsWarning',
     restrictedForSystem: true,
     disabled: false
   },
@@ -1303,7 +1303,12 @@ const isGuestGroup = computed(() => {
  * `setup()` has run (see `TreeNav`).
  */
 function translateRule(rule) {
-  return { ...rule, title: t(rule.title), hint: t(rule.hint) }
+  return {
+    ...rule,
+    title: t(rule.title),
+    hint: t(rule.hint),
+    warning: rule.warning ? t(rule.warning) : null
+  }
 }
 
 /**

@@ -800,6 +800,7 @@
   "admin.groups.pagePermission.writePagesHint": "Can create and edit pages.",
   "admin.groups.pagePermission.writeScripts": "Use JavaScript",
   "admin.groups.pagePermission.writeScriptsHint": "Can set the JavaScript a page runs on load and unload, and embed iframes in pages.",
+  "admin.groups.pagePermission.writeScriptsWarning": "Use caution: anyone granted this can inject malicious scripts into pages, which then run in the browser of everyone who views them.",
   "admin.groups.pagePermission.writeStyles": "Use CSS",
   "admin.groups.pagePermission.writeStylesHint": "Can insert CSS styles in pages.",
   "admin.groups.pagePermission.writeTags": "Assign Tags",
