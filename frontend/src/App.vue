@@ -1,6 +1,8 @@
 <template>
+  <!-- -> No site answers to this hostname, so there is no screen of the app that could be drawn -->
+  <unknown-site-page v-if="siteStore.isUnknownHost" />
   <!-- -> A site closed for maintenance shows its maintenance page in place of every screen but the login -->
-  <maintenance-page v-if="isClosed" />
+  <maintenance-page v-else-if="isClosed" />
   <router-view v-else />
   <!-- Mounted once for the whole app; driven by composables/{notify,loading,dialog,pageProgress}.js -->
   <w-notifications />
@@ -27,6 +29,7 @@ import { pageProgress } from '@/composables/pageProgress'
 
 import MaintenancePage from '@/components/MaintenancePage.vue'
 import PageProgressBar from '@/components/PageProgressBar.vue'
+import UnknownSitePage from '@/components/UnknownSitePage.vue'
 
 import WDialogHost from '@/components/shared/WDialogHost.vue'
 import WLoadingOverlay from '@/components/shared/WLoadingOverlay.vue'
@@ -219,10 +222,11 @@ function isAdminPath(path) {
 /**
  * A route can pin the app dark whatever the reader or the site chose (`meta.forceDark`, the login
  * page) — and only for as long as it is open, since leaving it lands back here with the preference.
- * The maintenance page pins it too: it is drawn over the login background like the login screen.
+ * The maintenance and unknown site pages pin it too: they are drawn over the login background like
+ * the login screen.
  */
 function wantsDark() {
-  if (route.meta.forceDark === true || isClosed.value) {
+  if (route.meta.forceDark === true || isClosed.value || siteStore.isUnknownHost) {
     return true
   }
   if (userStore.appearance === 'site') {
@@ -337,8 +341,10 @@ if (typeof siteConfig !== 'undefined') {
  * own — the admin area saves flags, a login changes who is asking. This is the load, where all three
  * are wanted at once and none of them is known yet.
  *
- * A failure leaves the stores at their defaults and says so in the console, which is what the three
- * calls did before: there is no interface yet to put an error in front of.
+ * A 404 is the one failure with an answer of its own: no site answers to this hostname, and the app
+ * shows `UnknownSitePage.vue` in place of every screen. Any other failure leaves the stores at their
+ * defaults and says so in the console, which is what the three calls did before: there is no
+ * interface yet to put an error in front of.
  */
 async function loadBootstrap() {
   try {
@@ -353,6 +359,10 @@ async function loadBootstrap() {
     authConfigStore.apply(data.auth)
     userStore.applyProfile(data.user)
   } catch (err) {
+    if (err.response?.status === 404) {
+      siteStore.isUnknownHost = true
+      return
+    }
     console.warn(`Could not load the site configuration: ${err.message}`)
   }
 }
@@ -376,8 +386,25 @@ router.beforeEach(async (to, from) => {
     and a full load paid it three times over before it could draw anything. Asked once — a guest is an
     answer like any other, so this does not run again on the way to the next page.
   */
-  if (!siteStore.id || !flagsStore.loaded || !userStore.profileLoaded) {
+  if (
+    !siteStore.isUnknownHost &&
+    (!siteStore.id || !flagsStore.loaded || !userStore.profileLoaded)
+  ) {
     await loadBootstrap()
+  }
+
+  /*
+    -> Unknown hostname
+    Nothing below has a site to work from, and the screen it would lead to is never drawn: the
+    template shows the unknown site page in its place. Settled here so that no navigation redirects
+    anywhere -- the login redirect for an unauthorized page is what used to leave an endlessly
+    loading login screen at such a hostname -- and above, so that none asks the bootstrap again.
+    English, the one locale every installation has, since there is no site to say which of the
+    others it offers.
+  */
+  if (siteStore.isUnknownHost) {
+    localeApplied = applyLocale('en')
+    return true
   }
 
   /*

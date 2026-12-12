@@ -85,6 +85,12 @@ const BODYLESS_EDITORS = ['blog', 'feedback', 'channel', 'api', 'redirect']
 export const useSiteStore = defineStore('site', {
   state: () => ({
     id: null,
+    /**
+     * Whether no site answers to the hostname the app was loaded at — no site of that hostname and no
+     * catch-all `*` — which the bootstrap reports as a 404. `App.vue` then shows `UnknownSitePage.vue`
+     * in place of every screen, since none of them has a site to ask the server about.
+     */
+    isUnknownHost: false,
     hostname: '',
     company: '',
     contentLicense: '',

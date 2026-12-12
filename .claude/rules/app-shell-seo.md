@@ -80,6 +80,10 @@ document is whether the client will run the app, and each has its own function:
   on a **private wiki**, where the guests group denies everything by default: every page path answers
   404 to an anonymous client, which is the truthful answer and matches the empty sitemap such a site
   already serves.
+- **A hostname no site answers to answers 404 at every path, the root included** — no site of that
+  hostname and no catch-all `*`. There is no wiki there for an uptime check to find, so the root's
+  exception does not apply. The bootstrap answers 404 the same way, which is how the app knows to show
+  `UnknownSitePage.vue` in place of every screen and to stop the router there (`App.vue`).
 - **An old spelling of a page path is answered with a 301** before any document is built
   (`legacyPathRedirect`, called from the not-found handler). A path that `normalizeNewPagePath` would
   have written differently — `Old_Page`, `docs/_draft` — with no page at it, and a page at the path it

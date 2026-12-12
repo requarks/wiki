@@ -1064,6 +1064,11 @@ async function initHTTPServer() {
         `Cannot describe ${urlPath} for a client that will not render it: ${err.message}`
       )
     }
+    // -> No site answers to this hostname, and no catch-all either: the app shows as much
+    //    (`UnknownSitePage.vue`), and the status says it to whatever is not running the app
+    if (!siteId) {
+      doc.status = 404
+    }
     if (doc.robots) {
       reply.header('X-Robots-Tag', doc.robots)
     }
