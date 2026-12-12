@@ -228,6 +228,36 @@ function automatedFolder(row: {
 }
 
 /**
+ * Queue the `folder:*` webhooks for a folder, called from the same places the navigation automations
+ * are told about it — so every way a folder comes, moves or goes is covered, the folders created on
+ * the way to a deeper one and the ones the empty-folder cleanup takes included.
+ *
+ * Paths are slash-separated with no leading slash, as a page's are. The title is metadata, as a page's
+ * is, so a webhook that does not ask for metadata does not get it.
+ *
+ * @param previous Where the folder was and what it was called, for `folder:rename`
+ */
+async function emitFolderHook(
+  event: 'folder:create' | 'folder:rename' | 'folder:delete',
+  siteId: string,
+  row: Parameters<typeof automatedFolder>[0],
+  previous?: { locale: string; path: string; title: string }
+): Promise<void> {
+  const folder = automatedFolder(row)
+  await WIKI.models.hooks.emit(event, {
+    id: folder.id,
+    siteId,
+    locale: folder.locale,
+    path: folder.path,
+    ...(previous && { previousLocale: previous.locale, previousPath: previous.path }),
+    metadata: {
+      title: folder.title,
+      ...(previous && { previousTitle: previous.title })
+    }
+  })
+}
+
+/**
  * Split an ltree path into the (folderPath, fileName) pair that addresses the entry itself: the
  * parent's path still encoded, as `folderPath` is compared, and the last label decoded, as `fileName`
  * is.
@@ -1155,6 +1185,7 @@ class Tree {
         // -> A folder made along the way is as much a new folder as the one asked for, and each is
         //    seen before the next one down, whose parent menu it may have just become
         await WIKI.models.navigationAutomation.folderCreated(siteId, automatedFolder(created.row))
+        await emitFolderHook('folder:create', siteId, created.row)
       }
     }
 
@@ -1186,6 +1217,7 @@ class Tree {
 
     await this.countTowardsFolderAt(siteId, effectiveLocale, path, 1)
     await WIKI.models.navigationAutomation.folderCreated(siteId, automatedFolder(inserted.row))
+    await emitFolderHook('folder:create', siteId, inserted.row)
 
     WIKI.logger.debug(`Created folder ${inserted.row.id} successfully.`)
     // -> Read back, since an automation giving it a menu has set its navigation mode since
@@ -1331,7 +1363,17 @@ class Tree {
     }
 
     if (name === folder.fileName) {
-      return this.retitleFolder(folder, title)
+      const retitled = await this.retitleFolder(folder, title)
+      // -> Here rather than in `retitleFolder`, which an import also calls to name a folder it has
+      //    just created: what a subscriber is told about there is the folder being created
+      if (title !== folder.title) {
+        await emitFolderHook('folder:rename', folder.siteId, retitled, {
+          locale: folder.locale,
+          path: decodeTreePath(childPathOf(folder)),
+          title: folder.title
+        })
+      }
+      return retitled
     }
 
     // -> Only now: a change of title alone moves nothing, and is allowed over a locked page
@@ -1516,6 +1558,11 @@ class Tree {
       automatedFolder(updated[0]!),
       folder.title
     )
+    await emitFolderHook('folder:rename', folder.siteId, updated[0]!, {
+      locale: folder.locale,
+      path: decodeTreePath(oldPath),
+      title: folder.title
+    })
 
     // -> A feedback board under it has moved with it, and page access is resolved against where
     //    each board is (`models/feedback.ts`)
@@ -2065,6 +2112,12 @@ class Tree {
       locale: folder.locale,
       path: decodeTreePath(oldPath)
     })
+    // -> A move is a rename as far as a subscriber is concerned, as `page:rename` is for a page
+    await emitFolderHook('folder:rename', siteId, updated[0]!, {
+      locale: folder.locale,
+      path: decodeTreePath(oldPath),
+      title: folder.title
+    })
 
     // -> As for a rename: any board under it is somewhere else now
     await WIKI.models.feedback.reloadBoardsEverywhere()
@@ -2200,6 +2253,9 @@ class Tree {
     // -> Any of them may have owned a sidebar menu keyed by its own id, the folder included
     await WIKI.models.navigation.deleteNavForEntries([...deleted.map((n) => n.id), folder.id])
     await WIKI.models.navigationAutomation.folderDeleted(folder.siteId, automatedFolder(folder))
+    // -> One for the folder, none for the folders under it: the pages and files under it are each
+    //    announced as they are cleaned up, and a folder is only ever a place they sat
+    await emitFolderHook('folder:delete', folder.siteId, folder)
 
     await this.countTowardsFolderAt(folder.siteId, folder.locale, folder.folderPath ?? '', -1)
 
@@ -2328,6 +2384,7 @@ class Tree {
     // -> And any may be opened by a menu item in the menu above it, as when deleted one at a time
     for (const row of deletedFolders) {
       await WIKI.models.navigationAutomation.folderDeleted(row.siteId, automatedFolder(row))
+      await emitFolderHook('folder:delete', row.siteId, row)
     }
 
     WIKI.logger.debug(`Deleted ${deletedIds.length} empty folder(s).`)

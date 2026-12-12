@@ -289,6 +289,21 @@ const EVENT_DEFINITIONS = computed(() => [
     type: t('admin.webhooks.typePage')
   },
   {
+    key: 'folder:create',
+    name: t('admin.webhooks.eventCreateFolder'),
+    type: t('admin.webhooks.typeFolder')
+  },
+  {
+    key: 'folder:rename',
+    name: t('admin.webhooks.eventRenameFolder'),
+    type: t('admin.webhooks.typeFolder')
+  },
+  {
+    key: 'folder:delete',
+    name: t('admin.webhooks.eventDeleteFolder'),
+    type: t('admin.webhooks.typeFolder')
+  },
+  {
     key: 'asset:upload',
     name: t('admin.webhooks.eventUploadAsset'),
     type: t('admin.webhooks.typeAsset')
