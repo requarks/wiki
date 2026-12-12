@@ -133,7 +133,7 @@ export interface ResolvedLink {
   kind: PageLinkKind
   /** The href as written, which is what a repair has to find in the source again. */
   href: string
-  /** Which site the target is on — the source's own, unless the href named another one. */
+  /** Which site the target is on — always the source's own: a link to another site is external. */
   targetSiteId: string
   /** Where the target sits, for the two kinds that say. Null for `alias` and `pageId`. */
   targetLocale: string | null
@@ -166,6 +166,12 @@ export interface LinkSource {
  */
 const LOCAL_ORIGIN = 'https://page-links.invalid'
 
+/**
+ * The page a site's root addresses. Mirrors `HOME_PATH` in `helpers/appShell.ts` -- not imported from
+ * `helpers/storageFiles.ts`, which pulls in the pages model, since this file is loaded in a worker.
+ */
+const HOME_PATH = 'home'
+
 /** Where uploaded files are served from, and the one non-page path worth recording. */
 const FILES_PREFIX = '/_files/'
 
@@ -183,34 +189,39 @@ const PAGE_ID_PREFIX = '/i/'
 const MAX_HREF_LENGTH = 2048
 
 /**
- * Which site an href ended up on, or null when it left the instance.
+ * Whether an href that came out absolute is still on the site it is written on.
  *
- * A link written as an absolute URL to another site of this wiki is followed rather than written off:
- * `WIKI.sitesMappings` is the same lookup the request hooks do, so a second site's hostname resolves
- * to that site and a move there breaks the link just as visibly.
+ * A relative href comes out on `LOCAL_ORIGIN`, and an absolute URL stays when it names the site's own
+ * hostname — `WIKI.sitesMappings`, the same lookup the request hooks do.
+ *
+ * **Another site of this instance is somewhere else**, exactly as any other server is: a link to it
+ * is not recorded, not resolved and never a red link. Whether a page exists there is a question for
+ * that site's page rules, and a red link — one class in a render every reader of this page is served
+ * — cannot answer it per reader. A link that is not red would tell anybody able to read this page that
+ * a page is at a path on a site they may not be able to read at all, and anybody able to write here
+ * could ask about any path they like.
  *
  * **The catch-all mapping is deliberately not consulted.** `*` answers for every hostname that
  * reaches this server, so honouring it here would make every external link a page link — every URL a
- * page cites would resolve to a path on the site that happens to be bound to `*`. The cost is the
- * other half of that: on a site with no hostname of its own, a link somebody wrote by pasting the
- * address out of their browser is not recognised as internal, because there is nothing configured to
- * recognise it against. Links written as paths — which is every link the link picker produces — never
- * reach this at all, and are unaffected.
+ * page cites would resolve to a path on the site bound to `*`. The cost is the other half of that: on
+ * a site with no hostname of its own, a link somebody wrote by pasting the address out of their
+ * browser is not recognised as internal, because there is nothing configured to recognise it against.
+ * Links written as paths — which is every link the link picker produces — never reach this at all,
+ * and are unaffected.
  */
-function siteForHost(hostname: string, sourceSiteId: string): string | null {
-  if (hostname === new URL(LOCAL_ORIGIN).hostname) {
-    return sourceSiteId
-  }
-  return WIKI.sitesMappings?.[hostname] ?? null
+function staysOnSite(hostname: string, sourceSiteId: string): boolean {
+  return (
+    hostname === new URL(LOCAL_ORIGIN).hostname || WIKI.sitesMappings?.[hostname] === sourceSiteId
+  )
 }
 
 /**
  * Read one href as the address of something in this wiki, or null when it is not one.
  *
  * Null covers rather a lot, and all of it on purpose: an empty href, a bare fragment or query, a
- * `mailto:` or `tel:`, a link to another server, and every path the wiki serves for itself —
- * `/_admin`, `/login`, `/_api` — none of which is content this can be asked a question about. Links
- * leaving the wiki are not recorded at all; see the `kind` column.
+ * `mailto:` or `tel:`, a link to another server or to another site of this instance, and every path
+ * the wiki serves for itself — `/_admin`, `/login`, `/_api` — none of which is content this can be
+ * asked a question about. Links leaving the site are not recorded at all; see the `kind` column.
  *
  * @param source The page the link is written on. A relative href resolves against the URL that page
  *               is served at, locale prefix and all, which is what the browser following it does.
@@ -257,10 +268,10 @@ export function resolveLink(href: string, source: LinkSource): ResolvedLink | nu
     return null
   }
 
-  const targetSiteId = siteForHost(url.hostname, source.siteId)
-  if (!targetSiteId) {
+  if (!staysOnSite(url.hostname, source.siteId)) {
     return null
   }
+  const targetSiteId = source.siteId
 
   // -> The query and the fragment address a part of the target, never a different one, so what is
   //    left is the whole of where the link goes
@@ -329,10 +340,11 @@ function resolvePage(href: string, urlPath: string, targetSiteId: string): Resol
     // -> A path with no prefix names the primary locale, which is where the SEO hook redirects it
     //    and what the app loads for it. Same fallback as `pages.defaultLocale`
     targetLocale: split?.locale ?? locales?.primary ?? 'en',
-    // -> The site root is the page stored at the empty path, which is what `normalizePagePath` makes
-    //    of `/` -- and of `/fr` once its prefix has come off above
+    // -> The site root -- `/`, and `/fr` once its prefix has come off above -- is the page stored at
+    //    `home`, as `resolvePagePath` in `helpers/appShell.ts` reads it. Normalized, it is empty, and
+    //    no page is stored at the empty path
     // -> Decoded, since an `href` written by markdown percent-encodes every character outside ASCII
-    targetPath: normalizePagePath(decodeUrlPath(split?.path ?? withoutExtension)),
+    targetPath: normalizePagePath(decodeUrlPath(split?.path ?? withoutExtension)) || HOME_PATH,
     targetRef: null
   }
 }

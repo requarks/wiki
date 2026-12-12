@@ -662,10 +662,6 @@ class Sites {
       //    into this site, which is going. A live page's versions go only if the page does, and a
       //    live page refuses the delete below
       await tx.delete(pageHistoryTable).where(eq(pageHistoryTable.siteId, id))
-      // -> Links written on another site's pages into this one. Once it is gone they lead out of the
-      //    wiki, and a link that does is not recorded at all — so this is what a re-save of the page
-      //    would leave too, rather than this site staying undeletable while anybody links to it
-      await tx.delete(pageLinksTable).where(eq(pageLinksTable.targetSiteId, id))
       const result = await tx.delete(sitesTable).where(eq(sitesTable.id, id))
       return (result.rowCount ?? 0) > 0 ? { assetIds, pageCount } : null
     })

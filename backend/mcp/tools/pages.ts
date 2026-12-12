@@ -203,7 +203,7 @@ const getPageLinks: McpTool<PageRef> = {
         return {
           href: link.href,
           exists: readable,
-          ...(readable && link.targetSiteId === ctx.siteId
+          ...(readable
             ? {
                 title: link.targetTitle,
                 url: pageUrl(ctx, link.targetPageLocale!, link.targetPagePath!)

@@ -22,17 +22,11 @@
       </div>
       <div class="page-links-grid" v-else>
         <!--
-          Two kinds of link, as the admin dashboard's recent list does it: a page on the site being
-          read is a route this app can take itself, and one on another site of this instance is a
-          plain href to that site's own host, which the router cannot resolve. `url` is built by the
+          Every page here is on the site being read -- a link from another site of this instance is
+          external, and not recorded -- so each is a route this app takes itself. `url` is built by the
           server because whether a path carries a locale prefix is a per-site setting.
         -->
-        <component
-          :is="isCurrentSite(pg) ? 'router-link' : 'a'"
-          v-for="pg of pages"
-          :key="pg.id"
-          class="page-links-card"
-          v-bind="isCurrentSite(pg) ? { to: pg.url } : { href: externalPageUrl(pg) }">
+        <router-link v-for="pg of pages" :key="pg.id" class="page-links-card" :to="pg.url">
           <!-- -> The size is a prop rather than a rule: `WIcon` writes it as an inline style, which
                   beats anything a class here could say -->
           <w-icon class="page-links-card-icon" size="28px" :name="pg.icon || defaultPageIcon" />
@@ -46,12 +40,9 @@
               do.
             -->
             <span class="page-links-card-path">{{ pg.url }}</span>
-            <!-- -> Only where it says something the path does not: a page on this site is on the
-                    host the reader is already looking at -->
-            <span class="page-links-card-host" v-if="!isCurrentSite(pg)">{{ pg.hostname }}</span>
           </span>
           <w-icon class="page-links-card-arrow" size="28px" name="la:arrow-circle-right" />
-        </component>
+        </router-link>
       </div>
     </template>
   </div>
@@ -127,21 +118,6 @@ const pages = computed(() => {
 })
 
 // METHODS
-
-/**
- * Whether a page is on the site being read.
- *
- * Only then can the router take the reader there — a link written on another site of this instance is
- * a different host, and a route this app pushes would resolve against the wrong one.
- */
-function isCurrentSite(pg) {
-  return !pg.hostname || pg.siteId === siteStore.id
-}
-
-/** A page on another site, as an absolute URL on that site's own host. */
-function externalPageUrl(pg) {
-  return `${window.location.protocol}//${pg.hostname}${pg.url}`
-}
 
 async function load() {
   if (!pageStore.id) {
@@ -312,8 +288,7 @@ watch(
 }
 
 .page-links-card-desc,
-.page-links-card-path,
-.page-links-card-host {
+.page-links-card-path {
   font-size: 0.8em;
   font-weight: normal;
   color: #666;

@@ -2710,13 +2710,7 @@ async function routes(app: FastifyInstance) {
                 },
                 url: {
                   type: 'string',
-                  description: 'Where that page is, as a path on its own site.'
-                },
-                hostname: {
-                  type: 'string',
-                  nullable: true,
-                  description:
-                    'The host its site answers on, for a page on another site of this instance. Null when it is on the site being read, or on the catch-all site.'
+                  description: 'Where that page is, as a path on this site.'
                 },
                 href: {
                   type: 'string',
@@ -2777,7 +2771,6 @@ async function routes(app: FastifyInstance) {
           description: link.description ?? '',
           icon: link.icon ?? '',
           url: link.url,
-          hostname: link.hostname,
           href: link.href,
           kind: link.kind
         }))

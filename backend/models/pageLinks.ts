@@ -71,14 +71,8 @@ export interface Backlink {
   tags: string[]
   /** Whether the linking page is live, which decides who may be told it exists — see `helpers/publishing.ts`. */
   isLive: boolean
-  /** Where that page is, as a path on ITS OWN site — locale prefix included only where that site
-      brackets its URLs by one. */
+  /** Where that page is — locale prefix included only where the site brackets its URLs by one. */
   url: string
-  /**
-   * The host that site answers on, so a reader looking at one site can still follow a link back to a
-   * page on another. Null for the catch-all site, which has no host of its own to name.
-   */
-  hostname: string | null
 }
 
 /** A link on a page, and whether anything is actually at the other end. */
@@ -307,7 +301,7 @@ class PageLinks {
    * works the answer out from the table as it now stands, so a move can simply hand over both the
    * path it left and the one it arrived at.
    *
-   * @param siteId The site the changed pages are on. Referrers may be on any site of the instance.
+   * @param siteId The site the changed pages are on, and so the site of every page linking to them.
    * @param exceptPageId A page to leave out — the one being saved, which has just checked itself.
    */
   async refreshLinksTo(
@@ -489,14 +483,7 @@ class PageLinks {
     return rows.map((row: any) => ({
       ...row,
       tags: row.tags ?? [],
-      // -> A backlink may be written on another site of this instance, and a bare path would resolve
-      //    against the host the reader is already on. Same pair as `getRecentlyEdited`, for the same
-      //    reason: `*` is the catch-all rather than a host, and a link to it is wherever you are
-      url: WIKI.models.pages.urlFor(row.siteId, row.locale, row.path),
-      hostname:
-        WIKI.sites[row.siteId]?.hostname && WIKI.sites[row.siteId].hostname !== '*'
-          ? WIKI.sites[row.siteId].hostname
-          : null
+      url: WIKI.models.pages.urlFor(row.siteId, row.locale, row.path)
     })) as Backlink[]
   }
 
@@ -542,6 +529,7 @@ class PageLinks {
           ),
           and(
             eq(pageLinksTable.kind, 'pageId'),
+            eq(target.siteId, pageLinksTable.targetSiteId),
             sql`${target.id}::text = ${pageLinksTable.targetRef}`
           ),
           and(
@@ -597,8 +585,11 @@ class PageLinks {
             eq(pagesTable.locale, pageLinksTable.targetLocale),
             eq(pagesTable.path, pageLinksTable.targetPath)
           ),
+          // -> On the site too, as `/i/` is served: an id that belongs to another site's page lands
+          //    nowhere, and saying otherwise would tell the reader that page exists
           and(
             eq(pageLinksTable.kind, 'pageId'),
+            eq(pagesTable.siteId, pageLinksTable.targetSiteId),
             sql`${pagesTable.id}::text = ${pageLinksTable.targetRef}`
           ),
           and(

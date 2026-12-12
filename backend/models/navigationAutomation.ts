@@ -377,7 +377,7 @@ class NavigationAutomation {
       return false
     }
     const link = resolveLink(item.target, { siteId, locale: menuLocale, path: '' })
-    if (!link || link.targetSiteId !== siteId) {
+    if (!link) {
       return false
     }
     switch (link.kind) {
@@ -409,7 +409,6 @@ class NavigationAutomation {
     const link = resolveLink(item.target, { siteId, locale: menuLocale, path: '' })
     if (
       link?.kind !== 'page' ||
-      link.targetSiteId !== siteId ||
       link.targetLocale !== from.locale ||
       !link.targetPath?.startsWith(`${from.path}/`)
     ) {

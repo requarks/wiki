@@ -1514,9 +1514,8 @@ export const pageLinks = pgTable(
      */
     href: varchar({ length: 2048 }).notNull(),
     /**
-     * Which site the target belongs to. Usually the source's own, and another one for a link written
-     * as an absolute URL to a second site of this instance — those are worth following rather than
-     * writing off as external, since a move on either site breaks them just the same.
+     * Which site the target belongs to, which is always the source's own: a link to another site of
+     * this instance is external, and not recorded — see `resolveLink` in `helpers/pageLinks.ts`.
      */
     targetSiteId: uuid()
       .notNull()

@@ -551,7 +551,10 @@ class PageProblems {
               eq(pagesTable.siteId, link.targetSiteId),
               eq(pagesTable.alias, link.targetRef ?? '')
             )
-          : sql`${pagesTable.id}::text = ${link.targetRef ?? ''}`
+          : and(
+              eq(pagesTable.siteId, link.targetSiteId),
+              sql`${pagesTable.id}::text = ${link.targetRef ?? ''}`
+            )
     const [row] = await WIKI.db
       .select({
         id: pagesTable.id,

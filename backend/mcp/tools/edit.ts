@@ -134,7 +134,7 @@ export function applyEdits(source: string, edits: SourceEdit[]): string {
  * queue reaches it, and the rows are made from the render. The same reader the importer uses
  * (`sourceLinkHrefs`), and the same resolution (`resolveLink`). A link to a page the caller may not
  * read is reported as not reaching anything, as `get_page_links` reports it, since that is what
- * following it would give them. Only links within this site; assets are not checked.
+ * following it would give them. Assets are not checked.
  */
 async function brokenLinksIn(
   ctx: McpContext,
@@ -148,7 +148,7 @@ async function brokenLinksIn(
   const broken: string[] = []
   for (const href of new Set(sourceLinkHrefs(source, syntax))) {
     const link = resolveLink(href, { siteId: ctx.siteId, locale: page.locale, path: page.path })
-    if (!link || link.targetSiteId !== ctx.siteId || link.kind === 'asset') {
+    if (!link || link.kind === 'asset') {
       continue
     }
     let target: { id: string } | null = null
