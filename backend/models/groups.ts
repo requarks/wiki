@@ -164,6 +164,20 @@ export function isElevated(permissions: readonly string[]): boolean {
   )
 }
 
+/**
+ * Whether two global permission lists grant the same thing, compared as sets in both directions.
+ *
+ * Every "did the list change?" question about a group goes through this, because the cheaper test --
+ * equal length and every entry of one found in the other -- is only half of it: it held
+ * `['read:users', 'read:users']` and `['read:users', 'manage:system']` to be the same list, which
+ * let a caller who may not change a group's permissions add any of them.
+ */
+export function samePermissions(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a)
+  const right = new Set(b)
+  return left.size === right.size && [...left].every((permission) => right.has(permission))
+}
+
 /** How a rule addresses pages: `TAG` and `TAGALL` read `tags`, everything else reads `path`. */
 export type GroupRuleMatch = 'START' | 'END' | 'SUBTREE' | 'REGEX' | 'TAG' | 'TAGALL' | 'EXACT'
 
@@ -776,6 +790,10 @@ class Groups {
       .set({
         ...this.clampGuestPatch(id, this.normalizeRulePatch(patch)),
         ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+        // -> A set, stored as one: a permission named twice grants nothing more than once
+        ...(patch.permissions !== undefined
+          ? { permissions: [...new Set(patch.permissions)] }
+          : {}),
         updatedAt: sql`now()`
       })
       .where(eq(groupsTable.id, id))
@@ -783,10 +801,7 @@ class Groups {
 
     if (patch.permissions && previous.length > 0) {
       const before = (previous[0]!.permissions ?? []) as string[]
-      const unchanged =
-        before.length === patch.permissions.length &&
-        before.every((permission) => patch.permissions!.includes(permission))
-      if (!unchanged) {
+      if (!samePermissions(before, patch.permissions)) {
         await WIKI.models.sessions.refreshAccess(await this.memberIds(id), req)
       }
     }

@@ -1,7 +1,12 @@
 import { audit } from '../helpers/audit.ts'
 import { CustomError, isRedirectTarget } from '../helpers/common.ts'
 import { elevatedGroupGuard } from '../helpers/userGuards.ts'
-import { LIST_GROUPS_PERMISSIONS, SYSTEM_PERMISSION, isElevated } from '../models/groups.ts'
+import {
+  LIST_GROUPS_PERMISSIONS,
+  SYSTEM_PERMISSION,
+  isElevated,
+  samePermissions
+} from '../models/groups.ts'
 import type { FastifyInstance } from 'fastify'
 import type { GroupPatch, GroupRule } from '../models/groups.ts'
 
@@ -284,6 +289,7 @@ async function routes(app: FastifyInstance) {
             },
             permissions: {
               type: 'array',
+              uniqueItems: true,
               items: {
                 type: 'string'
               }
@@ -396,10 +402,7 @@ async function routes(app: FastifyInstance) {
       //    unmanageable with no way to grant `manage:system` back. Resending the current set is
       //    allowed, so that a client editing other fields can still submit the whole group.
       if (patch.permissions && group.id === WIKI.config.auth.rootAdminGroupId) {
-        const isUnchanged =
-          patch.permissions.length === group.permissions.length &&
-          patch.permissions.every((p) => group.permissions.includes(p))
-        if (!isUnchanged) {
+        if (!samePermissions(patch.permissions, group.permissions)) {
           throw new CustomError(
             'groupUpdateRootAdminPermissions',
             'Cannot modify the permissions of the root administrators group.'
@@ -423,9 +426,7 @@ async function routes(app: FastifyInstance) {
       */
       if (patch.permissions && !WIKI.models.groups.holdsSystemPermission(req)) {
         const callerPermissions = req.apiKey?.permissions ?? req.session?.permissions ?? []
-        const unchanged =
-          group.permissions.length === patch.permissions.length &&
-          group.permissions.every((permission) => patch.permissions!.includes(permission))
+        const unchanged = samePermissions(group.permissions, patch.permissions)
         if (!callerPermissions.includes('manage:groups')) {
           if (!unchanged) {
             throw new CustomError(
