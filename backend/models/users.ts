@@ -265,6 +265,15 @@ function strategyEnrollGroups(strategy: AuthStrategy): string[] {
 }
 
 /**
+ * The `userKeys` kinds that stand for a sign-in, or for a change to how one is made: the
+ * continuations of a half-finished login (`tfa`, `tfaSetup`, `changePwd`), a 2FA enrolment started
+ * from the profile page (`tfaSetupProfile`) and an e-mailed password reset link (`resetPwd`). Each was
+ * issued against the password of its day, so a new password revokes them all — see
+ * `revokeLoginTokens()`. `verifyEmail` is not one: it signs nobody in.
+ */
+const LOGIN_TOKEN_KINDS = ['tfa', 'tfaSetup', 'tfaSetupProfile', 'changePwd', 'resetPwd']
+
+/**
  * Turn 2FA off and forget the secret under every strategy of a user's `auth`, in place — a
  * half-finished setup (a secret never activated) included.
  *
@@ -1280,7 +1289,8 @@ class Users {
    * Set a user's local-strategy password, leaving any other linked provider untouched.
    *
    * Every session the user holds is ended: an administrator replaces a password because the old one
-   * is not to be trusted, and neither is anything signed in with it.
+   * is not to be trusted, and neither is anything signed in with it — nor any login still waiting to
+   * be finished (`revokeLoginTokens()`).
    *
    * @param keepSessionId A session to leave alone — the administrator's own, when the account is theirs
    * @returns False if the user does not exist
@@ -1313,6 +1323,7 @@ class Users {
       .update(usersTable)
       .set({ auth, updatedAt: sql`now()` })
       .where(eq(usersTable.id, id))
+    await this.revokeLoginTokens(id)
     await WIKI.models.sessions.clearSessionsFromUser(id, keepSessionId)
     return true
   }
@@ -1331,7 +1342,8 @@ class Users {
    *   the user enrol again on the way in, which is the point;
    * - every passkey is removed — a device that may be in somebody else's hands is a way in too.
    *
-   * Then every session is ended. Not the user's personal access tokens, which are the caller's
+   * Then every session is ended, and every login still waiting to be finished. Not the user's personal
+   * access tokens, which are the caller's
    * decision (`personalTokens.removeAllForUser`).
    *
    * Unlike `disableTfa`, nothing here asks whether 2FA is enforced: the caller has already decided,
@@ -1370,6 +1382,7 @@ class Users {
       .update(usersTable)
       .set({ auth, passkeys: { authenticators: [] }, updatedAt: sql`now()` })
       .where(eq(usersTable.id, id))
+    await this.revokeLoginTokens(id)
     await WIKI.models.sessions.clearSessionsFromUser(id)
     return { tfaDisabled, passkeysRemoved }
   }
@@ -1463,7 +1476,8 @@ class Users {
    * requirement to choose one.
    *
    * Every other session the user holds is ended. Changing a password is what somebody does when they
-   * think someone else has it, and that someone may already be signed in with it.
+   * think someone else has it, and that someone may already be signed in with it — or be holding a
+   * login, or a 2FA enrolment, that they have not finished yet (`revokeLoginTokens()`).
    *
    * @param keepSessionId The session making the change, which stays signed in
    * @throws `ERR_INVALID_USER`, `ERR_INVALID_STRATEGY`, `ERR_PASSWORD_TOO_SHORT` or
@@ -1512,6 +1526,7 @@ class Users {
       .update(usersTable)
       .set({ auth, updatedAt: sql`now()` })
       .where(eq(usersTable.id, userId))
+    await this.revokeLoginTokens(userId)
     await WIKI.models.sessions.clearSessionsFromUser(userId, keepSessionId)
   }
 
@@ -2439,7 +2454,9 @@ class Users {
    * as soon as one is correct, and by `countTfaFailure()` once too many have not been.
    *
    * @param setup True when the token came from a required setup, in which case a correct code also
-   *              activates the secret that was generated for it
+   *              activates the secret that was generated for it. Only a login's own `tfaSetup` token
+   *              is accepted: one from the profile page (`tfaSetupProfile`) was issued to a session,
+   *              not to a password, and finishing it here would be a login without one
    * @throws `ERR_TFA_INVALID_REQUEST`, `ERR_INVALID_USER`, `ERR_INVALID_STRATEGY` or
    *         `ERR_TFA_INCORRECT_TOKEN`, plus whatever `validateToken()` raises for a token that is
    *         unknown or expired
@@ -2523,8 +2540,10 @@ class Users {
     }
 
     const { secret, tfaQRImage } = await this.startTfaSetup(user, strategyId, siteId)
+    // -> A kind of its own, not the login's `tfaSetup`: `loginTFA()` would otherwise accept it as
+    //    the second half of a login that never had a first, and sign its bearer in with no password
     const continuationToken = await this.generateToken({
-      kind: 'tfaSetup',
+      kind: 'tfaSetupProfile',
       userId,
       meta: { strategyId }
     })
@@ -2557,7 +2576,7 @@ class Users {
     }
 
     const { user, strategyId: expectedStrategyId } = await this.validateToken({
-      kind: 'tfaSetup',
+      kind: 'tfaSetupProfile',
       token: continuationToken,
       skipDelete: true
     })
@@ -2653,6 +2672,7 @@ class Users {
       user.auth[strategyId].mustChangePwd = false
       await WIKI.db.update(usersTable).set({ auth: user.auth }).where(eq(usersTable.id, user.id))
       // -> As for any other new password, except that the one being signed in here is kept
+      await this.revokeLoginTokens(user.id)
       await WIKI.models.sessions.clearSessionsFromUser(user.id, req?.session?.sessionStoreId)
 
       // -> Recorded separately from the `login` the call below writes: two things happened, and a
@@ -3069,7 +3089,8 @@ class Users {
    * confirmation and then reset their password would still not be able to sign in.
    *
    * Nobody is signed in by it: the new password is what does that, on the login screen. Everybody
-   * already signed in is signed out — a reset is how somebody takes back an account.
+   * already signed in is signed out, and every other reset link or unfinished login is revoked — a
+   * reset is how somebody takes back an account.
    *
    * @throws `ERR_INVALID_VALIDATION_TOKEN`, `ERR_EXPIRED_VALIDATION_TOKEN`, `ERR_INVALID_USER`,
    *         `ERR_INACTIVE_USER`, `ERR_INVALID_STRATEGY`, `ERR_PASSWORD_TOO_SHORT`
@@ -3108,6 +3129,7 @@ class Users {
       .update(usersTable)
       .set({ auth, isVerified: true, updatedAt: sql`now()` })
       .where(eq(usersTable.id, user.id))
+    await this.revokeLoginTokens(user.id)
     await WIKI.models.sessions.clearSessionsFromUser(user.id)
     WIKI.models.flags.authDebug(`User ${user.id} <${user.email}> reset their password`)
     await WIKI.models.auditLog.record({
@@ -3218,6 +3240,17 @@ class Users {
     } else {
       throw new Error('ERR_INVALID_VALIDATION_TOKEN')
     }
+  }
+
+  /**
+   * Revoke every outstanding sign-in token of a user (`LOGIN_TOKEN_KINDS`): called wherever a password
+   * is set, next to ending the user's sessions. A token issued before the change would otherwise
+   * outlive it by up to a day, and finish a login, or a password change, for whoever held it then.
+   */
+  async revokeLoginTokens(userId: string): Promise<void> {
+    await WIKI.db
+      .delete(userKeys)
+      .where(and(eq(userKeys.userId, userId), inArray(userKeys.kind, LOGIN_TOKEN_KINDS)))
   }
 
   async destroyToken({ token }: { token: string }) {
