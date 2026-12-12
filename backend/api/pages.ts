@@ -55,14 +55,20 @@ export function retagRefusal(
   if (tags === undefined || sameTags(tags, target.tags ?? [])) {
     return null
   }
-  const retagged = { siteId: target.siteId, path: target.path, locale: target.locale, tags }
+  /*
+    Asked as the page with the new tags rather than as a reference carrying them: anything at or
+    under a feedback board is ruled by the tags the board list holds for the board, so a reference
+    with the new tags on it would be answered with the old ones when the page IS a board — and a
+    board's tags rule every idea in it (`feedback.ruleRefFor`).
+  */
+  const retagged = { retaggedTo: tags }
   /*
     Assigning and unassigning tags is a permission of its own, and it is asked of the page on both
     sides of the change the way the move route asks about both locations: a rule may address pages by
     tag, so taking the tag that carries the rule off a page is as much a retagging as putting one on.
     Whoever may edit a page is not therefore whoever may decide which set of rules it falls under.
   */
-  if (!mayOnPage(req, 'write:tags', target) || !mayOnPage(req, 'write:tags', retagged)) {
+  if (!mayOnPage(req, 'write:tags', target) || !mayOnPage(req, 'write:tags', target, retagged)) {
     return 'You are not allowed to change the tags on this page.'
   }
   /*
@@ -71,7 +77,7 @@ export function retagRefusal(
     branch they could not have created a page in — and this is the tag half of the check the move
     route makes.
   */
-  if (!mayOnPage(req, 'write:pages', retagged)) {
+  if (!mayOnPage(req, 'write:pages', target, retagged)) {
     return 'You are not allowed to give this page those tags.'
   }
   return null
@@ -168,8 +174,18 @@ export function unlockedFor(req: FastifyRequest, page: RulePageRef & { id: strin
  * a different question from the one the route-level `config.permissions` hook answers — and the only
  * correct one for anything page-scoped. `helpers/pageRules.ts` sets out how a rule is chosen.
  */
-export function mayOnPage(req: FastifyRequest, permission: string, page: RulePageRef): boolean {
-  return WIKI.models.groups.checkAccess(WIKI.models.groups.actorForRequest(req), permission, page)
+export function mayOnPage(
+  req: FastifyRequest,
+  permission: string,
+  page: RulePageRef,
+  options?: { retaggedTo?: string[] }
+): boolean {
+  return WIKI.models.groups.checkAccess(
+    WIKI.models.groups.actorForRequest(req),
+    permission,
+    page,
+    options
+  )
 }
 
 /**

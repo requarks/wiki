@@ -24,7 +24,8 @@ after them, and a rule whose only action is `remove` is refused.
 - **A rule acts as whoever last wrote it**, falling back to `users.getSystemActorId()` when that account
   is gone or disabled. So a rule that is new or changed is checked against its saver: `move` needs
   `manage:pages` on the page and at the destination, `tags` needs what `retagRefusal` asks. The daily
-  run asks the author again before acting, since a permission may have been lost since.
+  run asks the author again before acting, since a permission may have been lost since — for
+  `tags`, the same three questions `retagRefusal` asks.
 - **A page locked against edits** (`isEditLocked`) has its `tags` and `move` actions skipped, recorded
   as such on the rule, rather than failed. Its banner and notification still happen, since neither
   edits the page.

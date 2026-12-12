@@ -311,21 +311,31 @@ class Feedback {
    *
    * A reference without a locale cannot name a board, which belongs to one, and is returned as it is.
    * Every caller of `checkAccess` passes one.
+   *
+   * `retaggedTo` asks about the page at `ref` as it would be with those tags instead of its own: the
+   * question a retag has to ask of the page as the tags leave it. It is what lets that question be
+   * asked of a board's own front page, whose tags are otherwise always read from the board list —
+   * the tags as they are, never as they are about to be. Under a board it changes nothing, since an
+   * idea's own tags decide nothing. It is a separate argument rather than the tags on `ref`, because
+   * plenty of references at a board's path carry no tags of their own (its folder, a path probe) and
+   * are rightly answered with the board's.
    */
-  ruleRefFor(ref: RulePageRef): RulePageRef {
+  ruleRefFor(ref: RulePageRef, retaggedTo?: string[]): RulePageRef {
+    const asItIs = retaggedTo ? { ...ref, tags: retaggedTo } : ref
     if (!ref.locale) {
-      return ref
+      return asItIs
     }
     const boards = this.#boards.get(`${ref.siteId}:${ref.locale}`)
     if (!boards) {
-      return ref
+      return asItIs
     }
     const path = ref.path.replace(/^\/+|\/+$/g, '')
     const board = boards.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`))
     if (!board) {
-      return ref
+      return asItIs
     }
-    return { siteId: ref.siteId, locale: board.locale, path: board.path, tags: board.tags }
+    const tags = retaggedTo && path === board.path ? retaggedTo : board.tags
+    return { siteId: ref.siteId, locale: board.locale, path: board.path, tags }
   }
 
   /** Every board on a site, for the group editor's warning about rules written underneath one. */

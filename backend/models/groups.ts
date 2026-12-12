@@ -436,8 +436,17 @@ class Groups {
    * one filter at a time. `/_files/` serves those images by a rule of its own.
    *
    * @param permission A single page permission, e.g. `read:pages` or `read:history`
+   * @param options.retaggedTo Ask about the page as it would be with these tags instead of its own —
+   *   what a retag asks of the page as the tags leave it. Not the same as putting them on `page`: a
+   *   feedback board's front page is otherwise always ruled by the tags the board list holds for it
+   *   (see `feedback.ruleRefFor`)
    */
-  checkAccess(actor: AccessActor, permission: string, page: RulePageRef): boolean {
+  checkAccess(
+    actor: AccessActor,
+    permission: string,
+    page: RulePageRef,
+    options: { retaggedTo?: string[] } = {}
+  ): boolean {
     if (!LOCALE_PERMISSIONS.includes(permission) && isNoteImagesPath(page.path)) {
       return false
     }
@@ -455,7 +464,7 @@ class Groups {
       so that the page view, search, the tree, the sitemap, MCP and comments cannot disagree about an
       idea.
     */
-    const ref = WIKI.models.feedback.ruleRefFor(page)
+    const ref = WIKI.models.feedback.ruleRefFor(page, options.retaggedTo)
     const rule = resolvePageRule(this.rulesForGroups(actor.groupIds), permission, ref)
     return rule ? rule.mode !== 'DENY' : false
   }

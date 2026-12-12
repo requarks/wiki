@@ -38,6 +38,13 @@ frontend `PageFeedback.vue` (the listing), `PageFeedbackIdea.vue` (an idea's hea
   `reloadBoardsEverywhere`, and `reloadFeedbackBoards` carries it across an HA set. A notification is
   checked in a worker with no list, so `notifications.emit` puts the board's ref on the event
   (`PageSnapshot.ruleRef`).
+- **A retag of a board's front page is asked about the NEW tags with `retaggedTo`.** `ruleRefFor`
+  answers anything at a board's path with the tags the list holds, so a reference that merely
+  carries the new tags is answered with the old ones — and a board's tags rule every idea in it. The
+  retag checks (`retagRefusal`, a lifecycle `tags` action when it fires) pass the new tags as
+  `checkAccess(…, { retaggedTo })` instead; a new way of retagging a page does the same. Don't make
+  `ruleRefFor` trust the tags on the reference: its folder and a path probe arrive with none and are
+  rightly ruled by the board's.
 - **That is also what lets the listing be SQL** — filtered, counted, sorted and paged by the
   database, where a blog reads every post and filters in code. Don't add a per-idea access check to
   it.

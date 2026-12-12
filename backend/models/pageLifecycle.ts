@@ -474,9 +474,13 @@ class PageLifecycle {
     const actors = await this.actorsFor(rule.authorId)
     const actions = rule.actions as LifecycleAction[]
     const reason = `Lifecycle rule: ${rule.name}`.slice(0, 255)
-    const mayAt = (permission: string, ref: { path: string; locale: string; tags: string[] }) =>
+    const mayAt = (
+      permission: string,
+      ref: { path: string; locale: string; tags: string[] },
+      options?: { retaggedTo?: string[] }
+    ) =>
       actors !== null &&
-      WIKI.models.groups.checkAccess(actors.access, permission, { siteId, ...ref })
+      WIKI.models.groups.checkAccess(actors.access, permission, { siteId, ...ref }, options)
 
     if (!actors) {
       fail('Nobody to act as: the author is gone and the wiki has no active administrator.')
@@ -501,9 +505,19 @@ class PageLifecycle {
                 skip('Tags not applied: the page is locked against edits.')
                 break
               }
-              // -> Asked again now, not only when the rule was saved: the author may have lost it since
-              if (!mayAt('write:tags', page) || !mayAt('write:tags', { ...page, tags })) {
+              /*
+                Asked again now, not only when the rule was saved: the author may have lost it since.
+                The same three questions `retagRefusal` asked when the rule was saved, the new tags
+                passed as `retaggedTo` so that a board's front page is asked about them rather than
+                about the tags the board list holds for it (`feedback.ruleRefFor`).
+              */
+              const retagged = { retaggedTo: tags }
+              if (!mayAt('write:tags', page) || !mayAt('write:tags', page, retagged)) {
                 skip('Tags not applied: the author may no longer change tags here.')
+                break
+              }
+              if (!mayAt('write:pages', page, retagged)) {
+                skip('Tags not applied: the author may not give this page those tags.')
                 break
               }
               await WIKI.models.pages.updatePage(
