@@ -2703,7 +2703,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'List the pages linking to a page',
         description:
-          "Every page of this instance whose content, redirection target or sidebar relations point at this one, with the href each of them wrote.\n\nAnswers 404 where the site has `features.backlinks` off, which is the switch under General → Features. A page that has turned its own Links tab off with `allowBacklinks` still answers here — that flag hides the tab, and what it hides is not a secret.\n\nFiltered by what the caller may read, one page at a time: a backlink names a page, its title and where it sits, so listing one the caller has no `read:pages` rule for would hand them the existence of a page they cannot open. A link written on another SITE of this instance is included, since a move here breaks it just the same.\n\nNote that links pointing at a page's OLD path are not listed here — after a move they address a path this page no longer has, which is what makes them findable as the links that move broke.",
+          "Every page of this instance whose content, redirection target or sidebar relations point at this one, with the href each of them wrote.\n\nAnswers 404 where the site has `features.backlinks` off, which is the switch under General → Features. A page that has turned its own Links tab off with `allowBacklinks` still answers here — that flag hides the tab, and what it hides is not a secret.\n\nFiltered by what the caller may read, one page at a time: a backlink names a page, its title and where it sits, so listing one the caller has no `read:pages` rule for would hand them the existence of a page they cannot open. A link written on another SITE of this instance is included, since a move here breaks it just the same. A link written on a password-protected page is left out until this session has unlocked that page (`POST …/unlock`), unless the caller may edit it: it comes out of the body the password withholds.\n\nNote that links pointing at a page's OLD path are not listed here — after a move they address a path this page no longer has, which is what makes them findable as the links that move broke.",
         tags: ['Pages'],
         params: pageIdParam,
         response: {
@@ -2775,7 +2775,12 @@ async function routes(app: FastifyInstance) {
             tags: link.tags
           }
           return (
-            (link.isLive || (unpublished && unpublished(ref))) && mayOnPage(req, 'read:pages', ref)
+            (link.isLive || (unpublished && unpublished(ref))) &&
+            mayOnPage(req, 'read:pages', ref) &&
+            // -> The other end of the check above: a link written on a password-protected page comes
+            //    out of its body or its relations, which the password withholds, so it is not read
+            //    from this end either until the linking page is unlocked
+            (!link.hasPassword || unlockedFor(req, { ...ref, id: link.pageId }))
           )
         })
         .map((link) => ({

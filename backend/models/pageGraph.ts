@@ -46,6 +46,7 @@ export type GraphVisibility = 'published' | 'draft' | null
 
 /** The columns the caller's visibility decision is made on. */
 export interface GraphPageRef {
+  id: string
   locale: string
   path: string
   tags: string[]
@@ -93,6 +94,7 @@ interface PageRow {
   title: string
   tags: string[] | null
   isLive: boolean
+  hasPassword: boolean
   editor: string
   alias: string | null
   relations: unknown
@@ -107,6 +109,10 @@ function pageColumns() {
     title: pagesTable.title,
     tags: pagesTable.tags,
     isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean),
+    hasPassword:
+      sql<boolean>`${pagesTable.password} IS NOT NULL AND ${pagesTable.password} <> ''`.mapWith(
+        Boolean
+      ),
     editor: pagesTable.editor,
     alias: pagesTable.alias
   }
@@ -123,15 +129,21 @@ class PageGraphModel {
    *                   and of every page in another locale that one of them links to. A page it
    *                   refuses is left out entirely, and so is every link touching it: a link to
    *                   something the reader may not know about would say that it is there.
+   * @param unlocked   Whether a password-protected page's password is no barrier to the requester,
+   *                   asked only of such a page that is drawn. One it refuses is still drawn — a
+   *                   password does not hide a page — but with no link leaving it: what it links to
+   *                   comes out of its body and its relations, which is what the password withholds.
    */
   async graphFor({
     siteId,
     locale,
-    visibility
+    visibility,
+    unlocked
   }: {
     siteId: string
     locale: string
     visibility: (page: GraphPageRef) => GraphVisibility
+    unlocked: (page: GraphPageRef) => boolean
   }): Promise<PageGraph> {
     let truncated = false
 
@@ -147,6 +159,14 @@ class PageGraphModel {
       pageRows.length = MAX_GRAPH_PAGES
       truncated = true
     }
+
+    const refOf = (row: PageRow): GraphPageRef => ({
+      id: row.id,
+      locale: row.locale,
+      path: row.path,
+      tags: row.tags ?? [],
+      isLive: row.isLive
+    })
 
     const pages: GraphPage[] = []
     const indexById = new Map<string, number>()
@@ -164,12 +184,7 @@ class PageGraphModel {
         truncated = true
         return null
       }
-      const seen = visibility({
-        locale: row.locale,
-        path: row.path,
-        tags: row.tags ?? [],
-        isLive: row.isLive
-      })
+      const seen = visibility(refOf(row))
       if (!seen) {
         refused.add(row.id)
         return null
@@ -303,12 +318,25 @@ class PageGraphModel {
       }
     }
 
+    // -> The drawn pages whose links this reader may not follow out of them, decided once per page.
+    //    Every link row from such a page is dropped before it is counted, relation or redirect alike,
+    //    so that neither an edge nor its weight says anything about what the page holds
+    const withheld = new Set<string>()
+    for (const row of pageRows) {
+      if (row.hasPassword && indexById.has(row.id) && !unlocked(refOf(row))) {
+        withheld.add(row.id)
+      }
+    }
+
     // -> One edge per pair of pages, however many ways the source reaches the target
     const edges = new Map<string, GraphLink>()
     for (const link of linkRows) {
       const source = indexById.get(link.pageId)
+      if (source === undefined || withheld.has(link.pageId)) {
+        continue
+      }
       const targetRow = resolve(link)
-      if (source === undefined || !targetRow || targetRow.id === link.pageId) {
+      if (!targetRow || targetRow.id === link.pageId) {
         continue
       }
       const target = add(targetRow)

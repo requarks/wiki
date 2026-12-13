@@ -11,7 +11,13 @@ import {
   refuseNoteImagesPath
 } from '../helpers/common.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
-import { actorFrom, SOURCE_PERMISSIONS, unpublishedFor, userRequired } from './pages.ts'
+import {
+  actorFrom,
+  SOURCE_PERMISSIONS,
+  unlockedFor,
+  unpublishedFor,
+  userRequired
+} from './pages.ts'
 
 interface TreeQuery {
   parentId?: string
@@ -422,7 +428,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get the page graph',
         description:
-          "Every page of one locale the caller may read, the folders they sit in, and the links between them — what the Visualize Pages tool draws.\n\nA page that is not live — a draft, or a scheduled page outside its publishing window — is included only for a signed-in caller who may also edit it (`write:pages` or `manage:pages`), and is marked with `isPublished: false`. A link is included only when the caller may see both of its ends. Links reaching a page in another locale bring that page along, so the far end can be named.",
+          'Every page of one locale the caller may read, the folders they sit in, and the links between them — what the Visualize Pages tool draws.\n\nA page that is not live — a draft, or a scheduled page outside its publishing window — is included only for a signed-in caller who may also edit it (`write:pages` or `manage:pages`), and is marked with `isPublished: false`. A link is included only when the caller may see both of its ends. Links reaching a page in another locale bring that page along, so the far end can be named. A password-protected page is drawn with no link leaving it until this session has unlocked it (`POST …/unlock`), unless the caller may edit it.',
         tags: ['Tree'],
         params: siteIdParam,
         querystring: {
@@ -458,7 +464,17 @@ async function routes(app: FastifyInstance) {
             return 'published'
           }
           return unpublished && unpublished(ref) ? 'draft' : null
-        }
+        },
+        // -> As the page's own links route: what a password-protected page links to is drawn only
+        //    once this session has unlocked it, or for whoever the password does not bind
+        unlocked: (page) =>
+          unlockedFor(req, {
+            id: page.id,
+            siteId,
+            path: page.path,
+            locale: page.locale,
+            tags: page.tags
+          })
       })
     }
   )

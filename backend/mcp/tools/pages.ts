@@ -1,4 +1,4 @@
-import { mayOnPage, pageUrl, unpublishedFor } from '../context.ts'
+import { mayBypassPassword, mayOnPage, pageUrl, unpublishedFor } from '../context.ts'
 import {
   loadPageRef,
   loadReadablePage,
@@ -255,7 +255,11 @@ const getBacklinks: McpTool<PageRef> = {
           return (
             link.siteId === ctx.siteId &&
             (link.isLive || (unpublished && unpublished(ref))) &&
-            mayOnPage(ctx, 'read:pages', ref)
+            mayOnPage(ctx, 'read:pages', ref) &&
+            // -> A link written on a password-protected page is part of what the password withholds,
+            //    as the REST route decides. An agent cannot unlock a page, so only a caller the
+            //    password does not bind is told about it
+            (!link.hasPassword || mayBypassPassword(ctx, ref))
           )
         })
         .map((link) => ({

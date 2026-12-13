@@ -71,6 +71,11 @@ export interface Backlink {
   tags: string[]
   /** Whether the linking page is live, which decides who may be told it exists — see `helpers/publishing.ts`. */
   isLive: boolean
+  /**
+   * Whether the linking page is password protected. Its links come out of its body and its relations,
+   * both of which the password withholds, so a reader who has not unlocked it is not told about them.
+   */
+  hasPassword: boolean
   /** Where that page is — locale prefix included only where the site brackets its URLs by one. */
   url: string
 }
@@ -436,7 +441,8 @@ class PageLinks {
    *
    * Nothing here filters by what the caller may read: a backlink names a page, and which of them this
    * reader is allowed to know about is a page rule the route resolves — see `api/pages.ts`. That
-   * includes whether the linking page is live, which `isLive` is here for.
+   * includes whether the linking page is live, which `isLive` is here for, and whether its password
+   * has been entered, which `hasPassword` is here for.
    */
   async backlinksFor(
     target: LinkTarget,
@@ -466,7 +472,11 @@ class PageLinks {
         description: pagesTable.description,
         icon: pagesTable.icon,
         tags: pagesTable.tags,
-        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
+        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean),
+        hasPassword:
+          sql<boolean>`${pagesTable.password} IS NOT NULL AND ${pagesTable.password} <> ''`.mapWith(
+            Boolean
+          )
       })
       .from(pageLinksTable)
       .innerJoin(pagesTable, eq(pagesTable.id, pageLinksTable.pageId))
