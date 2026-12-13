@@ -1766,7 +1766,6 @@ class Tree {
             locale: destinationLocale,
             folderPath: parentPath,
             fileName: entry.fileName,
-            mimeType: content.mimeType,
             data: content.data,
             authorId: actor.id
           })

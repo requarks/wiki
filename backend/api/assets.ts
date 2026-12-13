@@ -333,7 +333,6 @@ async function uploadRoutes(app: FastifyInstance) {
         folderId: req.query.folderId,
         folderPath,
         fileName: safeName,
-        mimeType: req.headers['content-type'],
         data,
         authorId
       })

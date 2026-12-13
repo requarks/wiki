@@ -44,6 +44,7 @@ import {
   maintenanceRefusalMessage
 } from './helpers/maintenance.ts'
 import {
+  isLocalRedirectPath,
   isPageUrl,
   originOf,
   RESERVED_ROOT_FILES,
@@ -881,6 +882,19 @@ async function initHTTPServer() {
   app.addHook('onRequest', (req, reply, done) => {
     const [urlPath, urlQuery] = req.raw.url!.split('?')
     const withQuery = (newPath: string) => (urlQuery ? `${newPath}?${urlQuery}` : newPath)
+    /*
+      Every target below is cut from the path the client asked for, so it is only ever as local as
+      that path: `//evil.example/` trimmed of its slash is `//evil.example`, which a browser follows
+      to another site. A target that is not a path on this wiki is not redirected to at all -- the
+      request goes on as it came, and is answered as the path it is.
+    */
+    const redirectTo = (target: string, code: 301 | 302) => {
+      if (!isLocalRedirectPath(target)) {
+        return false
+      }
+      reply.redirect(target, code)
+      return true
+    }
 
     const trimmed = urlPath!.length > 1 && urlPath!.endsWith('/') ? urlPath!.slice(0, -1) : urlPath!
 
@@ -898,8 +912,9 @@ async function initHTTPServer() {
         //
         //    Not a 301: which extensions resolve this way is a setting, and a browser that cached a
         //    permanent redirect would go on applying it after an administrator had changed it
-        reply.redirect(withQuery(withoutExtension), 302)
-        return
+        if (redirectTo(withQuery(withoutExtension), 302)) {
+          return
+        }
       }
 
       /*
@@ -915,14 +930,14 @@ async function initHTTPServer() {
         const prefixes = WIKI.models.locales.urlPrefixesFor(siteLocales.active)
         if (!splitLocalePath(trimmed, prefixes)) {
           const primary = WIKI.models.locales.shortCodeFor(siteLocales.primary)
-          reply.redirect(withQuery(`/${primary}${trimmed === '/' ? '' : trimmed}`), 302)
-          return
+          if (redirectTo(withQuery(`/${primary}${trimmed === '/' ? '' : trimmed}`), 302)) {
+            return
+          }
         }
       }
     }
 
-    if (trimmed !== urlPath) {
-      reply.redirect(withQuery(trimmed), 301)
+    if (trimmed !== urlPath && redirectTo(withQuery(trimmed), 301)) {
       return
     }
 

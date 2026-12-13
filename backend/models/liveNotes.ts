@@ -626,7 +626,6 @@ class LiveNotes {
       locale: WIKI.sites[note.siteId]?.config?.locales?.primary ?? 'en',
       folderPath: NOTE_IMAGES_FOLDER,
       fileName: `${randomUUID()}.${IMAGE_EXTENSIONS[mimeType]}`,
-      mimeType,
       data,
       authorId
     })

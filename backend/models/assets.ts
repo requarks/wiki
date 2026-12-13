@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import mime from 'mime'
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { assets as assetsTable, tree as treeTable } from '../db/schema.ts'
@@ -319,6 +320,23 @@ function dimensionsOf(source: {
   return source.width && source.height ? { width: source.width, height: source.height } : null
 }
 
+/**
+ * The type a file is stored and served as: the one its name gives it, and never one a client declared.
+ * The declared type is whatever the client felt like sending, and this value is what gets served back
+ * to a browser later -- an SVG sent as `notes.bin` would be served as an SVG that was never scanned.
+ */
+function mimeTypeOf(fileName: string): string {
+  return mime.getType(fileName) ?? 'application/octet-stream'
+}
+
+/**
+ * Whether a file of this name is served as an SVG, and so has to be scanned on the way in
+ * (`scanSvg`). By type rather than by extension: `.svgz` is served as one too.
+ */
+function isSvgName(fileName: string): boolean {
+  return mimeTypeOf(fileName) === 'image/svg+xml'
+}
+
 function kindOf(mimeType: string, fileExt: string): AssetKind {
   if (mimeType.startsWith('image/')) {
     return 'image'
@@ -495,7 +513,6 @@ class Assets {
     folderId,
     folderPath,
     fileName,
-    mimeType,
     data: received,
     authorId
   }: {
@@ -504,7 +521,6 @@ class Assets {
     folderId?: string | null
     folderPath?: string | null
     fileName: string
-    mimeType?: string | null
     data: Buffer
     authorId: string
   }): Promise<Asset> {
@@ -514,7 +530,7 @@ class Assets {
     }
     const fileExt = extensionOf(safeName)
     // -> By the name it will be served under, since that is what makes a browser treat it as an SVG
-    const data = fileExt === 'svg' ? this.scanSvg(received) : received
+    const data = isSvgName(safeName) ? this.scanSvg(received) : received
     await this.guardAgainstPageCollision({
       siteId,
       locale,
@@ -524,9 +540,7 @@ class Assets {
       fileExt
     })
     await this.refuseInFeedbackBoard(siteId, locale, { folderId, folderPath })
-    // -> The extension decides the type, not the request: the declared one is whatever the client felt
-    //    like sending, and this value is what gets served back to a browser later
-    const resolvedMime = mime.getType(safeName) ?? mimeType ?? 'application/octet-stream'
+    const resolvedMime = mimeTypeOf(safeName)
     const kind = kindOf(resolvedMime, fileExt)
 
     const preview =
@@ -672,10 +686,27 @@ class Assets {
    *
    * Refused when it is not an SVG at all — a file that only claims to be one by its name is no more
    * use to anybody stored than sanitized.
+   *
+   * A gzipped one (an `.svgz`, as Inkscape writes it) is unpacked to be scanned, and stored as the
+   * plain SVG that comes out: nothing serves it with `Content-Encoding: gzip`, so the compressed bytes
+   * would never have drawn anyway, and the plain ones draw under either name. Unpacked to no more than
+   * an upload may be, so that a small file cannot unpack into one that fills the memory.
    */
   private scanSvg(data: Buffer): Buffer {
     if (!WIKI.config.security?.uploadScanSVG) {
       return data
+    }
+    if (data[0] === 0x1f && data[1] === 0x8b) {
+      try {
+        data = gunzipSync(data, {
+          maxOutputLength: WIKI.config.security?.uploadMaxFileSize ?? 10485760
+        })
+      } catch {
+        throw new CustomError(
+          'assetInvalidSvg',
+          'This file is not a valid SVG image, or is too large once uncompressed.'
+        )
+      }
     }
     const sanitized = sanitizeSvg(data)
     if (!sanitized) {
@@ -888,7 +919,7 @@ class Assets {
       })
     }
 
-    const mimeType = mime.getType(targetName) ?? content.mimeType
+    const mimeType = mimeTypeOf(targetName)
     return this.replace({
       id,
       siteId,
@@ -1273,7 +1304,7 @@ class Assets {
       cannot take.
     */
     let stored = data
-    if (fileExt === 'svg') {
+    if (isSvgName(safeName)) {
       try {
         stored = this.scanSvg(data)
       } catch {
@@ -1301,7 +1332,7 @@ class Assets {
         return null
       }
     }
-    const mimeType = mime.getType(safeName) ?? 'application/octet-stream'
+    const mimeType = mimeTypeOf(safeName)
     const kind = kindOf(mimeType, fileExt)
     const preview =
       kind === 'image'
@@ -1808,7 +1839,11 @@ class Assets {
       ones once it has moved, below.
     */
     let rescanned: Buffer | null = null
-    if (fileExt === 'svg' && asset.fileExt !== 'svg' && WIKI.config.security?.uploadScanSVG) {
+    if (
+      isSvgName(safeName) &&
+      asset.mimeType !== 'image/svg+xml' &&
+      WIKI.config.security?.uploadScanSVG
+    ) {
       const content = await this.getContent(id)
       if (!content) {
         throw new CustomError('assetNoContent', 'This file has no content to rename.')
@@ -1857,7 +1892,7 @@ class Assets {
     // -> Off the stored name rather than off the requested one, since the two differ where a move had
     //    to settle a collision
     const storedExt = extensionOf(storedName)
-    const resolvedMime = mime.getType(storedName) ?? asset.mimeType
+    const resolvedMime = mimeTypeOf(storedName)
 
     await WIKI.db
       .update(assetsTable)
