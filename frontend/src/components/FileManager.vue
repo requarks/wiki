@@ -143,7 +143,7 @@
               :use-lazy-load="true"
               @context-action="treeContextAction"
               :display-mode="state.displayMode"
-              :drag-active="state.dragItem !== null"
+              :drag-active="state.dragItems.length > 0"
               :can-drop="canDropOn"
               @drop-item="dropOnFolder" />
           </div>
@@ -188,6 +188,13 @@
                   <span>{{ item.value }}</span>
                 </div>
               </template>
+            </template>
+            <!-- -> Several rows have no one file to describe, so the pane says what they add up to -->
+            <template v-else-if="isMultiSelection">
+              <div class="fileman-details-row" v-for="item of selectionDetails" :key="item.label">
+                <label>{{ item.label }}</label>
+                <span>{{ item.value }}</span>
+              </div>
             </template>
             <template v-else-if="currentFileDetails">
               <!--
@@ -281,6 +288,67 @@
               @click="uploadCancel"
               v-if="state.uploadPercentage < 100" />
           </template>
+          <!--
+            A selection of several rows turns the toolbar over to what can be done to all of them at
+            once, the way an upload turns it over to its progress. Clear Selection is the way back.
+          -->
+          <template v-else-if="isMultiSelection">
+            <w-btn
+              class="mr-2"
+              flat
+              dense
+              no-caps
+              color="grey"
+              :aria-label="t(`fileman.clearSelection`)"
+              icon="la:times"
+              @click="clearSelection">
+              <w-tooltip anchor="bottom middle" self="top middle">{{
+                t(`fileman.clearSelection`)
+              }}</w-tooltip>
+            </w-btn>
+            <div class="fileman-toolbar-title">
+              {{
+                t(`fileman.selectionCount`, { count: selectedItems.length }, selectedItems.length)
+              }}
+            </div>
+            <w-space />
+            <!-- -> Labelled where there is room, and icons alone on a phone, where three labels and
+                    the count do not fit on one line -->
+            <w-btn
+              class="mr-2"
+              flat
+              dense
+              no-caps
+              color="teal"
+              :label="isAtLeastSm ? t(`common.actions.moveTo`) + `...` : undefined"
+              :aria-label="t(`common.actions.moveTo`)"
+              icon="la:arrow-right"
+              @click="moveSelected" />
+            <w-btn
+              v-if="selectedAssets.length > 0"
+              class="mr-2"
+              flat
+              dense
+              no-caps
+              color="primary"
+              :label="isAtLeastSm ? t(`common.actions.download`) : undefined"
+              :aria-label="t(`common.actions.download`)"
+              icon="la:download"
+              @click="downloadSelected">
+              <w-tooltip anchor="bottom middle" self="top middle">{{
+                t(`fileman.bulk.downloadHint`)
+              }}</w-tooltip>
+            </w-btn>
+            <w-btn
+              flat
+              dense
+              no-caps
+              color="negative"
+              :label="isAtLeastSm ? t(`common.actions.delete`) : undefined"
+              :aria-label="t(`common.actions.delete`)"
+              icon="la:trash-alt"
+              @click="deleteSelected" />
+          </template>
           <template v-else>
             <!--
               What opens the tree while it is a panel: nothing else does, and the tree is how a reader
@@ -306,6 +374,71 @@
               {{ t('fileman.recycleBin') }}
             </div>
             <w-space />
+            <!--
+              Not in the bin, which lists what it holds most recently deleted first. No auto-close, as
+              the view options have none: the field and the direction are two picks, often made together.
+            -->
+            <w-btn
+              v-if="!state.isRecycleBin"
+              class="mr-2"
+              flat
+              dense
+              no-caps
+              color="grey"
+              :aria-label="t(`fileman.sortBy`)"
+              :icon="state.sortDesc ? `la:sort-amount-down` : `la:sort-amount-down-alt`">
+              <w-tooltip anchor="bottom middle" self="top middle">{{
+                t(`fileman.sortBy`)
+              }}</w-tooltip>
+              <w-menu
+                transition-show="jump-down"
+                transition-hide="jump-up"
+                anchor="bottom right"
+                self="top right">
+                <w-card class="p-2">
+                  <div class="text-center">
+                    <small class="text-grey">{{ t(`fileman.sortBy`) }}</small>
+                  </div>
+                  <!-- -> Said rather than left to be discovered: picking a sort while searching
+                          would otherwise look like it does nothing -->
+                  <div v-if="state.search" class="fileman-sort-hint text-caption text-grey">
+                    {{ t(`fileman.sortSearchHint`) }}
+                  </div>
+                  <w-list dense>
+                    <w-separator class="my-2" />
+                    <w-item
+                      v-for="field of SORT_FIELDS"
+                      :key="field.value"
+                      clickable
+                      @click="state.sortBy = field.value">
+                      <w-item-section side>
+                        <w-icon
+                          :name="state.sortBy === field.value ? `la:check-circle` : `la:circle`"
+                          :color="state.sortBy === field.value ? `positive` : `grey`"
+                          size="xs" />
+                      </w-item-section>
+                      <w-item-section class="pr-2">{{ t(field.label) }}</w-item-section>
+                    </w-item>
+                    <w-separator class="my-2" />
+                    <w-item
+                      v-for="direction of SORT_DIRECTIONS"
+                      :key="direction.label"
+                      clickable
+                      @click="state.sortDesc = direction.desc">
+                      <w-item-section side>
+                        <w-icon
+                          :name="
+                            state.sortDesc === direction.desc ? `la:check-circle` : `la:circle`
+                          "
+                          :color="state.sortDesc === direction.desc ? `positive` : `grey`"
+                          size="xs" />
+                      </w-item-section>
+                      <w-item-section class="pr-2">{{ t(direction.label) }}</w-item-section>
+                    </w-item>
+                  </w-list>
+                </w-card>
+              </w-menu>
+            </w-btn>
             <w-btn
               class="mr-2"
               flat
@@ -569,23 +702,27 @@
                 </div>
                 <!--
                   Every row can be dragged onto a folder -- a folder row here, or any folder in the tree,
-                  root included -- to move it there. Only folder rows take a drop.
+                  root included -- to move it there. Only folder rows take a drop. A row of a selection of
+                  several takes the whole selection with it.
                 -->
-                <w-list class="fileman-filelist" v-else :class="state.isCompact && `is-compact`">
+                <w-list
+                  class="fileman-filelist"
+                  v-else
+                  :class="{ 'is-compact': state.isCompact, 'is-selecting': isMultiSelection }">
                   <w-item
                     v-for="item of files"
                     :key="item.id"
                     clickable
                     active-class="active"
-                    :active="item.id === state.currentFileId"
+                    :active="selectedIdSet.has(item.id)"
                     :class="{
                       'is-drop-target': item.id === state.dropFolderId,
-                      'is-dragging': item.id === state.dragItem?.id,
+                      'is-dragging': draggedIdSet.has(item.id),
                       'is-unpickable': picker && item.type !== `folder` && !canPick(item),
                       'is-menu-open': state.openItemMenu === `item:${item.id}`
                     }"
                     draggable="true"
-                    @click="selectItem(item)"
+                    @click="selectItem(item, $event)"
                     @dblclick="doubleClickItem(item)"
                     @dragstart="onItemDragStart($event, item)"
                     @dragend="onItemDragEnd"
@@ -593,6 +730,23 @@
                     @dragover="onListDragOver($event, item)"
                     @dragleave="onListDragLeave($event, item)"
                     @drop="onListDrop($event, item)">
+                    <!--
+                      The way to select several rows without a modifier key, which a touch screen does
+                      not have. Its clicks stop here, since the row's own click replaces the selection.
+                    -->
+                    <w-item-section
+                      v-if="canMultiSelect"
+                      class="fileman-filelist-check"
+                      side
+                      @click.stop
+                      @dblclick.stop>
+                      <w-checkbox
+                        dense
+                        :model-value="selectedIdSet.has(item.id)"
+                        :color="selectedIdSet.has(item.id) ? `white` : `primary`"
+                        :aria-label="t(`fileman.selectItem`, { name: itemName(item) })"
+                        @update:model-value="toggleSelected(item)" />
+                    </w-item-section>
                     <w-item-section class="fileman-filelist-icon" avatar>
                       <w-icon
                         :name="item.icon"
@@ -631,7 +785,49 @@
                       @show="state.openItemMenu = `item:${item.id}`"
                       @hide="state.openItemMenu = null">
                       <w-card class="p-2">
-                        <w-list dense style="min-width: 150px">
+                        <!--
+                          A row that is part of a selection of several offers what the toolbar does, for
+                          all of them: actions for the one row right-clicked would act on less than what
+                          is highlighted.
+                        -->
+                        <template v-if="isMultiSelection && selectedIdSet.has(item.id)">
+                          <div class="text-center">
+                            <small class="text-grey">{{
+                              t(
+                                `fileman.selectionCount`,
+                                { count: selectedItems.length },
+                                selectedItems.length
+                              )
+                            }}</small>
+                          </div>
+                          <w-list dense style="min-width: 150px">
+                            <w-separator class="my-2" />
+                            <w-item clickable @click="moveSelected">
+                              <w-item-section side>
+                                <w-icon name="la:arrow-right" color="teal" />
+                              </w-item-section>
+                              <w-item-section>{{ t(`common.actions.moveTo`) }}...</w-item-section>
+                            </w-item>
+                            <w-item
+                              clickable
+                              v-if="selectedAssets.length > 0"
+                              @click="downloadSelected">
+                              <w-item-section side>
+                                <w-icon name="la:download" color="primary" />
+                              </w-item-section>
+                              <w-item-section>{{ t(`common.actions.download`) }}</w-item-section>
+                            </w-item>
+                            <w-item clickable @click="deleteSelected">
+                              <w-item-section side>
+                                <w-icon name="la:trash-alt" color="negative" />
+                              </w-item-section>
+                              <w-item-section class="text-negative">{{
+                                t(`common.actions.delete`)
+                              }}</w-item-section>
+                            </w-item>
+                          </w-list>
+                        </template>
+                        <w-list v-else dense style="min-width: 150px">
                           <w-item
                             clickable
                             v-if="insertMode && canPick(item)"
@@ -841,7 +1037,7 @@ import {
 } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { dialog } from '@/composables/dialog'
+import { confirm, dialog, openDialogs } from '@/composables/dialog'
 import { loading } from '@/composables/loading'
 import { notify } from '@/composables/notify'
 import { useMinWidth, useScreen } from '@/composables/screen'
@@ -853,13 +1049,15 @@ import { usePageStore } from '@/stores/page'
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
+import { uniq } from 'es-toolkit/array'
+import { sumBy } from 'es-toolkit/math'
 import { filesize } from 'filesize'
 import Fuse from 'fuse.js/basic'
 import NewMenu from './PageNewMenu.vue'
 import Tree from './TreeNav.vue'
 import { apiErrorMessage } from '@/helpers/apiError'
 import { assetUrl, fileAccepted } from '@/helpers/assets'
-import fileTypes from '@/helpers/fileTypes'
+import fileTypes, { unknownFileIcon } from '@/helpers/fileTypes'
 import { folderIconStyle } from '@/helpers/folderColors'
 import { notifyRelinked } from '@/helpers/pageRelink'
 import { saveVersionSource } from '@/helpers/pageVersions'
@@ -953,6 +1151,30 @@ const VIEW_OPTIONS_KEY = 'wiki.fileman.viewOptions'
 const RECYCLE_BIN_SELECTION = 'recycle-bin'
 
 /**
+ * What the folder listing can be sorted by, in the order the Sort By menu offers them. `name` is
+ * whichever of the title or the path name the listing is showing: sorting on the one that is not on
+ * screen would look like no order at all.
+ */
+const SORT_FIELDS = [
+  { value: 'name', label: 'fileman.sortByName' },
+  { value: 'type', label: 'fileman.sortByType' },
+  { value: 'createdAt', label: 'fileman.sortByCreated' },
+  { value: 'updatedAt', label: 'fileman.sortByUpdated' },
+  { value: 'fileSize', label: 'fileman.sortBySize' }
+]
+
+const SORT_DIRECTIONS = [
+  { desc: false, label: 'fileman.sortAscending' },
+  { desc: true, label: 'fileman.sortDescending' }
+]
+
+/** Where each kind of row falls in a sort by type, before what kind of page or file it is. */
+const TYPE_RANK = { folder: 0, page: 1, asset: 2 }
+
+/** Names compared the way a person reads them: `file2` before `file10`, and case set aside. */
+const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+/**
  * The remembered view options, each taken only if it is still a value this component understands.
  *
  * Field by field rather than wholesale: the entry outlives the code that wrote it, and an option that
@@ -977,7 +1199,11 @@ function storedViewOptions() {
       : {}),
     ...(typeof stored.shouldListFoldersFirst === 'boolean'
       ? { shouldListFoldersFirst: stored.shouldListFoldersFirst }
-      : {})
+      : {}),
+    ...(SORT_FIELDS.some((field) => field.value === stored.sortBy)
+      ? { sortBy: stored.sortBy }
+      : {}),
+    ...(typeof stored.sortDesc === 'boolean' ? { sortDesc: stored.sortDesc } : {})
   }
 }
 
@@ -994,7 +1220,15 @@ const state = reactive({
   /** Drives the search pill's inversion, as HeaderSearch does it. */
   searchIsFocused: false,
   currentFolderId: null,
+  /** The one file selected, which the details pane describes and Insert hands back. See `setSelection`. */
   currentFileId: null,
+  /**
+   * The rows selected in the folder listing: one by a plain click, several by Ctrl/Cmd-click,
+   * Shift-click, the rows' checkboxes or Ctrl+A. Changed through `setSelection` only.
+   */
+  selectedIds: [],
+  /** Where a Shift-click range starts from: the row last clicked without Shift. */
+  selectionAnchorId: null,
   /**
    * Whether the folder tree has been opened. Only consulted while it overlays the list — beside it, it
    * is simply there. Deliberately NOT one of the remembered view options: those describe how a list is
@@ -1008,6 +1242,9 @@ const state = reactive({
   shouldShowFolders: true,
   /** Only consulted while `shouldShowFolders` is on: with no folders, there is nothing to put first. */
   shouldListFoldersFirst: false,
+  /** What the folder listing is sorted by -- a `SORT_FIELDS` value -- and which way. */
+  sortBy: 'name',
+  sortDesc: false,
   isUploading: false,
   shouldCancelUpload: false,
   uploadPercentage: 0,
@@ -1025,8 +1262,11 @@ const state = reactive({
   binSelectedId: null,
   /** The row whose menu is open, so its "more" button stays shown while the pointer is on the menu */
   openItemMenu: null,
-  /** The listing entry being dragged, from its `dragstart` to its `dragend`. */
-  dragItem: null,
+  /**
+   * The listing entries being dragged, from `dragstart` to `dragend`: the row, or every row of the
+   * selection of several it belongs to.
+   */
+  dragItems: [],
   /** The folder row in the listing a drag would drop into, which is what lights it up. */
   dropFolderId: null
 })
@@ -1039,12 +1279,26 @@ Object.assign(state, storedViewOptions())
   the editor's insert flow, which can be dismissed in ways that never reach a teardown here.
 */
 watch(
-  () => [state.displayMode, state.isCompact, state.shouldShowFolders, state.shouldListFoldersFirst],
-  ([displayMode, isCompact, shouldShowFolders, shouldListFoldersFirst]) => {
+  () => [
+    state.displayMode,
+    state.isCompact,
+    state.shouldShowFolders,
+    state.shouldListFoldersFirst,
+    state.sortBy,
+    state.sortDesc
+  ],
+  ([displayMode, isCompact, shouldShowFolders, shouldListFoldersFirst, sortBy, sortDesc]) => {
     try {
       globalThis.localStorage?.setItem(
         VIEW_OPTIONS_KEY,
-        JSON.stringify({ displayMode, isCompact, shouldShowFolders, shouldListFoldersFirst })
+        JSON.stringify({
+          displayMode,
+          isCompact,
+          shouldShowFolders,
+          shouldListFoldersFirst,
+          sortBy,
+          sortDesc
+        })
       )
     } catch {
       // -> Full, or storage denied. Not worth a word to the reader: the options still work, they
@@ -1091,6 +1345,9 @@ const askedFolder = computed(() =>
 const isAtLeastMd = useMinWidth(1024)
 const isTreeOverlay = computed(() => !isAtLeastMd.value)
 
+/** Whether the selection toolbar has room to label its buttons rather than show their icons alone. */
+const isAtLeastSm = useMinWidth(600)
+
 /**
  * Whether the details pane is beside the list. It is a 350px column with no overlay form, so below 1440px
  * there is simply no room for it -- which is also why the Insert button it holds needs a second home; see
@@ -1122,7 +1379,15 @@ const folderPath = computed(() => {
     : `/${folderNode.fileName}/`
 })
 
+/** The folder being listed, as the move endpoints address a folder: no slashes around it, empty for the root. */
+const listedFolderPath = computed(() => folderPath.value.slice(1, -1))
+
 const usePathTitle = computed(() => state.displayMode === 'path')
+
+/** What a row is called in the listing: its title, or its path name when browsing by paths. */
+function itemName(item) {
+  return usePathTitle.value ? item.fileName : item.title
+}
 
 const filteredFiles = computed(() => {
   if (state.search) {
@@ -1136,15 +1401,72 @@ const filteredFiles = computed(() => {
 })
 
 /**
- * The order the listing is drawn in: folders ahead of everything else when List Folders First is on,
- * and otherwise exactly as it came. The sort is stable, so the listing's own order -- or a search's
- * ranking -- still holds within each of the two groups.
+ * The value a row is sorted on for a `SORT_FIELDS` field, or null where it has none -- a size on
+ * anything but a file. Worked out once per row rather than once per comparison: a date is parsed.
  */
-function listingOrder(a, b) {
-  if (!state.shouldShowFolders || !state.shouldListFoldersFirst) {
+function sortValue(item, field) {
+  switch (field) {
+    case 'type': {
+      // -> The kind first, then which kind of page or file: a string the collator orders as both
+      const subKind =
+        item.type === 'page' ? pageKind(item.pageType, item.isFeedbackIdea) : (item.fileExt ?? '')
+      return `${TYPE_RANK[item.type]}-${subKind}`
+    }
+    case 'createdAt':
+    case 'updatedAt': {
+      return item[field] ? Temporal.Instant.from(item[field]).epochMilliseconds : null
+    }
+    case 'fileSize': {
+      return item.type === 'asset' ? (item.fileSize ?? 0) : null
+    }
+    default: {
+      return itemName(item) ?? ''
+    }
+  }
+}
+
+/**
+ * The order the listing is drawn in: folders ahead of everything else when List Folders First is on,
+ * then by the chosen sort -- except while searching, when the search's own ranking stands, since the
+ * order it found the matches in is the point of it. The sort is stable, so that ranking still holds
+ * within each of the two groups.
+ *
+ * A row with nothing to sort on goes last regardless of direction: the pages and folders of a sort by
+ * size are not the smallest files, nor the largest. Those rows, and ties, are put in name order, A to
+ * Z either way, so that they are still somewhere a reader can find their way through.
+ */
+function listingOrder(a, b, sortValues) {
+  if (state.shouldShowFolders && state.shouldListFoldersFirst) {
+    const byKind = Number(b.type === 'folder') - Number(a.type === 'folder')
+    if (byKind !== 0) {
+      return byKind
+    }
+  }
+  if (state.search) {
     return 0
   }
-  return Number(b.type === 'folder') - Number(a.type === 'folder')
+  const valueA = sortValues.get(a.id)
+  const valueB = sortValues.get(b.id)
+  if (valueA === null || valueB === null) {
+    if (valueA !== valueB) {
+      return valueA === null ? 1 : -1
+    }
+  } else {
+    const order =
+      typeof valueA === 'string' ? nameCollator.compare(valueA, valueB) : valueA - valueB
+    if (order !== 0) {
+      return state.sortDesc ? -order : order
+    }
+  }
+  return nameCollator.compare(itemName(a) ?? '', itemName(b) ?? '')
+}
+
+/** "2 folders · 3 files", leaving out a kind there is none of -- empty when there is nothing at all. */
+function kindCounts(folders, files) {
+  return [
+    ...(folders > 0 ? [t('fileman.folderCount', { count: folders }, folders)] : []),
+    ...(files > 0 ? [t('fileman.fileCount', { count: files }, files)] : [])
+  ].join(' · ')
 }
 
 /**
@@ -1158,24 +1480,20 @@ const listCounts = computed(() => {
   }
   const items = state.isRecycleBin ? state.binItems : state.fileList
   const folders = state.isRecycleBin ? 0 : items.filter((f) => f.type === 'folder').length
-  const files = items.length - folders
-  const parts = [
-    ...(folders > 0 ? [t('fileman.folderCount', { count: folders }, folders)] : []),
-    ...(files > 0 ? [t('fileman.fileCount', { count: files }, files)] : [])
-  ]
-  return parts.length > 0 ? parts.join(' · ') : null
+  return kindCounts(folders, items.length - folders) || null
 })
 
 const files = computed(() => {
-  return filteredFiles.value
-    .filter((f) => {
-      // -> Show Folders Filter
-      if (f.type === 'folder' && !state.shouldShowFolders) {
-        return false
-      }
-      return true
-    })
-    .toSorted(listingOrder)
+  const listed = filteredFiles.value.filter((f) => {
+    // -> Show Folders Filter
+    if (f.type === 'folder' && !state.shouldShowFolders) {
+      return false
+    }
+    return true
+  })
+  const sortValues = new Map(listed.map((f) => [f.id, sortValue(f, state.sortBy)]))
+  return listed
+    .toSorted((a, b) => listingOrder(a, b, sortValues))
     .map((f) => {
       switch (f.type) {
         case 'folder': {
@@ -1197,7 +1515,7 @@ const files = computed(() => {
           break
         }
         case 'asset': {
-          f.icon = fileTypes[f.fileExt]?.icon ?? ''
+          f.icon = fileTypes[f.fileExt]?.icon ?? unknownFileIcon
           f.side = filesize(f.fileSize, { round: 0 })
           f.imageEdit = fileTypes[f.fileExt]?.imageEdit
           if (fileTypes[f.fileExt]) {
@@ -1210,6 +1528,57 @@ const files = computed(() => {
       }
       return f
     })
+})
+
+/**
+ * Whether several rows may be selected at once. Not in a picker, which answers with one item and has
+ * nothing to do to several.
+ */
+const canMultiSelect = computed(() => !props.picker)
+
+const selectedIdSet = computed(() => new Set(state.selectedIds))
+
+/** The selected rows as the listing draws them: what is on screen, in the order it is drawn. */
+const selectedItems = computed(() => files.value.filter((f) => selectedIdSet.value.has(f.id)))
+
+/** The files among them -- the only rows Download has anything to do with. */
+const selectedAssets = computed(() => selectedItems.value.filter((f) => f.type === 'asset'))
+
+/** Several rows selected, which is what turns the toolbar and the menus over to acting on them all. */
+const isMultiSelection = computed(() => !state.isRecycleBin && selectedItems.value.length > 1)
+
+const draggedIdSet = computed(() => new Set(state.dragItems.map((item) => item.id)))
+
+/** The details pane for a selection of several: what it holds, and what its files weigh together. */
+const selectionDetails = computed(() => {
+  const items = selectedItems.value
+  const folders = items.filter((f) => f.type === 'folder').length
+  const assets = selectedAssets.value
+  return [
+    { label: t('fileman.detailsSelection'), value: kindCounts(folders, items.length - folders) },
+    ...(assets.length > 0
+      ? [
+          {
+            label: t('fileman.detailsSelectionSize'),
+            value: filesize(sumBy(assets, (f) => f.fileSize ?? 0))
+          }
+        ]
+      : [])
+  ]
+})
+
+/*
+  A row the listing stops showing -- searched out, or a folder once folders are hidden -- stops being
+  selected too: what the toolbar acts on is what is highlighted, never something out of sight.
+*/
+watch(files, (list) => {
+  const listed = new Set(list.map((f) => f.id))
+  if (state.selectedIds.some((id) => !listed.has(id))) {
+    setSelection(
+      state.selectedIds.filter((id) => listed.has(id)),
+      state.selectionAnchorId
+    )
+  }
 })
 
 /** The Recycle Bin, narrowed by the same search field the folder listing uses. */
@@ -1397,6 +1766,7 @@ function openRecycleBin() {
   }
   state.isRecycleBin = true
   state.binSelectedId = null
+  clearSelection()
   loadRecycleBin()
 }
 
@@ -1523,7 +1893,7 @@ async function loadTree({ parentId = null, parentPath = null, types, initLoad = 
   }
   if (parentId === state.currentFolderId) {
     state.fileListLoading = true
-    state.currentFileId = null
+    clearSelection()
     state.fileList = []
   }
   try {
@@ -1581,7 +1951,9 @@ async function loadTree({ parentId = null, parentPath = null, types, initLoad = 
                 title: item.title,
                 fileName: item.fileName,
                 hue: item.hue,
-                children: item.childrenCount || 0
+                children: item.childrenCount || 0,
+                createdAt: item.createdAt,
+                updatedAt: item.updatedAt
               })
             }
             break
@@ -1662,7 +2034,7 @@ async function switchLocale(locale) {
   state.treeNodes = {}
   state.treeRoots = []
   state.currentFolderId = null
-  state.currentFileId = null
+  clearSelection()
   state.fileList = []
   // -> The tree marks which folders it has fetched children for, by id. None of them are in the tree
   //    being entered, so the marks would only ever be wrong about it
@@ -1868,7 +2240,7 @@ async function goToFolder({ id, folderPath, fileName, locale }) {
   state.locale = locale
   state.treeNodes = {}
   state.treeRoots = []
-  state.currentFileId = null
+  clearSelection()
   state.fileList = []
   treeComp.value?.resetLoaded()
 
@@ -1903,17 +2275,7 @@ function delFolder(folderId, mustReload = false) {
       folderName: state.treeNodes[folderId].title
     }
   }).onOk(() => {
-    for (const nodeId in state.treeNodes) {
-      if (state.treeNodes[nodeId].children.includes(folderId)) {
-        state.treeNodes[nodeId].children = state.treeNodes[nodeId].children.filter(
-          (c) => c !== folderId
-        )
-      }
-    }
-    delete state.treeNodes[folderId]
-    if (state.treeRoots.includes(folderId)) {
-      state.treeRoots = state.treeRoots.filter((n) => n !== folderId)
-    }
+    forgetTreeBranch(folderId)
     if (mustReload) {
       loadTree({ parentId: state.currentFolderId })
     }
@@ -2312,12 +2674,284 @@ function uploadCancel() {
 // ITEM LIST ACTIONS
 // --------------------------------------
 
-function selectItem(item) {
+/**
+ * A click on a row. Plain, it opens a folder or selects a file alone. With Ctrl/Cmd it adds the row to
+ * the selection or takes it out, and with Shift it selects the run of rows from the last one clicked
+ * -- a folder too, since opening one is what a plain click is for.
+ */
+function selectItem(item, ev) {
+  if (canMultiSelect.value && (ev?.shiftKey || ev?.ctrlKey || ev?.metaKey)) {
+    if (ev.shiftKey) {
+      selectRange(item, ev.ctrlKey || ev.metaKey)
+    } else {
+      toggleSelected(item)
+    }
+    return
+  }
   if (item.type === 'folder') {
     state.currentFolderId = item.id
     treeComp.value.setOpened(item.id)
   } else {
-    state.currentFileId = item.id
+    setSelection([item.id], item.id)
+  }
+}
+
+// --------------------------------------
+// SELECTION
+// --------------------------------------
+
+/**
+ * Replace the selection. `currentFileId` follows it: the file when exactly one row is selected and it
+ * is a file, and nothing for a folder or for several -- the details pane and Insert are about one file.
+ */
+function setSelection(ids, anchorId = null) {
+  state.selectedIds = ids
+  state.selectionAnchorId = anchorId
+  const only = ids.length === 1 ? state.fileList.find((f) => f.id === ids[0]) : null
+  state.currentFileId = only && only.type !== 'folder' ? only.id : null
+}
+
+function clearSelection() {
+  setSelection([])
+}
+
+/** Ctrl/Cmd-click, and a row's checkbox: in or out of the selection, the rest left as it is. */
+function toggleSelected(item) {
+  setSelection(
+    selectedIdSet.value.has(item.id)
+      ? state.selectedIds.filter((id) => id !== item.id)
+      : [...state.selectedIds, item.id],
+    item.id
+  )
+}
+
+/**
+ * Shift-click: every row from the anchor to this one, as listed. It replaces the selection, or adds
+ * to it with Ctrl/Cmd held too. With no anchor on screen, the range starts here.
+ */
+function selectRange(item, additive) {
+  const list = files.value
+  const from = list.findIndex((f) => f.id === state.selectionAnchorId)
+  const to = list.findIndex((f) => f.id === item.id)
+  if (from < 0) {
+    setSelection(uniq([...(additive ? state.selectedIds : []), item.id]), item.id)
+    return
+  }
+  const range = list.slice(Math.min(from, to), Math.max(from, to) + 1).map((f) => f.id)
+  setSelection(additive ? uniq([...state.selectedIds, ...range]) : range, state.selectionAnchorId)
+}
+
+function selectAll() {
+  setSelection(
+    files.value.map((f) => f.id),
+    state.selectionAnchorId
+  )
+}
+
+/**
+ * Run one request per item, one after another, with the count so far on the loading overlay.
+ *
+ * In turn rather than all at once, because each is a write the server finishes in full -- a folder
+ * move rewrites every path under it, and every storage target follows. And a failure is kept rather
+ * than thrown: what could be done is done, and what could not is named afterwards.
+ */
+async function forEachItem(items, progressKey, action) {
+  const done = []
+  const failed = []
+  try {
+    for (const [idx, item] of items.entries()) {
+      loading.show({ message: t(progressKey, { done: idx + 1, total: items.length }) })
+      try {
+        done.push({ item, result: await action(item) })
+      } catch (err) {
+        failed.push({ item, err })
+      }
+    }
+  } finally {
+    loading.hide()
+  }
+  return { done, failed }
+}
+
+/** How many went through, and which did not and why -- a locked page, a name already taken. */
+function notifyBulkResult({ done, failed }, successKey, failureKey) {
+  if (done.length > 0) {
+    notify({
+      type: 'positive',
+      message: t(successKey, { count: done.length }, done.length)
+    })
+  }
+  if (failed.length > 0) {
+    notify({
+      type: 'negative',
+      message: t(failureKey, { count: failed.length }, failed.length),
+      caption: failed
+        .map(
+          ({ item, err }) =>
+            `${itemName(item)}: ${apiErrorMessage(err, 'An unexpected error occured.')}`
+        )
+        .join(' · ')
+    })
+  }
+}
+
+/** The link fixes of several page moves, added up into the one report `notifyRelinked` gives. */
+function mergeRelinked(results) {
+  const all = results.filter(Boolean)
+  if (all.length < 1) {
+    return null
+  }
+  return {
+    updated: sumBy(all, (r) => r.updated ?? 0),
+    skippedCount: sumBy(all, (r) => r.skippedCount ?? 0),
+    skipped: all.flatMap((r) => r.skipped ?? []),
+    glossary: {
+      updated: sumBy(all, (r) => r.glossary?.updated ?? 0),
+      cleared: sumBy(all, (r) => r.glossary?.cleared ?? 0)
+    }
+  }
+}
+
+/** Move To for the selection: a destination picked in the tree browser, every item keeping its name. */
+function moveSelected() {
+  const items = [...selectedItems.value]
+  if (items.length < 1) {
+    return
+  }
+  dialog({
+    component: defineAsyncComponent(() => import('@/components/TreeBrowserDialog.vue')),
+    componentProps: {
+      mode: 'moveItems',
+      itemTitle: t('fileman.itemCount', { count: items.length }, items.length),
+      // -> Opened on the folder being listed, which is where whoever is moving them is looking
+      folderPath: listedFolderPath.value,
+      locale: state.locale,
+      includesPages: items.some((item) => item.type === 'page')
+    }
+  }).onOk((opts) => {
+    moveItems(items, opts)
+  })
+}
+
+/**
+ * Move several listing entries into one folder, of this locale or another, each keeping its name. The
+ * view stays where it is, as it does after a drop.
+ *
+ * @param opts.folderPath The destination's path, empty for the root.
+ * @param opts.locale The destination's locale.
+ * @param opts.updateLinks Whether the links to the pages among them are rewritten.
+ */
+async function moveItems(items, { folderPath, locale, updateLinks = false }) {
+  if (locale === state.locale) {
+    if (folderPath === listedFolderPath.value) {
+      notify({ type: 'warning', message: t('fileman.bulk.moveSameFolder') })
+      return
+    }
+    // -> Asked before anything moves: the rest would go, and the one folder would be refused
+    const intoSelf = items.some((item) => {
+      const ownPath = [listedFolderPath.value, item.fileName].filter(Boolean).join('/')
+      return item.type === 'folder' && `${folderPath}/`.startsWith(`${ownPath}/`)
+    })
+    if (intoSelf) {
+      notify({ type: 'warning', message: t('fileman.bulk.moveIntoSelf') })
+      return
+    }
+  }
+  const result = await forEachItem(items, 'fileman.bulk.moving', (item) => {
+    switch (item.type) {
+      case 'page': {
+        return pageStore.pageMove({
+          id: item.id,
+          path: folderPath ? `${folderPath}/${item.fileName}` : item.fileName,
+          locale,
+          updateLinks
+        })
+      }
+      case 'asset': {
+        return requestAssetMove(item.id, { folderPath, locale })
+      }
+      case 'folder': {
+        return requestFolderMove(item.id, { folderPath, locale })
+      }
+    }
+  })
+  notifyBulkResult(result, 'fileman.bulk.moveSuccess', 'fileman.bulk.moveFailed')
+  notifyRelinked(
+    mergeRelinked(result.done.filter(({ item }) => item.type === 'page').map((d) => d.result)),
+    t
+  )
+  const movedFolders = result.done.filter(({ item }) => item.type === 'folder')
+  if (movedFolders.length > 0) {
+    for (const { item } of movedFolders) {
+      forgetTreeBranch(item.id)
+    }
+    // -> Back under their new parent, where that parent is in the tree on screen
+    const destinationId = findFolderIdByPath(folderPath)
+    if (locale === state.locale && (!folderPath || destinationId)) {
+      await loadTree({ parentId: destinationId, types: ['folder'] })
+    }
+  }
+  await loadTree({ parentId: state.currentFolderId })
+}
+
+/** Delete for the selection: asked once for all of them, naming them. */
+function deleteSelected() {
+  const items = [...selectedItems.value]
+  if (items.length < 1) {
+    return
+  }
+  // -> Named, since this is the one chance to see what is about to go -- up to a point
+  const names = items.slice(0, 10).map(itemName)
+  confirm({
+    title: t('fileman.bulk.deleteTitle'),
+    icon: 'img:/_assets/icons/fluent-delete-bin.svg',
+    message: [
+      t('fileman.bulk.deleteConfirm', { count: items.length }, items.length),
+      ...(items.some((item) => item.type === 'folder') ? [t('fileman.bulk.deleteFolderHint')] : [])
+    ],
+    caption: items.length > names.length ? `${names.join(', ')}, …` : names.join(', '),
+    cancel: true,
+    okLabel: t('common.actions.delete'),
+    color: 'negative'
+  }).onOk(() => {
+    deleteItems(items)
+  })
+}
+
+async function deleteItems(items) {
+  const result = await forEachItem(items, 'fileman.bulk.deleting', requestDelete)
+  notifyBulkResult(result, 'fileman.bulk.deleteSuccess', 'fileman.bulk.deleteFailed')
+  for (const { item } of result.done) {
+    if (item.type === 'folder') {
+      forgetTreeBranch(item.id)
+    }
+  }
+  await loadTree({ parentId: state.currentFolderId })
+}
+
+/** The request behind a deletion in a selection: the one each kind's own delete dialog makes. */
+async function requestDelete(item) {
+  const route = {
+    page: `pages/${item.id}`,
+    asset: `assets/${item.id}`,
+    folder: `tree/folders/${item.id}`
+  }[item.type]
+  const resp = await API_CLIENT.delete(`sites/${siteStore.id}/${route}`)
+  // -> The API client does not throw on 400, so a refusal comes back as a response to read
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => null)
+    throw new Error(body?.message || 'An unexpected error occured.')
+  }
+}
+
+/**
+ * Download every file in the selection, one after another. Pages and folders are passed over -- the
+ * button's tooltip says so -- having no file to save. A browser may ask once whether the site may
+ * download several files.
+ */
+async function downloadSelected() {
+  for (const item of selectedAssets.value) {
+    await downloadItem(item)
   }
 }
 
@@ -2588,15 +3222,19 @@ function treeNodePath(node) {
  * for a folder, is the folder itself or anything under it.
  */
 function canDropOn(folderId) {
-  const item = state.dragItem
-  if (!item || folderId === state.currentFolderId) {
+  const items = state.dragItems
+  if (items.length < 1 || folderId === state.currentFolderId) {
     return false
   }
   const target = folderId ? state.treeNodes[folderId] : null
   if (folderId && !target) {
     return false
   }
-  if (item.type === 'folder') {
+  // -> Every folder in the drag is held to it, since the drop moves them all or asks about none
+  return items.every((item) => {
+    if (item.type !== 'folder') {
+      return true
+    }
     if (folderId === item.id) {
       return false
     }
@@ -2604,19 +3242,19 @@ function canDropOn(folderId) {
     if (!source) {
       return false
     }
-    if (target && treeNodePath(target).startsWith(`${treeNodePath(source)}/`)) {
-      return false
-    }
-  }
-  return true
+    return !(target && treeNodePath(target).startsWith(`${treeNodePath(source)}/`))
+  })
 }
 
 function onItemDragStart(ev, item) {
+  // -> A row of a selection of several takes the whole selection with it, as a file manager does
+  const items =
+    isMultiSelection.value && selectedIdSet.value.has(item.id) ? [...selectedItems.value] : [item]
   ev.dataTransfer.effectAllowed = 'move'
   // -> Firefox starts no drag without some data, though nothing here reads it back
   ev.dataTransfer.setData(DRAG_TYPE, item.id)
-  setDragImage(ev, item)
-  state.dragItem = item
+  setDragImage(ev, item, items.length)
+  state.dragItems = items
 }
 
 /**
@@ -2627,7 +3265,7 @@ function onItemDragStart(ev, item) {
  * folder under the pointer is never under the chip too. It only has to exist while the browser takes
  * its picture, which it does before the next task runs.
  */
-function setDragImage(ev, item) {
+function setDragImage(ev, item, count) {
   const ghost = document.createElement('div')
   ghost.className = 'fileman-drag-ghost'
   const chip = document.createElement('div')
@@ -2638,7 +3276,7 @@ function setDragImage(ev, item) {
     chip.append(icon.cloneNode(true))
   }
   const label = document.createElement('span')
-  label.textContent = usePathTitle.value ? item.fileName : item.title
+  label.textContent = count > 1 ? t('fileman.itemCount', { count }, count) : itemName(item)
   chip.append(label)
   ghost.append(chip)
   document.body.append(ghost)
@@ -2648,7 +3286,7 @@ function setDragImage(ev, item) {
 
 /** The end of every drag, whether it was dropped, dropped somewhere that refused it, or cancelled. */
 function onItemDragEnd() {
-  state.dragItem = null
+  state.dragItems = []
   state.dropFolderId = null
 }
 
@@ -2685,14 +3323,14 @@ function onListDrop(ev, item) {
 }
 
 /**
- * A row dropped onto a folder: asked about first, then moved.
+ * A row -- or a selection -- dropped onto a folder: asked about first, then moved.
  *
- * The item is captured here, because `dragend` clears it as soon as this returns -- long before the
- * dialog is answered.
+ * The items are captured here, because `dragend` clears them as soon as this returns -- long before
+ * the dialog is answered.
  */
 function dropOnFolder(folderId) {
-  const item = state.dragItem
-  if (!item || !canDropOn(folderId)) {
+  const items = state.dragItems
+  if (items.length < 1 || !canDropOn(folderId)) {
     return
   }
   const target = folderId ? state.treeNodes[folderId] : null
@@ -2700,13 +3338,16 @@ function dropOnFolder(folderId) {
   dialog({
     component: defineAsyncComponent(() => import('@/components/FileManagerMoveDialog.vue')),
     componentProps: {
-      itemType: item.type,
-      itemTitle: item.title,
+      items: items.map(({ type, title }) => ({ type, title })),
       folderTitle: target?.title ?? null,
       folderPath
     }
   }).onOk((opts) => {
-    moveItemInto(item, folderId, folderPath, opts)
+    if (items.length > 1) {
+      moveItems(items, { folderPath, locale: state.locale, updateLinks: opts.updateLinks })
+    } else {
+      moveItemInto(items[0], folderId, folderPath, opts)
+    }
   })
 }
 
@@ -2780,6 +3421,16 @@ async function moveItemInto(item, folderId, folderPath, { updateLinks = false } 
  * was under it is fetched again when it is next opened.
  */
 async function relocateTreeBranch(folderId, destinationId) {
+  forgetTreeBranch(folderId)
+  // -> Never the folder being listed, which cannot be a destination: this fetch touches the tree alone
+  await loadTree({ parentId: destinationId, types: ['folder'] })
+}
+
+/**
+ * Drop a folder, and everything cached under it, from the tree: it has moved, so all of it has a new
+ * path, or it is gone. Its row goes from its parent's children and from the roots as well.
+ */
+function forgetTreeBranch(folderId) {
   const node = state.treeNodes[folderId]
   if (node) {
     const branchPath = treeNodePath(node)
@@ -2794,8 +3445,6 @@ async function relocateTreeBranch(folderId, destinationId) {
     other.children = other.children.filter((c) => c !== folderId)
   }
   state.treeRoots = state.treeRoots.filter((c) => c !== folderId)
-  // -> Never the folder being listed, which cannot be a destination: this fetch touches the tree alone
-  await loadTree({ parentId: destinationId, types: ['folder'] })
 }
 
 /**
@@ -2809,7 +3458,33 @@ function handleKeyPress(ev) {
   if (ev.ctrlKey && ev.key === 'k') {
     ev.preventDefault()
     searchField.value?.focus()
+    return
   }
+  /*
+    The listing's own keys: Ctrl/Cmd+A selects every row, Delete deletes what is selected. Left alone
+    while typing -- Ctrl+A in the search field selects its text -- and while a dialog is open over the
+    manager, which is what the keys are then meant for.
+  */
+  if (isTypingTarget(ev.target) || openDialogs.length > 0 || state.isRecycleBin) {
+    return
+  }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a' && canMultiSelect.value) {
+    ev.preventDefault()
+    selectAll()
+  } else if (ev.key === 'Delete' && selectedItems.value.length > 0) {
+    ev.preventDefault()
+    if (isMultiSelection.value) {
+      deleteSelected()
+    } else {
+      delItem(selectedItems.value[0])
+    }
+  }
+}
+
+function isTypingTarget(el) {
+  return Boolean(
+    el?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+  )
 }
 
 // MOUNTED
@@ -3119,6 +3794,13 @@ $fileman-bottom-row-height: 45px;
     }
   }
 
+  // -> Held to the menu's width rather than widening it: the hint is a footnote to the choices
+  &-sort-hint {
+    max-width: 200px;
+    margin: 4px auto 0;
+    text-align: center;
+  }
+
   &-toolbar-title {
     display: flex;
     align-items: center;
@@ -3193,6 +3875,8 @@ $fileman-bottom-row-height: 45px;
     > .w-item {
       padding: 4px 6px;
       border-radius: 8px;
+      // -> Shift-click picks a run of rows, not a run of the text across them
+      user-select: none;
 
       &.active {
         background-color: var(--color-primary);
@@ -3274,6 +3958,40 @@ $fileman-bottom-row-height: 45px;
 
     @media (hover: none) {
       .fileman-filelist-more > .w-btn {
+        opacity: 1;
+      }
+    }
+
+    /*
+      The row's checkbox, shown where the "more" button is -- under the pointer, on a selected row, on
+      one holding focus -- and on every row while several are selected, when the boxes are what say
+      which ones. Faded rather than removed, for the same reason: nothing shifts as the pointer moves.
+    */
+    .fileman-filelist-check {
+      padding-right: 8px;
+
+      > .w-checkbox {
+        opacity: 0;
+        transition: opacity 0.15s var(--ease-standard);
+      }
+    }
+
+    > .w-item:hover,
+    > .w-item:focus-within,
+    > .w-item.active,
+    &.is-selecting > .w-item {
+      .fileman-filelist-check > .w-checkbox {
+        opacity: 1;
+      }
+    }
+
+    // -> On a selected row the box is filled white (see the template), so the tick takes the row's primary
+    > .w-item.active .w-checkbox__box--on {
+      color: var(--color-primary);
+    }
+
+    @media (hover: none) {
+      .fileman-filelist-check > .w-checkbox {
         opacity: 1;
       }
     }

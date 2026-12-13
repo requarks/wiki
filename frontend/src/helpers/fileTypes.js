@@ -1,3 +1,6 @@
+// -> The icon of a file whose extension has no entry below
+export const unknownFileIcon = 'img:/_assets/icons/color-file.svg'
+
 export default {
   '7z': {
     icon: 'img:/_assets/icons/color-7zip.svg'
@@ -49,6 +52,9 @@ export default {
   },
   dmg: {
     icon: 'img:/_assets/icons/color-dmg.svg'
+  },
+  doc: {
+    icon: 'img:/_assets/icons/color-word.svg'
   },
   docx: {
     icon: 'img:/_assets/icons/color-word.svg'
@@ -136,6 +142,9 @@ export default {
     icon: 'img:/_assets/icons/color-png.svg',
     imageEdit: true
   },
+  ppt: {
+    icon: 'img:/_assets/icons/color-ppt.svg'
+  },
   pptx: {
     icon: 'img:/_assets/icons/color-ppt.svg'
   },
@@ -187,7 +196,10 @@ export default {
   woff2: {
     icon: 'img:/_assets/icons/color-woff.svg'
   },
-  xlst: {
+  xls: {
+    icon: 'img:/_assets/icons/color-xls.svg'
+  },
+  xlsx: {
     icon: 'img:/_assets/icons/color-xls.svg'
   },
   xml: {

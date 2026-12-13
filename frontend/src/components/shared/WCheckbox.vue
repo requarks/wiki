@@ -7,17 +7,20 @@
     :aria-label="label ? undefined : ariaLabel"
     :disabled="isDisabled"
     class="w-checkbox w-unstyled inline-flex flex-nowrap items-center gap-2 rounded outline-offset-2 focus-visible:outline-2"
-    :class="isDisabled ? 'w-checkbox--disabled pointer-events-none opacity-60' : 'cursor-pointer'"
+    :class="[
+      isDisabled ? 'w-checkbox--disabled pointer-events-none opacity-60' : 'cursor-pointer',
+      { 'w-checkbox--dense': dense }
+    ]"
     @click="toggle">
     <!--
       A recessed well rather than an outlined square, matching the switch's track: the box reads as
       cut into the surface, and ticking it fills that well rather than painting a flat block. The
-      rim and the shadows come from the style block; `size-5` and the radius stay here because they
-      are metrics rather than relief.
+      rim and the shadows come from the style block; the size and the radius stay here because they
+      are metrics rather than relief. Dense is 16px, the size of WToggle's dense knob.
     -->
     <span
-      class="w-checkbox__box inline-flex size-5 shrink-0 items-center justify-center rounded-sm transition-colors"
-      :class="isOn ? 'w-checkbox__box--on text-white' : ''"
+      class="w-checkbox__box inline-flex shrink-0 items-center justify-center rounded-sm transition-colors"
+      :class="[dense ? 'size-4' : 'size-5', isOn ? 'w-checkbox__box--on text-white' : '']"
       :style="isOn ? { backgroundColor: `var(--color-${color})` } : undefined">
       <!--
         Hidden rather than removed. With `v-if` the box was left empty when unchecked, and an empty
@@ -26,7 +29,8 @@
         unchecked row stood taller than a checked one, and ticking a box nudged everything below it
         up. `invisible` keeps the tick laid out, so both states measure the same.
       -->
-      <w-icon :class="isOn ? '' : 'invisible'" name="mdi:check" size="0.9em" />
+      <!-- -> In pixels when dense: `0.9em` follows the surrounding text, not the box, and filled it -->
+      <w-icon :class="isOn ? '' : 'invisible'" name="mdi:check" :size="dense ? '12px' : '0.9em'" />
     </span>
     <!--
       Same treatment as the switch's label, down to the optical centring: `text-caption` rather than
@@ -69,6 +73,11 @@ const props = defineProps({
     default: false
   },
   disabled: {
+    type: Boolean,
+    default: false
+  },
+  /** A 16px box rather than 20px, for a row with a checkbox on every line. */
+  dense: {
     type: Boolean,
     default: false
   },
@@ -157,6 +166,15 @@ function toggle() {
     inset calc(-1 * var(--w-checkbox-relief-offset)) calc(-1 * var(--w-checkbox-relief-offset))
       var(--w-checkbox-relief-blur) var(--w-checkbox-highlight),
     1px 3px 6px var(--w-checkbox-cast);
+}
+
+/*
+  A smaller well wants a shallower relief: at the 20px values the shadows meet in the middle of a 16px
+  box and it reads as a dark square. Scaled to the box, the 2px rim staying as it is.
+*/
+.w-checkbox--dense {
+  --w-checkbox-relief-offset: 2px;
+  --w-checkbox-relief-blur: 4px;
 }
 
 /*

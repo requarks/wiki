@@ -9,8 +9,9 @@
         <w-icon :name="header.icon" size="sm" class="mr-2" />
         <div class="min-w-0">
           <div>{{ t(header.title) }}</div>
-          <!-- -> Which folder is being moved: the form below is a destination and nothing else, so
-                  without this the dialog never says what it is acting on -->
+          <!-- -> Which folder is being moved -- or, for a selection, how many items: the form below is
+                  a destination and nothing else, so without this the dialog never says what it is
+                  acting on -->
           <div class="text-caption truncate" v-if="isFolderMode">{{ itemTitle }}</div>
         </div>
         <w-space />
@@ -94,6 +95,20 @@
         </div>
       </div>
       <div class="page-save-dialog-path font-robotomono">{{ currentFolderPath }}</div>
+      <!-- -> A selection's pages keep their names as they move, so the links to them are the one
+              thing left to ask about -- and only when there is a page among them -->
+      <w-list class="py-2" v-if="props.mode === `moveItems` && includesPages">
+        <w-item tag="label">
+          <blueprint-icon icon="link" />
+          <w-item-section>
+            <w-item-label>{{ t(`fileman.bulk.updateLinks`) }}</w-item-label>
+            <w-item-label caption>{{ t(`pageRenameDialog.updateLinksHint`) }}</w-item-label>
+          </w-item-section>
+          <w-item-section avatar>
+            <w-toggle v-model="state.updateLinks" :aria-label="t(`pageRenameDialog.updateLinks`)" />
+          </w-item-section>
+        </w-item>
+      </w-list>
       <w-list class="py-2" v-if="!isFolderMode">
         <!--
           A folder is named twice over -- what it is called, and the segment its children's paths are
@@ -217,7 +232,7 @@ import { confirm, dialog, dialogComponentEmits, useDialogComponent } from '@/com
 import { notify } from '@/composables/notify'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 
-import fileTypes from '../helpers/fileTypes'
+import fileTypes, { unknownFileIcon } from '../helpers/fileTypes'
 import { folderIconStyle } from '@/helpers/folderColors'
 
 import FolderCreateDialog from '@/components/FolderCreateDialog.vue'
@@ -279,6 +294,12 @@ const props = defineProps({
     type: String,
     required: false,
     default: null
+  },
+  /** In `moveItems` mode, whether the items include a page, which is what asks about its links. */
+  includesPages: {
+    type: Boolean,
+    required: false,
+    default: false
   }
 })
 
@@ -343,6 +364,9 @@ const header = computed(() => {
     case 'moveFolder': {
       return { icon: 'img:/_assets/icons/fluent-folder-tree.svg', title: 'fileman.folderMove' }
     }
+    case 'moveItems': {
+      return { icon: 'img:/_assets/icons/fluent-folder-tree.svg', title: 'fileman.bulk.moveTitle' }
+    }
     case 'duplicateFolder': {
       return { icon: 'img:/_assets/icons/color-documents.svg', title: 'fileman.folderDuplicate' }
     }
@@ -358,9 +382,10 @@ const isAssetMode = computed(() => props.mode === 'renameAsset')
 /**
  * Whether this is picking a destination and nothing else. A folder keeps its own name and title when
  * it moves -- renaming one is its own dialog -- so there is no field to fill in, and the browser is
- * the whole of the form.
+ * the whole of the form. The same for a File Manager selection (`moveItems`), every item of which
+ * keeps its name.
  */
-const isFolderMode = computed(() => props.mode === 'moveFolder')
+const isFolderMode = computed(() => ['moveFolder', 'moveItems'].includes(props.mode))
 
 /**
  * Whether a folder is being copied, which asks for a destination AND a name: the copy is a new folder
@@ -402,7 +427,7 @@ const files = computed(() => {
         break
       }
       case 'asset': {
-        f.icon = fileTypes[f.fileExt]?.icon ?? ''
+        f.icon = fileTypes[f.fileExt]?.icon ?? unknownFileIcon
         break
       }
     }
@@ -445,7 +470,10 @@ async function save() {
   if (isFolderMode.value) {
     onDialogOK({
       locale: state.locale,
-      folderPath: currentFolderPath.value.slice(1, -1)
+      folderPath: currentFolderPath.value.slice(1, -1),
+      ...(props.mode === 'moveItems' && props.includesPages
+        ? { updateLinks: state.updateLinks }
+        : {})
     })
     return
   }
@@ -863,7 +891,8 @@ onMounted(async () => {
     }
     // -> Folders alone: the answer being picked is which one to move into, and a listing of the pages
     //    beside it is not part of that question
-    case 'moveFolder': {
+    case 'moveFolder':
+    case 'moveItems': {
       state.typesToFetch = ['folder']
       state.pathDirty = true
       break

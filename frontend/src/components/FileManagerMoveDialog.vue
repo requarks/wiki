@@ -7,9 +7,16 @@
       </w-card-section>
       <w-card-section>
         <div class="text-body2">
-          <i18n-t keypath="fileman.dropMove.confirm">
+          <!-- -> One item by name; a selection by how many, since a list of names is no question -->
+          <i18n-t
+            :keypath="
+              items.length > 1 ? `fileman.dropMove.confirmMany` : `fileman.dropMove.confirm`
+            ">
             <template #name>
-              <strong>{{ itemTitle }}</strong>
+              <strong>{{ items[0]?.title }}</strong>
+            </template>
+            <template #items>
+              <strong>{{ t(`fileman.itemCount`, { count: items.length }, items.length) }}</strong>
             </template>
             <template #destination>
               <strong>{{ folderTitle ?? t(`fileman.dropMove.root`) }}</strong>
@@ -17,16 +24,20 @@
           </i18n-t>
         </div>
         <div class="text-caption text-grey mt-2">/{{ folderPath ? `${folderPath}/` : `` }}</div>
-        <div v-if="itemType === `folder`" class="text-caption text-grey mt-2">
-          {{ t(`fileman.dropMove.folderHint`) }}
+        <div v-if="hasFolders" class="text-caption text-grey mt-2">
+          {{
+            t(items.length > 1 ? `fileman.dropMove.folderHintMany` : `fileman.dropMove.folderHint`)
+          }}
         </div>
       </w-card-section>
       <!-- -> The same choice, and the same default, the Rename / Move Page dialog offers -->
-      <w-list v-if="itemType === `page`">
+      <w-list v-if="hasPages">
         <w-item tag="label">
           <blueprint-icon icon="link" />
           <w-item-section>
-            <w-item-label>{{ t(`pageRenameDialog.updateLinks`) }}</w-item-label>
+            <w-item-label>{{
+              t(items.length > 1 ? `fileman.bulk.updateLinks` : `pageRenameDialog.updateLinks`)
+            }}</w-item-label>
             <w-item-label caption>{{ t(`pageRenameDialog.updateLinksHint`) }}</w-item-label>
           </w-item-section>
           <w-item-section avatar>
@@ -60,20 +71,19 @@
   Manager's to make, since what it refreshes afterwards depends on what moved.
 */
 import { useI18n } from 'vue-i18n'
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 
 import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
 
 // PROPS
 
 const props = defineProps({
-  /** `page`, `asset` or `folder` -- which decides what else there is to say or ask. */
-  itemType: {
-    type: String,
-    required: true
-  },
-  itemTitle: {
-    type: String,
+  /**
+   * What is being moved: one row, or every row of a selection dragged together, each as
+   * `{ type, title }`. The types decide what else there is to say or ask.
+   */
+  items: {
+    type: Array,
     required: true
   },
   /** The destination's title, or null for the root. */
@@ -106,9 +116,14 @@ const state = reactive({
   updateLinks: true
 })
 
+// COMPUTED
+
+const hasPages = computed(() => props.items.some((item) => item.type === 'page'))
+const hasFolders = computed(() => props.items.some((item) => item.type === 'folder'))
+
 // METHODS
 
 function confirm() {
-  onDialogOK(props.itemType === 'page' ? { updateLinks: state.updateLinks } : {})
+  onDialogOK(hasPages.value ? { updateLinks: state.updateLinks } : {})
 }
 </script>
