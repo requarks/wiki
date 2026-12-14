@@ -108,9 +108,25 @@ export function isIgnoredPath(segments: string[]): boolean {
  *
  * A relative setting is resolved from the install directory rather than from the working directory,
  * so that `./data/content` means the same folder whichever way the server was started.
+ *
+ * Checked against `storage.localPathRefusal` every time, and not only when it was saved: a folder
+ * outside the data directory was allowed by a setting that may have been turned off since, and the
+ * admin area accepts a stored path sent back unchanged so that the rest of the form can be saved.
+ *
+ * @param title What the folder is called in the refusal — the prop's title
+ * @throws When the folder is not one a target may use
  */
-export function resolveRoot(configured: string | undefined, fallback: string): string {
-  return path.resolve(WIKI.ROOTPATH, configured || fallback)
+export function resolveRoot(
+  configured: string | undefined,
+  fallback: string,
+  title: string
+): string {
+  const value = configured || fallback
+  const refusal = WIKI.models.storage.localPathRefusal(title, value)
+  if (refusal) {
+    throw new Error(refusal)
+  }
+  return path.resolve(WIKI.ROOTPATH, value)
 }
 
 /**

@@ -108,6 +108,26 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           'Non-public addresses the wiki may still reach when it downloads a URL it was handed — an identity provider’s picture, an image the HedgeDoc import copies — as single addresses or CIDR subnets (`10.0.0.5`, `10.0.0.0/24`, `fd00::/8`). EMPTY — the default — allows none: only the public internet is reached, since such a URL comes from a claim or content somebody else controls. Applies at once.'
       },
+      storageAllowLocalCredentials: {
+        type: 'boolean',
+        description:
+          'Whether a storage target left without credentials may connect as this server: an IAM role, a workload or managed identity, the AWS / Google / Azure SDK environment variables and credential files, and for a git target the server’s own SSH keys, SSH agent, ssh config and git credential helpers, plus a private key read from a file path. Such a target still connects only to its provider’s own endpoint, never to a custom one. Off — the default — every credential has to be entered in the target’s configuration. Applies at once.'
+      },
+      storageAllowPrivateNetworks: {
+        type: 'boolean',
+        description:
+          'Whether a storage target may connect to a private address — `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` and the other ranges that are not on the public internet — such as a MinIO, Git or SFTP server inside the wiki’s own network. Loopback is `storageAllowLoopback`. A cloud metadata service (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, …) is never reachable. Off by default. Applies at once.'
+      },
+      storageAllowLoopback: {
+        type: 'boolean',
+        description:
+          'Whether a storage target may connect to this machine itself: `127.0.0.0/8`, `::1` and `0.0.0.0`. Off by default. Applies at once.'
+      },
+      storageAllowExternalPaths: {
+        type: 'boolean',
+        description:
+          'Whether a folder a storage target writes into — a Local Disk target’s path, a git target’s working copy — may be anywhere on this server rather than a folder of its own inside the data directory. Even on, it may not be the wiki’s installation folder or anything inside it but the data directory, nor contain the data directory, and two targets may not share a folder. Off by default. Applies at once.'
+      },
       uploadMaxFileSize: {
         type: 'integer',
         minimum: 1,

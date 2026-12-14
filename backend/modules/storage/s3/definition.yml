@@ -12,7 +12,7 @@ props:
     type: String
     title: Endpoint
     default: ''
-    hint: Leave empty for AWS S3. Otherwise the full URL of the service, e.g. https://<account>.r2.cloudflarestorage.com for Cloudflare R2, https://nyc3.digitaloceanspaces.com for DigitalOcean Spaces.
+    hint: Leave empty for AWS S3. Otherwise the full URL of the service, e.g. https://<account>.r2.cloudflarestorage.com for Cloudflare R2, https://nyc3.digitaloceanspaces.com for DigitalOcean Spaces. A server on a private network or on this machine (e.g. MinIO) is reachable only while "Allow Private IPs as Targets" and "Allow Loopback IPs as Targets" under Admin → Security → Storage allow it; a cloud metadata address never is. Must stay empty while this target uses local credentials.
     icon: dns
     order: 1
   region:
@@ -40,7 +40,7 @@ props:
     type: String
     title: Access Key ID
     default: ''
-    hint: Leave both this and the secret empty to use the credentials the machine already has - an IAM role, or the standard AWS environment variables.
+    hint: Required, unless "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage. Then leaving both this and the secret empty uses the credentials the server already has - an IAM role, the standard AWS environment variables or a shared credentials file - and the target only ever connects to AWS itself.
     icon: 3d-touch
     order: 5
   secretAccessKey:

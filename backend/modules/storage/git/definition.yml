@@ -12,7 +12,7 @@ props:
     type: String
     default: 'ssh'
     title: Authentication Type
-    hint: Use SSH for maximum security.
+    hint: Use SSH for maximum security. Only the credentials entered here are used - never the server's own SSH keys, SSH agent, ssh config or git credential helpers - so a repository reached over SSH needs a key below, unless "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.
     icon: security-configuration
     enum:
       - basic|Basic
@@ -22,7 +22,7 @@ props:
   repoUrl:
     type: String
     title: Repository URI
-    hint: Git-compliant URI (e.g. git@server.com:org/repo.git for SSH, https://server.com/org/repo.git for basic). Leave empty to keep a purely local repository, committed but never pushed - which lives on one instance's disk only, so needs a persistent volume and a single instance.
+    hint: Git-compliant URI (e.g. git@server.com:org/repo.git for SSH, https://server.com/org/repo.git for basic). Always a repository on another server, never a path or a file:// URL. A server on a private network or on this machine is reachable only while "Allow Private IPs as Targets" and "Allow Loopback IPs as Targets" under Admin → Security → Storage allow it. Leave empty to keep a purely local repository, committed but never pushed - which lives on one instance's disk only, so needs a persistent volume and a single instance.
     icon: dns
     order: 2
     git: remote
@@ -49,7 +49,7 @@ props:
   sshPrivateKeyMode:
     type: String
     title: SSH Private Key Mode
-    hint: The mode to use to load the private key. Fill in the corresponding field below.
+    hint: The mode to use to load the private key. Fill in the corresponding field below. A file path is read only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.
     icon: grand-master-key
     order: 11
     default: inline
@@ -62,10 +62,10 @@ props:
   sshPrivateKeyPath:
     type: String
     title: SSH Private Key Path
-    hint: Absolute path to the key. The key must NOT be passphrase-protected.
+    hint: Absolute path to a key file on this server. The key must NOT be passphrase-protected. Read only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.
     icon: key
     order: 12
-    localPath: system
+    localPath: credential
     if:
       - { key: 'authType', eq: 'ssh' }
       - { key: 'sshPrivateKeyMode', eq: 'path' }
@@ -129,18 +129,10 @@ props:
     type: String
     title: Local Repository Path
     default: './data/repo'
-    hint: Where each instance keeps its working copy, which is a cache it rebuilds from the remote whenever it needs to. Give each site its own path unless you turn on Add Site ID Prefix under Configuration, since two sites sharing a repository would otherwise write over each other. Relative paths are resolved from the Wiki.js install directory.
+    hint: Where each instance keeps its working copy, which is a cache it rebuilds from the remote whenever it needs to. Give each site its own path unless you turn on Add Site ID Prefix under Configuration, since two sites sharing a repository would otherwise write over each other. Relative paths are resolved from the Wiki.js install directory. It has to be a folder of its own inside the wiki's data directory, unless "Allow Local Paths Outside the Data Directory" is on under Admin → Security → Storage - and even then never the wiki's installation folder.
     icon: symlink-directory
     order: 32
     localPath: data
-  gitBinaryPath:
-    type: String
-    title: Git Binary Path
-    default: ''
-    hint: Optional - Absolute path to the Git binary, when not available in PATH. Leave empty to use the default PATH location (recommended).
-    icon: run-command
-    order: 50
-    localPath: system
 actions:
   sync:
     label: Force Sync

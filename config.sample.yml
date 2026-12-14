@@ -82,6 +82,14 @@ offline: false
 dataPath: ./data
 
 # ---------------------------------------------------------------------
+# Git Binary Path
+# ---------------------------------------------------------------------
+# Absolute path to the git binary that git storage targets run, when it
+# is not on the PATH. Leave empty to use the one on the PATH.
+
+gitBinaryPath: ''
+
+# ---------------------------------------------------------------------
 # Icons
 # ---------------------------------------------------------------------
 # Icons are fetched from the Iconify API the first time they are used, then

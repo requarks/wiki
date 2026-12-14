@@ -35,6 +35,10 @@ export const SECURITY_FIELDS = [
   'framing',
   'hstsDuration',
   'privateFetchAllowList',
+  'storageAllowExternalPaths',
+  'storageAllowLocalCredentials',
+  'storageAllowLoopback',
+  'storageAllowPrivateNetworks',
   'trustProxy',
   'uploadMaxFileSize',
   'uploadMaxFiles',
@@ -97,6 +101,14 @@ export interface CspSettings {
   directives: CspDirectives
 }
 
+/** What a storage target may use beyond its own configuration. See `Security.storagePolicy`. */
+export interface StoragePolicy {
+  allowLocalCredentials: boolean
+  allowPrivateNetworks: boolean
+  allowLoopback: boolean
+  allowExternalPaths: boolean
+}
+
 /** A framing setting as the admin area edits it. */
 export interface FramingSettings {
   mode: string
@@ -146,8 +158,9 @@ function assembleHeaders(
  * at the top: the referrer policy, HSTS and CORS are read by the `Security` section of `index.ts` when
  * the HTTP server starts, and `uploadMaxFileSize` by the upload route's body limit when it is
  * registered, so those take effect on the next restart. The Content-Security-Policy and the framing
- * setting (`documentPolicy`), `trustProxy`, the rate limit fields, `forceAssetDownload` and
- * `privateFetchAllowList` are read per request and apply as soon as they are saved.
+ * setting (`documentPolicy`), `trustProxy`, the rate limit fields, `forceAssetDownload`,
+ * `privateFetchAllowList` and the storage settings (`storagePolicy`) are read per request or per
+ * operation and apply as soon as they are saved.
  */
 class Security {
   /**
@@ -466,6 +479,33 @@ class Security {
     return Array.isArray(list)
       ? list.filter((entry: unknown) => typeof entry === 'string' && entry.length > 0)
       : []
+  }
+  /**
+   * What a storage target may use beyond what is entered in its own configuration. Each is off by
+   * default, and the operator's to turn on: these settings take `manage:system`, while a target is
+   * configured with `manage:storage`, so whoever configures a target cannot widen its reach.
+   *
+   * - `allowLocalCredentials`: a target left without credentials connects as this server — an IAM
+   *   role, a workload or managed identity, the SDKs' environment variables and credential files,
+   *   and for git the server's own SSH keys, agent, ssh config and credential helpers, plus a key read
+   *   from a file path. Even then such a target connects only to its provider's own endpoint, since
+   *   its token would otherwise go wherever the endpoint field points.
+   * - `allowPrivateNetworks`: a host the target is given may resolve to a private address (RFC 1918,
+   *   CGNAT, unique local IPv6). See `classifyStorageAddress`.
+   * - `allowLoopback`: a host may resolve to this machine.
+   * - `allowExternalPaths`: a folder a target writes into may be outside the data directory. See
+   *   `storage.checkLocalPath`.
+   *
+   * A cloud metadata service is never reachable, regardless of what these are set to.
+   */
+  storagePolicy(): StoragePolicy {
+    const security = WIKI.config.security ?? {}
+    return {
+      allowLocalCredentials: security.storageAllowLocalCredentials === true,
+      allowPrivateNetworks: security.storageAllowPrivateNetworks === true,
+      allowLoopback: security.storageAllowLoopback === true,
+      allowExternalPaths: security.storageAllowExternalPaths === true
+    }
   }
 }
 

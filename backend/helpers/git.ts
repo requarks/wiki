@@ -40,9 +40,8 @@ function isScpLike(value: string): boolean {
  * working copy and which is always somebody leaving out the scheme, so it becomes HTTPS.
  *
  * The same answer whatever the target authenticates with, and it has to be: the guess decides whether
- * the value is a path on this server, and `storage.checkGitRemote` accepts a value it has seen
- * before without asking again, so a reading that changed with `authType` would turn an address
- * accepted as a remote into a folder by switching a field next to it.
+ * the value is a path on this server, and a reading that changed with `authType` would turn an
+ * address accepted as a remote into a folder by switching a field next to it.
  */
 export function gitRemoteUrl(value: string): string {
   if (
@@ -96,6 +95,22 @@ export function gitRemoteKind(value: string): GitRemoteKind {
       : 'other'
   }
   return 'local'
+}
+
+/**
+ * Whether git reaches this remote over SSH: an `ssh://` URL (or git's `git+ssh://` / `ssh+git://`
+ * spellings of it) or `host:path`. Read the way `gitRemoteUrl` hands it to git.
+ */
+export function isSshRemote(value: string): boolean {
+  const url = gitRemoteUrl(value)
+  if (REMOTE_HELPER.test(url)) {
+    return false
+  }
+  const scheme = URL_SCHEME.exec(url)?.[1].toLowerCase()
+  if (scheme) {
+    return ['ssh', 'git+ssh', 'ssh+git'].includes(scheme)
+  }
+  return isScpLike(url) && !/^[A-Za-z]:([\\/]|$)/.test(url)
 }
 
 /**

@@ -23,20 +23,6 @@
         </div>
       </div>
       <div class="flex-none flex items-center">
-        <w-btn-toggle
-          class="ml-4 mr-4"
-          v-model="state.displayMode"
-          push
-          no-caps
-          :toggle-color="dark.isActive ? `white` : `black`"
-          :toggle-text-color="dark.isActive ? `black` : `white`"
-          :text-color="dark.isActive ? `white` : `black`"
-          :color="dark.isActive ? `dark-1` : `white`"
-          :options="[
-            { label: t('admin.mcp.config'), value: 'config' },
-            { label: t('admin.mcp.history'), value: 'history' }
-          ]" />
-        <w-separator class="mr-4" vertical />
         <w-btn
           class="mr-2 acrylic-btn"
           icon="la:question-circle"
@@ -76,6 +62,12 @@
       </div>
     </div>
     <w-separator inset />
+    <div class="px-4 pt-4">
+      <w-tabs v-model="state.displayMode" no-caps inline-label :aria-label="t('admin.mcp.title')">
+        <w-tab name="config" icon="la:sliders-h" :label="t('admin.mcp.config')" />
+        <w-tab name="history" icon="la:history" :label="t('admin.mcp.history')" />
+      </w-tabs>
+    </div>
     <div v-if="state.displayMode === `config`" class="grid grid-cols-12 p-4 gap-4">
       <div class="col-span-12 lg:col-span-6">
         <!-- ----------------------- -->
@@ -494,7 +486,6 @@
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, reactive, watch } from 'vue'
 
-import { useDark } from '@/composables/dark'
 import { useMeta } from '@/composables/meta'
 import { notify } from '@/composables/notify'
 import { loading } from '@/composables/loading'
@@ -516,8 +507,6 @@ const siteStore = useSiteStore()
 const userStore = useUserStore()
 
 // COMPOSABLES
-
-const dark = useDark()
 
 // I18N
 

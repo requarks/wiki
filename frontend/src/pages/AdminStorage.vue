@@ -14,21 +14,6 @@
       </div>
       <div class="flex-none flex">
         <w-spinner class="mr-4" v-show="state.loading > 0" color="accent" size="sm" />
-        <w-btn-toggle
-          class="mr-4"
-          v-model="state.displayMode"
-          push
-          no-caps
-          :toggle-color="dark.isActive ? `white` : `black`"
-          :toggle-text-color="dark.isActive ? `black` : `white`"
-          :text-color="dark.isActive ? `white` : `black`"
-          :color="dark.isActive ? `dark-1` : `white`"
-          :options="[
-            { label: t('admin.storage.targets'), value: 'targets' },
-            { label: t('admin.storage.delivery'), value: 'delivery' },
-            { label: t('admin.storage.config'), value: 'config' }
-          ]" />
-        <w-separator class="mr-4" vertical />
         <w-btn
           class="mr-2 acrylic-btn"
           icon="la:question-circle"
@@ -49,6 +34,17 @@
       </div>
     </div>
     <w-separator inset />
+    <div class="px-4 pt-4">
+      <w-tabs
+        v-model="state.displayMode"
+        no-caps
+        inline-label
+        :aria-label="t('admin.storage.title')">
+        <w-tab name="targets" icon="la:server" :label="t('admin.storage.targets')" />
+        <w-tab name="delivery" icon="la:cloud-download-alt" :label="t('admin.storage.delivery')" />
+        <w-tab name="config" icon="la:sliders-h" :label="t('admin.storage.config')" />
+      </w-tabs>
+    </div>
     <!-- ========================================== -->
     <!-- TARGETS -->
     <!-- ========================================== -->

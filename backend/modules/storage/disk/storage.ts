@@ -21,7 +21,7 @@ const DEFAULT_PATH = './data/content'
 
 /** The root this target writes under, as an absolute path. */
 function baseDir(target: StorageTarget): string {
-  return resolveRoot(target.config.path, DEFAULT_PATH)
+  return resolveRoot(target.config.path, DEFAULT_PATH, 'Path')
 }
 
 /** Where a page's file is, a home page filed as a README going under the name it already has. */

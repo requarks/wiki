@@ -12,14 +12,15 @@ props:
     type: String
     title: Account Name
     default: ''
-    hint: Your unique storage account name.
+    hint: Your unique storage account name, 3 to 24 lowercase letters and digits.
     icon: 3d-touch
+    pattern: '(?:[a-z0-9]{3,24})?'
     order: 1
   accountKey:
     type: String
     title: Account Access Key
     default: ''
-    hint: Either key 1 or key 2 from the storage account. Leave empty to use the credentials the machine already has, such as a managed identity.
+    hint: Either key 1 or key 2 from the storage account. Required, unless "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage. Then leaving it empty uses the credentials the server already has - a managed identity, or the standard AZURE_* environment variables.
     icon: key
     sensitive: true
     order: 2

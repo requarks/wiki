@@ -8,40 +8,110 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { attachmentDisposition } from '../../../helpers/common.ts'
 import { objectStorageModule, signingBaseUrl } from '../../../helpers/storageObjects.ts'
+import { checkStorageHostLiteral, storageAgents } from '../../../helpers/storageNetwork.ts'
 import type { ObjectStoreClient } from '../../../helpers/storageObjects.ts'
 import type { StorageTarget } from '../../../models/storage.ts'
+import type { StoragePolicy } from '../../../models/security.ts'
 
 /** Live clients, keyed by target. See `clientFor`. */
 const clients = new Map<string, { client: S3Client; fingerprint: string }>()
 
 /** The settings a client is built from — a change to any of them needs a new one. */
-function configFingerprint(target: StorageTarget): string {
+function configFingerprint(target: StorageTarget, policy: StoragePolicy): string {
   const c = target.config
-  return JSON.stringify([c.endpoint, c.region, c.accessKeyId, c.secretAccessKey, c.forcePathStyle])
+  return JSON.stringify([
+    c.endpoint,
+    c.region,
+    c.accessKeyId,
+    c.secretAccessKey,
+    c.forcePathStyle,
+    policy
+  ])
+}
+
+/**
+ * What the client authenticates with: the target's own key, or — only while the operator allows local
+ * credentials — nothing, which leaves the SDK to its own chain (an IAM role on the instance, the
+ * standard `AWS_*` environment variables, a shared credentials file).
+ *
+ * @throws When the target has no key and may not do without one
+ */
+function credentialsFor(
+  target: StorageTarget,
+  policy: StoragePolicy
+): { credentials?: { accessKeyId: string; secretAccessKey: string } } {
+  const { accessKeyId, secretAccessKey } = target.config
+  if (accessKeyId && secretAccessKey) {
+    return { credentials: { accessKeyId, secretAccessKey } }
+  }
+  if (!policy.allowLocalCredentials) {
+    throw new Error(
+      'This target needs both an Access Key ID and a Secret Access Key. A target can do without them, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+    )
+  }
+  return {}
+}
+
+/**
+ * Where the client connects, and through what.
+ *
+ * - **No endpoint** is AWS itself, whose hosts the SDK builds from the region (which it holds to a
+ *   DNS label) and the bucket. Not checked against the storage settings: nobody chose them but AWS,
+ *   and a VPC endpoint answers for them with a private address. While local credentials are not
+ *   allowed, the `AWS_ENDPOINT_URL*` environment variables and the shared config's `endpoint_url` are
+ *   ignored, since they would move it.
+ * - **A custom endpoint** is held to the storage settings on every connection (`storageAgents`), and
+ *   needs the target's own key: a token from the server's own credentials would go to wherever the
+ *   field points.
+ *
+ * @throws When the endpoint is not a URL, or may not be connected to
+ */
+function connectionFor(target: StorageTarget, policy: StoragePolicy): Record<string, any> {
+  const { endpoint, accessKeyId, secretAccessKey } = target.config
+  if (!endpoint) {
+    return policy.allowLocalCredentials ? {} : { ignoreConfiguredEndpointUrls: true }
+  }
+  if (!(accessKeyId && secretAccessKey)) {
+    throw new Error(
+      'This target has no Access Key ID and Secret Access Key of its own, and uses the credentials the server already has, so it can only connect to AWS itself. Clear the Endpoint, or enter a key for it.'
+    )
+  }
+  let url: URL
+  try {
+    url = new URL(endpoint)
+  } catch {
+    throw new Error(
+      `"${endpoint}" is not a valid Endpoint. Give the full URL of the service, such as https://s3.example.com.`
+    )
+  }
+  const refusal = checkStorageHostLiteral(url.hostname, policy)
+  if (refusal) {
+    throw new Error(refusal)
+  }
+  return { endpoint, requestHandler: storageAgents(policy) }
 }
 
 /**
  * The S3 client for this target, built once and kept.
  *
- * Rebuilt when the configuration changes, so a rotated key takes effect on the next operation rather
- * than at the next restart.
+ * Rebuilt when the configuration or the storage settings change, so a rotated key takes effect on the
+ * next operation rather than at the next restart, and a setting turned off on the next connection.
  *
- * **Credentials are optional.** Left empty, the SDK falls back to its own chain — an IAM role on the
- * instance, the standard `AWS_*` environment variables, a shared credentials file — which is how a
- * deployment avoids putting a long-lived secret in the database at all.
+ * @throws When the target may not connect as configured — see `credentialsFor` and `connectionFor`
  */
 function clientFor(target: StorageTarget): S3Client {
-  const fingerprint = configFingerprint(target)
+  const policy = WIKI.models.security.storagePolicy()
+  const fingerprint = configFingerprint(target, policy)
   const cached = clients.get(target.id)
   if (cached && cached.fingerprint === fingerprint) {
     return cached.client
   }
-  const { endpoint, region, accessKeyId, secretAccessKey, forcePathStyle } = target.config
+  const { region, forcePathStyle } = target.config
   const client = new S3Client({
     region: region || 'us-east-1',
-    ...(endpoint ? { endpoint } : {}),
+    ...connectionFor(target, policy),
     ...(forcePathStyle ? { forcePathStyle: true } : {}),
-    ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {})
+    ...credentialsFor(target, policy)
   })
   clients.set(target.id, { client, fingerprint })
   return client
@@ -74,9 +144,10 @@ function signingTargetFor(
   if (!baseUrl) {
     return { client: clientFor(target), bucket: target.config.bucket }
   }
-  const { region, accessKeyId, secretAccessKey, forcePathStyle } = target.config
-  const credentials =
-    accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}
+  // -> Signing connects nowhere, so the base URL is not held to the storage settings. What signs is,
+  //    and the server's own credentials sign only while they may be used at all
+  const { region, forcePathStyle } = target.config
+  const credentials = credentialsFor(target, WIKI.models.security.storagePolicy())
   if (forcePathStyle) {
     return {
       client: new S3Client({

@@ -43,7 +43,13 @@
       </div>
     </div>
     <w-separator inset />
-    <div class="grid grid-cols-12 p-4 gap-4">
+    <div class="px-4 pt-4">
+      <w-tabs v-model="state.tab" no-caps inline-label :aria-label="t('admin.security.title')">
+        <w-tab name="general" icon="la:sliders-h" :label="t('admin.security.general')" />
+        <w-tab name="csp" icon="la:shield-alt" :label="t('admin.security.csp')" />
+      </w-tabs>
+    </div>
+    <div v-if="state.tab === `general`" class="grid grid-cols-12 p-4 gap-4">
       <div class="col-span-12 lg:col-span-6">
         <!-- ----------------------- -->
         <!-- Security -->
@@ -167,6 +173,85 @@
           </template>
         </w-card>
         <!-- ----------------------- -->
+        <!-- STORAGE -->
+        <!-- ----------------------- -->
+        <w-card class="pb-2 mt-4">
+          <w-card-header>{{ t('admin.security.storage') }}</w-card-header>
+          <w-item class="pt-0">
+            <w-item-section>
+              <w-card class="bg-info text-white rounded" flat>
+                <w-card-section class="items-center" horizontal>
+                  <w-card-section class="flex-none pr-0">
+                    <w-icon name="la:info-circle" size="lg" />
+                  </w-card-section>
+                  <w-card-section class="text-caption">
+                    <div>{{ t('admin.security.storageInfo') }}</div>
+                  </w-card-section>
+                </w-card-section>
+              </w-card>
+            </w-item-section>
+          </w-item>
+          <w-item tag="label">
+            <blueprint-icon icon="grand-master-key" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.storageAllowLocalCredentials`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.storageAllowLocalCredentialsHint`)
+              }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.storageAllowLocalCredentials"
+                :aria-label="t(`admin.security.storageAllowLocalCredentials`)" />
+            </w-item-section>
+          </w-item>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon icon="cellular-network" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.storageAllowPrivateNetworks`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.storageAllowPrivateNetworksHint`)
+              }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.storageAllowPrivateNetworks"
+                :aria-label="t(`admin.security.storageAllowPrivateNetworks`)" />
+            </w-item-section>
+          </w-item>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon icon="server" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.storageAllowLoopback`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.storageAllowLoopbackHint`)
+              }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.storageAllowLoopback"
+                :aria-label="t(`admin.security.storageAllowLoopback`)" />
+            </w-item-section>
+          </w-item>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon icon="opened-folder" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.storageAllowExternalPaths`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.storageAllowExternalPathsHint`)
+              }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.storageAllowExternalPaths"
+                :aria-label="t(`admin.security.storageAllowExternalPaths`)" />
+            </w-item-section>
+          </w-item>
+        </w-card>
+        <!-- ----------------------- -->
         <!-- HSTS -->
         <!-- ----------------------- -->
         <w-card class="pb-2 mt-4">
@@ -208,29 +293,6 @@
               </w-item-section>
             </w-item>
           </template>
-        </w-card>
-        <!-- ----------------------- -->
-        <!-- OUTBOUND REQUESTS -->
-        <!-- ----------------------- -->
-        <w-card class="pb-2 mt-4">
-          <w-card-header>{{ t('admin.security.outboundRequests') }}</w-card-header>
-          <w-item>
-            <blueprint-icon icon="firewall" top />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.security.privateFetchAllowList`) }}</w-item-label>
-              <w-item-label caption>{{
-                t(`admin.security.privateFetchAllowListHint`)
-              }}</w-item-label>
-              <w-input
-                class="mt-2"
-                dense
-                type="textarea"
-                :rows="3"
-                v-model="state.privateFetchAllowListText"
-                :placeholder="t(`admin.security.privateFetchAllowListPlaceholder`)"
-                :aria-label="t(`admin.security.privateFetchAllowList`)" />
-            </w-item-section>
-          </w-item>
         </w-card>
       </div>
       <div class="col-span-12 lg:col-span-6">
@@ -452,261 +514,297 @@
             </w-item>
           </template>
         </w-card>
-      </div>
-      <div class="col-span-12">
         <!-- ----------------------- -->
-        <!-- Content Security Policy -->
+        <!-- OUTBOUND REQUESTS -->
         <!-- ----------------------- -->
-        <w-card class="pb-2">
-          <w-card-header>{{ t('admin.security.csp') }}</w-card-header>
-          <w-item class="pt-0">
-            <w-item-section>
-              <w-card class="bg-info text-white rounded" flat>
-                <w-card-section class="items-center" horizontal>
-                  <w-card-section class="flex-none pr-0">
-                    <w-icon name="la:info-circle" size="lg" />
-                  </w-card-section>
-                  <w-card-section class="text-caption">
-                    {{ t('admin.security.cspInfo') }}
-                  </w-card-section>
-                </w-card-section>
-              </w-card>
-            </w-item-section>
-          </w-item>
+        <w-card class="pb-2 mt-4">
+          <w-card-header>{{ t('admin.security.outboundRequests') }}</w-card-header>
           <w-item>
-            <blueprint-icon icon="security-configuration" />
+            <blueprint-icon icon="firewall" top />
             <w-item-section>
-              <w-item-label>{{ t(`admin.security.cspMode`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.security.cspModeHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section class="flex-none">
-              <w-btn-toggle
-                v-model="state.config.csp.mode"
-                depth
-                no-caps
-                toggle-color="primary"
-                :options="cspModes"
-                :aria-label="t(`admin.security.cspMode`)" />
+              <w-item-label>{{ t(`admin.security.privateFetchAllowList`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.privateFetchAllowListHint`)
+              }}</w-item-label>
+              <w-input
+                class="mt-2"
+                dense
+                type="textarea"
+                :rows="3"
+                v-model="state.privateFetchAllowListText"
+                :placeholder="t(`admin.security.privateFetchAllowListPlaceholder`)"
+                :aria-label="t(`admin.security.privateFetchAllowList`)" />
             </w-item-section>
           </w-item>
-          <w-separator class="my-2" inset />
-          <div class="flex flex-wrap items-center gap-2 px-4 py-2">
+        </w-card>
+      </div>
+    </div>
+    <div v-else class="p-4">
+      <!-- ----------------------- -->
+      <!-- POLICY MODE -->
+      <!-- ----------------------- -->
+      <w-card class="pb-2">
+        <w-card-header>{{ t('admin.security.cspMode') }}</w-card-header>
+        <w-item class="pt-0">
+          <w-item-section>
+            <w-card class="bg-info text-white rounded" flat>
+              <w-card-section class="items-center" horizontal>
+                <w-card-section class="flex-none pr-0">
+                  <w-icon name="la:info-circle" size="lg" />
+                </w-card-section>
+                <w-card-section class="text-caption">
+                  {{ t('admin.security.cspInfo') }}
+                </w-card-section>
+              </w-card-section>
+            </w-card>
+          </w-item-section>
+        </w-item>
+        <w-item>
+          <blueprint-icon icon="security-configuration" />
+          <w-item-section>
+            <w-item-label caption>{{ t(`admin.security.cspModeHint`) }}</w-item-label>
+          </w-item-section>
+          <w-item-section class="flex-none">
             <w-btn-toggle
-              :model-value="state.cspView"
+              v-model="state.config.csp.mode"
+              depth
               no-caps
-              toggle-color="secondary"
-              :options="cspViews"
-              :aria-label="t(`admin.security.csp`)"
-              @update:model-value="setCspView" />
-            <w-space />
+              toggle-color="primary"
+              :options="cspModes"
+              :aria-label="t(`admin.security.cspMode`)" />
+          </w-item-section>
+        </w-item>
+      </w-card>
+      <!-- ----------------------- -->
+      <!-- POLICIES -->
+      <!-- ----------------------- -->
+      <w-card class="pb-2 mt-4">
+        <w-card-header>
+          {{ t('admin.security.cspPolicies') }}
+          <template #action>
             <w-btn
+              class="acrylic-btn"
               flat
-              no-caps
+              size="sm"
               color="primary"
               icon="la:magic"
               :label="t(`admin.security.cspRecommended`)"
               @click="useRecommendedPolicy" />
-          </div>
-          <!-- Simple: one row per directive most policies are made of -->
-          <template v-if="state.cspView === `simple`">
-            <template v-for="(directive, idx) of simpleDirectives" :key="directive.name">
-              <w-separator v-if="idx > 0" class="my-2" inset />
-              <w-item>
-                <blueprint-icon :icon="directive.icon" top />
-                <w-item-section>
-                  <w-item-label>
-                    {{ t(`admin.security.cspDirective.${directive.key}`) }}
-                    <code class="ml-1 text-caption text-grey">{{ directive.name }}</code>
-                  </w-item-label>
-                  <w-item-label caption>{{
-                    t(`admin.security.cspDirective.${directive.key}Hint`)
-                  }}</w-item-label>
-                  <template v-if="state.config.csp.directives[directive.name]">
-                    <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <w-checkbox
-                        v-for="token of directive.presets"
-                        :key="token"
-                        :model-value="hasToken(directive.name, token)"
-                        :label="token"
-                        @update:model-value="(on) => toggleToken(directive.name, token, on)" />
-                    </div>
-                    <w-input
-                      class="mt-2"
-                      dense
-                      :model-value="state.cspOther[directive.name] ?? ``"
-                      :label="t(`admin.security.cspOtherSources`)"
-                      @update:model-value="(value) => setOtherSources(directive.name, value)" />
-                  </template>
-                  <w-item-label v-else caption class="mt-1 text-grey italic">
-                    {{
-                      directive.followsDefault && state.config.csp.directives[`default-src`]
-                        ? t(`admin.security.cspFollowsDefault`)
-                        : t(`admin.security.cspUnrestricted`)
-                    }}
-                  </w-item-label>
-                </w-item-section>
-                <w-item-section avatar top>
-                  <w-toggle
-                    :model-value="!!state.config.csp.directives[directive.name]"
-                    :aria-label="`${t(`admin.security.cspRestrict`)}: ${directive.name}`"
-                    @update:model-value="(on) => setRestricted(directive.name, on)" />
-                </w-item-section>
-              </w-item>
-            </template>
-            <w-separator class="my-2" inset />
-            <w-item tag="label">
-              <blueprint-icon icon="security-ssl" />
+          </template>
+        </w-card-header>
+        <div class="flex flex-wrap items-center gap-2 px-4 py-2">
+          <w-btn-toggle
+            :model-value="state.cspView"
+            no-caps
+            toggle-color="secondary"
+            :options="cspViews"
+            :aria-label="t(`admin.security.csp`)"
+            @update:model-value="setCspView" />
+        </div>
+        <!-- Simple: one row per directive most policies are made of -->
+        <template v-if="state.cspView === `simple`">
+          <template v-for="(directive, idx) of simpleDirectives" :key="directive.name">
+            <w-separator v-if="idx > 0" class="my-2" inset />
+            <w-item>
+              <blueprint-icon :icon="directive.icon" top />
               <w-item-section>
-                <w-item-label>{{ t(`admin.security.cspUpgradeInsecure`) }}</w-item-label>
-                <w-item-label caption>{{
-                  t(`admin.security.cspUpgradeInsecureHint`)
-                }}</w-item-label>
-              </w-item-section>
-              <w-item-section avatar>
-                <w-toggle
-                  :model-value="!!state.config.csp.directives[`upgrade-insecure-requests`]"
-                  :aria-label="t(`admin.security.cspUpgradeInsecure`)"
-                  @update:model-value="setUpgradeInsecure" />
-              </w-item-section>
-            </w-item>
-            <w-item v-if="otherDirectives.length > 0">
-              <w-item-section>
-                <w-item-label caption class="text-warning">
-                  {{ t('admin.security.cspAlsoInPolicy', { names: otherDirectives.join(', ') }) }}
+                <w-item-label>
+                  {{ t(`admin.security.cspDirective.${directive.key}`) }}
+                  <code class="ml-1 text-caption text-grey">{{ directive.name }}</code>
                 </w-item-label>
+                <w-item-label caption>{{
+                  t(`admin.security.cspDirective.${directive.key}Hint`)
+                }}</w-item-label>
+                <template v-if="state.config.csp.directives[directive.name]">
+                  <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <w-checkbox
+                      v-for="token of directive.presets"
+                      :key="token"
+                      :model-value="hasToken(directive.name, token)"
+                      :label="token"
+                      @update:model-value="(on) => toggleToken(directive.name, token, on)" />
+                  </div>
+                  <w-input
+                    class="mt-2"
+                    dense
+                    :model-value="state.cspOther[directive.name] ?? ``"
+                    :label="t(`admin.security.cspOtherSources`)"
+                    @update:model-value="(value) => setOtherSources(directive.name, value)" />
+                </template>
+                <w-item-label v-else caption class="mt-1 text-grey italic">
+                  {{
+                    directive.followsDefault && state.config.csp.directives[`default-src`]
+                      ? t(`admin.security.cspFollowsDefault`)
+                      : t(`admin.security.cspUnrestricted`)
+                  }}
+                </w-item-label>
+              </w-item-section>
+              <w-item-section avatar top>
+                <w-toggle
+                  :model-value="!!state.config.csp.directives[directive.name]"
+                  :aria-label="`${t(`admin.security.cspRestrict`)}: ${directive.name}`"
+                  @update:model-value="(on) => setRestricted(directive.name, on)" />
               </w-item-section>
             </w-item>
           </template>
-          <!-- Advanced: the policy as text -->
-          <w-item v-else>
-            <blueprint-icon icon="code" top />
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon icon="security-ssl" />
             <w-item-section>
-              <w-item-label caption>{{ t(`admin.security.cspAdvancedHint`) }}</w-item-label>
-              <w-input
-                class="mt-2 admin-security-policy"
-                dense
-                type="textarea"
-                :rows="10"
-                :model-value="state.cspText"
-                placeholder="default-src 'self';"
-                :aria-label="t(`admin.security.csp`)"
-                @update:model-value="setCspText" />
+              <w-item-label>{{ t(`admin.security.cspUpgradeInsecure`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.security.cspUpgradeInsecureHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                :model-value="!!state.config.csp.directives[`upgrade-insecure-requests`]"
+                :aria-label="t(`admin.security.cspUpgradeInsecure`)"
+                @update:model-value="setUpgradeInsecure" />
             </w-item-section>
           </w-item>
-          <!-- What goes out -->
-          <w-separator class="my-2" inset />
-          <w-item>
-            <blueprint-icon icon="html" top />
+          <w-item v-if="otherDirectives.length > 0">
             <w-item-section>
-              <w-item-label>{{ t(`admin.security.cspPreview`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.security.cspPreviewHint`) }}</w-item-label>
-              <w-item-label v-if="state.preview.message" class="mt-2 text-caption text-negative">
-                {{ t('admin.security.cspPreviewInvalid', { message: state.preview.message }) }}
+              <w-item-label caption class="text-warning">
+                {{ t('admin.security.cspAlsoInPolicy', { names: otherDirectives.join(', ') }) }}
               </w-item-label>
-              <div v-for="site of state.preview.sites" :key="site.id" class="mt-3">
-                <div class="text-body2 font-medium">
-                  {{ site.title }} <span class="text-caption text-grey">{{ site.hostname }}</span>
-                </div>
-                <pre
-                  v-if="site.xFrameOptions"
-                  class="admin-security-header"><strong>X-Frame-Options:</strong> {{ site.xFrameOptions }}</pre>
-                <pre
-                  v-if="site.header"
-                  class="admin-security-header"><strong>Content-Security-Policy:</strong> {{ site.header }}</pre>
-                <pre
-                  v-if="site.reportOnlyHeader"
-                  class="admin-security-header"><strong>Content-Security-Policy-Report-Only:</strong> {{ site.reportOnlyHeader }}</pre>
-                <w-expansion-item
-                  v-if="state.config.csp.mode !== `OFF`"
-                  dense
-                  :label="t('admin.security.cspAutoSources', { site: site.title })">
-                  <div class="px-4 pb-2">
-                    <div
-                      v-for="req of site.requirements"
-                      :key="`${req.kind}:${req.key}`"
-                      class="mt-2 text-caption">
-                      <w-chip dense square :label="t(`admin.security.cspKind.${req.kind}`)" />
-                      <strong v-if="req.kind !== `wiki`" class="ml-1">{{ req.title }}</strong>
-                      <div v-for="(sources, name) of req.sources" :key="name" class="ml-4">
-                        <code>{{ name }}</code> {{ sources.map(displaySource).join(' ') }}
-                      </div>
+            </w-item-section>
+          </w-item>
+        </template>
+        <!-- Advanced: the policy as text -->
+        <w-item v-else>
+          <blueprint-icon icon="code" top />
+          <w-item-section>
+            <w-item-label caption>{{ t(`admin.security.cspAdvancedHint`) }}</w-item-label>
+            <w-input
+              class="mt-2 admin-security-policy"
+              dense
+              type="textarea"
+              :rows="10"
+              :model-value="state.cspText"
+              placeholder="default-src 'self';"
+              :aria-label="t(`admin.security.csp`)"
+              @update:model-value="setCspText" />
+          </w-item-section>
+        </w-item>
+      </w-card>
+      <!-- ----------------------- -->
+      <!-- HEADERS -->
+      <!-- ----------------------- -->
+      <w-card class="pb-2 mt-4">
+        <w-card-header>{{ t('admin.security.cspHeaders') }}</w-card-header>
+        <w-item>
+          <blueprint-icon icon="html" top />
+          <w-item-section>
+            <w-item-label>{{ t(`admin.security.cspPreview`) }}</w-item-label>
+            <w-item-label caption>{{ t(`admin.security.cspPreviewHint`) }}</w-item-label>
+            <w-item-label v-if="state.preview.message" class="mt-2 text-caption text-negative">
+              {{ t('admin.security.cspPreviewInvalid', { message: state.preview.message }) }}
+            </w-item-label>
+            <div v-for="site of state.preview.sites" :key="site.id" class="mt-3">
+              <div class="text-body2 font-medium">
+                {{ site.title }} <span class="text-caption text-grey">{{ site.hostname }}</span>
+              </div>
+              <pre
+                v-if="site.xFrameOptions"
+                class="admin-security-header"><strong>X-Frame-Options:</strong> {{ site.xFrameOptions }}</pre>
+              <pre
+                v-if="site.header"
+                class="admin-security-header"><strong>Content-Security-Policy:</strong> {{ site.header }}</pre>
+              <pre
+                v-if="site.reportOnlyHeader"
+                class="admin-security-header"><strong>Content-Security-Policy-Report-Only:</strong> {{ site.reportOnlyHeader }}</pre>
+              <w-expansion-item
+                v-if="state.config.csp.mode !== `OFF`"
+                dense
+                :label="t('admin.security.cspAutoSources', { site: site.title })">
+                <div class="px-4 pb-2">
+                  <div
+                    v-for="req of site.requirements"
+                    :key="`${req.kind}:${req.key}`"
+                    class="mt-2 text-caption">
+                    <w-chip dense square :label="t(`admin.security.cspKind.${req.kind}`)" />
+                    <strong v-if="req.kind !== `wiki`" class="ml-1">{{ req.title }}</strong>
+                    <div v-for="(sources, name) of req.sources" :key="name" class="ml-4">
+                      <code>{{ name }}</code> {{ sources.map(displaySource).join(' ') }}
                     </div>
                   </div>
-                </w-expansion-item>
-              </div>
-            </w-item-section>
-          </w-item>
-          <!-- What browsers reported -->
-          <w-separator class="my-2" inset />
-          <w-item>
-            <blueprint-icon icon="activity-feed" top />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.security.cspReports`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.security.cspReportsHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section class="flex-none" top>
-              <div class="flex gap-2">
-                <w-btn
-                  flat
-                  icon="la:redo-alt"
-                  color="secondary"
-                  :aria-label="t(`common.actions.refresh`)"
-                  :loading="state.reportsLoading"
-                  @click="loadReports">
-                  <w-tooltip>{{ t(`common.actions.refresh`) }}</w-tooltip>
-                </w-btn>
-                <w-btn
-                  flat
-                  no-caps
-                  icon="la:trash-alt"
-                  color="negative"
-                  :label="t(`admin.security.cspReportsClear`)"
-                  :disable="state.reports.length < 1"
-                  @click="clearReports" />
-              </div>
-            </w-item-section>
-          </w-item>
-          <div class="px-4 pb-2">
-            <w-banner
-              v-if="state.reports.length < 1"
-              rounded
-              dense
-              :class="dark.isActive ? `bg-dark-3 text-grey-4` : `bg-grey-2 text-grey-8`">
-              {{ t('admin.security.cspReportsNone') }}
-            </w-banner>
-            <w-table v-else :rows="state.reports" :columns="reportColumns" row-key="id" flat>
-              <template #body-cell-lastSeenAt="props">
-                <w-td :props="props">{{ userStore.formatDateTime(t, props.value) }}</w-td>
-              </template>
-              <template #body-cell-blocked="props">
-                <w-td :props="props">
-                  <code>{{ props.value }}</code>
-                  <w-chip
-                    dense
-                    square
-                    class="ml-2"
-                    :color="props.row.disposition === `enforce` ? `negative` : `warning`"
-                    text-color="white"
-                    :label="
-                      props.row.disposition === `enforce`
-                        ? t(`admin.security.cspReportBlocked`)
-                        : t(`admin.security.cspReportReported`)
-                    " />
-                </w-td>
-              </template>
-              <template #body-cell-page="props">
-                <w-td :props="props">
-                  <div class="break-all">{{ props.row.documentUrl }}</div>
-                  <small v-if="props.row.sourceFile" class="text-grey break-all">
-                    {{ props.row.sourceFile
-                    }}{{ props.row.lineNumber ? `:${props.row.lineNumber}` : '' }}
-                  </small>
-                </w-td>
-              </template>
-            </w-table>
-          </div>
-        </w-card>
-      </div>
+                </div>
+              </w-expansion-item>
+            </div>
+          </w-item-section>
+        </w-item>
+      </w-card>
+      <!-- ----------------------- -->
+      <!-- VIOLATION REPORTS -->
+      <!-- ----------------------- -->
+      <w-card class="pb-2 mt-4">
+        <w-card-header>{{ t('admin.security.cspReports') }}</w-card-header>
+        <w-item>
+          <blueprint-icon icon="activity-feed" top />
+          <w-item-section>
+            <w-item-label caption>{{ t(`admin.security.cspReportsHint`) }}</w-item-label>
+          </w-item-section>
+          <w-item-section class="flex-none" top>
+            <div class="flex gap-2">
+              <w-btn
+                flat
+                icon="la:redo-alt"
+                color="secondary"
+                :aria-label="t(`common.actions.refresh`)"
+                :loading="state.reportsLoading"
+                @click="loadReports">
+                <w-tooltip>{{ t(`common.actions.refresh`) }}</w-tooltip>
+              </w-btn>
+              <w-btn
+                flat
+                no-caps
+                icon="la:trash-alt"
+                color="negative"
+                :label="t(`admin.security.cspReportsClear`)"
+                :disable="state.reports.length < 1"
+                @click="clearReports" />
+            </div>
+          </w-item-section>
+        </w-item>
+        <div class="px-4 pb-2">
+          <w-banner
+            v-if="state.reports.length < 1"
+            rounded
+            dense
+            :class="dark.isActive ? `bg-dark-3 text-grey-4` : `bg-grey-2 text-grey-8`">
+            {{ t('admin.security.cspReportsNone') }}
+          </w-banner>
+          <w-table v-else :rows="state.reports" :columns="reportColumns" row-key="id" flat>
+            <template #body-cell-lastSeenAt="props">
+              <w-td :props="props">{{ userStore.formatDateTime(t, props.value) }}</w-td>
+            </template>
+            <template #body-cell-blocked="props">
+              <w-td :props="props">
+                <code>{{ props.value }}</code>
+                <w-chip
+                  dense
+                  square
+                  class="ml-2"
+                  :color="props.row.disposition === `enforce` ? `negative` : `warning`"
+                  text-color="white"
+                  :label="
+                    props.row.disposition === `enforce`
+                      ? t(`admin.security.cspReportBlocked`)
+                      : t(`admin.security.cspReportReported`)
+                  " />
+              </w-td>
+            </template>
+            <template #body-cell-page="props">
+              <w-td :props="props">
+                <div class="break-all">{{ props.row.documentUrl }}</div>
+                <small v-if="props.row.sourceFile" class="text-grey break-all">
+                  {{ props.row.sourceFile
+                  }}{{ props.row.lineNumber ? `:${props.row.lineNumber}` : '' }}
+                </small>
+              </w-td>
+            </template>
+          </w-table>
+        </div>
+      </w-card>
     </div>
   </w-page>
 </template>
@@ -767,8 +865,14 @@ const state = reactive({
     authRateLimitBan: '15m',
     uploadMaxFileSize: 0,
     uploadMaxFiles: 0,
-    uploadScanSVG: false
+    uploadScanSVG: false,
+    storageAllowLocalCredentials: false,
+    storageAllowPrivateNetworks: false,
+    storageAllowLoopback: false,
+    storageAllowExternalPaths: false
   },
+  /** Which of the page's two views is shown: `general` or `csp`. Both are saved together. */
+  tab: 'general',
   humanUploadMaxFileSize: '0',
   // -> A list in the API, one entry per line here
   privateFetchAllowListText: '',

@@ -17,7 +17,30 @@ const containers = new Map<string, { container: ContainerClient; fingerprint: st
 /** The settings a client is built from — a change to any of them needs a new one. */
 function configFingerprint(target: StorageTarget): string {
   const c = target.config
-  return JSON.stringify([c.accountName, c.accountKey, c.containerName])
+  return JSON.stringify([
+    c.accountName,
+    c.accountKey,
+    c.containerName,
+    WIKI.models.security.storagePolicy().allowLocalCredentials
+  ])
+}
+
+/**
+ * The server's own Azure identity — a managed identity, or the standard `AZURE_*` environment
+ * variables — for a target with no account key, which may use it only while the operator allows
+ * local credentials. It reaches only the account's own `blob.core.windows.net` host: the account name
+ * is held to Azure's naming rule (`pattern` in the definition), so nothing typed into it can move
+ * the host.
+ *
+ * @throws When the target may not do without an account key
+ */
+function serverCredential(): DefaultAzureCredential {
+  if (!WIKI.models.security.storagePolicy().allowLocalCredentials) {
+    throw new Error(
+      'This target needs an Account Access Key. A target can do without one, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+    )
+  }
+  return new DefaultAzureCredential()
 }
 
 /**
@@ -28,9 +51,12 @@ function configFingerprint(target: StorageTarget): string {
  * whereas an S3 bucket is a global name and a GCS bucket is billable, so both of those are the
  * administrator's to create.
  *
- * **The account key is optional.** Left empty, `DefaultAzureCredential` is used instead — a managed
- * identity on an Azure VM or container app, or the standard `AZURE_*` environment variables — which is
- * how a deployment avoids putting a long-lived key in the database at all.
+ * **The account key is required**, unless the operator allows local credentials: then, left empty,
+ * the server's own identity is used instead (`serverCredential`), which is how a deployment avoids
+ * putting a long-lived key in the database at all.
+ *
+ * Not held to the storage settings: the host is Azure's own, and a Private Link endpoint answers for
+ * it with a private address.
  */
 async function containerFor(target: StorageTarget): Promise<ContainerClient> {
   const fingerprint = configFingerprint(target)
@@ -42,7 +68,7 @@ async function containerFor(target: StorageTarget): Promise<ContainerClient> {
   const url = `https://${accountName}.blob.core.windows.net`
   const service = accountKey
     ? new BlobServiceClient(url, new StorageSharedKeyCredential(accountName, accountKey))
-    : new BlobServiceClient(url, new DefaultAzureCredential())
+    : new BlobServiceClient(url, serverCredential())
   const container = service.getContainerClient(containerName || 'wiki')
   await container.createIfNotExists()
   containers.set(target.id, { container, fingerprint })
@@ -73,7 +99,7 @@ async function delegationKeyFor(target: StorageTarget): Promise<any> {
   }
   const service = new BlobServiceClient(
     `https://${target.config.accountName}.blob.core.windows.net`,
-    new DefaultAzureCredential()
+    serverCredential()
   )
   const expiresAt = now + DELEGATION_KEY_MINUTES * 60_000
   const key = await service.getUserDelegationKey(new Date(now), new Date(expiresAt))

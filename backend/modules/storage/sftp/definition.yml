@@ -16,7 +16,7 @@ props:
     type: String
     title: Host
     default: ''
-    hint: Hostname or IP of the remote SSH server.
+    hint: Hostname or IP of the remote SSH server. A server on a private network or on this machine is reachable only while "Allow Private IPs as Targets" and "Allow Loopback IPs as Targets" under Admin → Security → Storage allow it; a cloud metadata address never is.
     icon: dns
     order: 1
   port:

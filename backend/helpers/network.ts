@@ -116,6 +116,150 @@ export function isPublicAddress(ip: string): boolean {
   return !nonPublic.check(ip, type)
 }
 
+/*
+  What a storage target is never allowed to reach, regardless of what the storage settings say: the
+  services a cloud answers a machine's own questions on — its credentials above all. Each is reached
+  over plain HTTP from inside the instance, so a target aimed at one with a path of the attacker's
+  choosing (an S3 endpoint, an SFTP host, a git remote) would hand back the machine's role.
+*/
+const metadataServices = new net.BlockList()
+// -> Link-local, which is where nearly every cloud puts it: AWS, GCP, Azure, Oracle, DigitalOcean and
+//    OpenStack at 169.254.169.254, the AWS container and EKS Pod Identity credential endpoints at
+//    169.254.170.2 and .23. Nobody serves storage from link-local, so the whole range goes
+metadataServices.addSubnet('169.254.0.0', 16)
+metadataServices.addSubnet('fe80::', 10, 'ipv6')
+// -> AWS's IPv6 instance metadata and EKS Pod Identity endpoints, inside the unique local range
+metadataServices.addAddress('fd00:ec2::254', 'ipv6')
+metadataServices.addAddress('fd00:ec2::23', 'ipv6')
+// -> Alibaba Cloud, inside the carrier-grade NAT range
+metadataServices.addAddress('100.100.100.200')
+// -> Azure's WireServer, which hands a VM its extensions and certificates, at a public address
+metadataServices.addAddress('168.63.129.16')
+// -> Oracle Cloud's legacy metadata address
+metadataServices.addAddress('192.0.0.192')
+
+const loopbackOrUnspecified = new net.BlockList()
+loopbackOrUnspecified.addSubnet('127.0.0.0', 8)
+// -> "This network", connected to as the local host on Linux
+loopbackOrUnspecified.addSubnet('0.0.0.0', 8)
+loopbackOrUnspecified.addAddress('::1', 'ipv6')
+loopbackOrUnspecified.addAddress('::', 'ipv6')
+
+/**
+ * The eight 16-bit groups of an IPv6 address, zone dropped, or null when it is not one. Written out
+ * by hand because nothing in node expands `::` or a trailing dotted quad.
+ */
+function ipv6Groups(ip: string): number[] | null {
+  let text = ip.split('%')[0]
+  if (!net.isIPv6(text)) {
+    return null
+  }
+  const quad = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text)
+  if (quad) {
+    const [a, b, c, d] = quad.slice(1).map(Number)
+    text = `${text.slice(0, quad.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+  }
+  const halves = text.split('::')
+  const head = halves[0] ? halves[0].split(':') : []
+  const tail = halves.length > 1 && halves[1] ? halves[1].split(':') : []
+  const fill = halves.length > 1 ? Array(8 - head.length - tail.length).fill('0') : []
+  const groups = [...head, ...fill, ...tail].map((group) => Number.parseInt(group, 16))
+  return groups.length === 8 && groups.every((group) => Number.isInteger(group)) ? groups : null
+}
+
+/**
+ * The IPv4 address an IPv6 address stands for, where it stands for one: IPv4-mapped (`::ffff:a.b.c.d`),
+ * the deprecated IPv4-compatible form (`::a.b.c.d`), NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`).
+ * Each reaches that IPv4 address, so it is judged as that address — `64:ff9b::a9fe:a9fe` is the
+ * metadata service as surely as `169.254.169.254` is.
+ */
+function embeddedIpv4(ip: string): string | null {
+  const g = ipv6Groups(ip)
+  if (!g) {
+    return null
+  }
+  const quad = (hi: number, lo: number) => `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`
+  const zeroTo = (end: number) => g.slice(0, end).every((group) => group === 0)
+  if (zeroTo(5) && g[5] === 0xffff) {
+    return quad(g[6], g[7])
+  }
+  // -> `::` and `::1` are themselves, not 0.0.0.0 and 0.0.0.1
+  if (zeroTo(6) && (g[6] !== 0 || g[7] > 1)) {
+    return quad(g[6], g[7])
+  }
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((group) => group === 0)) {
+    return quad(g[6], g[7])
+  }
+  if (g[0] === 0x2002) {
+    return quad(g[1], g[2])
+  }
+  return null
+}
+
+/**
+ * Where an address a storage target is about to connect to leads, for the storage settings to rule
+ * on (`storageAddressRefusal`):
+ *
+ * - `metadata`: a cloud metadata service, never reachable. Also anything that is not an IP address
+ *   at all, since this is asked before connecting and the case that cannot be placed has to be the
+ *   refused one.
+ * - `loopback`: this machine — `127.0.0.0/8`, `::1`, and `0.0.0.0` / `::`, which connect to it.
+ * - `private`: any other address that is not on the public internet (`isPublicAddress`): RFC 1918,
+ *   CGNAT, unique local IPv6, and the reserved ranges, which are as much somebody's internal network.
+ * - `public`: everything else.
+ *
+ * An IPv6 address carrying an IPv4 one is judged as the IPv4 address (`embeddedIpv4`).
+ */
+export type StorageAddressClass = 'public' | 'private' | 'loopback' | 'metadata'
+
+export function classifyStorageAddress(ip: string): StorageAddressClass {
+  const embedded = embeddedIpv4(ip)
+  if (embedded) {
+    return classifyStorageAddress(embedded)
+  }
+  const address = ip.split('%')[0]
+  const type = net.isIPv6(address) ? 'ipv6' : net.isIPv4(address) ? 'ipv4' : null
+  if (!type) {
+    return 'metadata'
+  }
+  if (metadataServices.check(address, type)) {
+    return 'metadata'
+  }
+  if (loopbackOrUnspecified.check(address, type)) {
+    return 'loopback'
+  }
+  return isPublicAddress(address) ? 'public' : 'private'
+}
+
+/**
+ * Why a storage target may not connect to an address, or null when it may — the storage settings
+ * read against `classifyStorageAddress`. Worded for the target's Status card, which is where a
+ * refused connection is reported, so it names the setting that would allow it.
+ *
+ * @param subject What the sentence is about, when it is not the address itself — a host name and
+ *   what it resolved to
+ */
+export function storageAddressRefusal(
+  ip: string,
+  policy: { allowPrivateNetworks: boolean; allowLoopback: boolean },
+  subject: string = ip
+): string | null {
+  switch (classifyStorageAddress(ip)) {
+    case 'metadata':
+      return `${subject} is a cloud metadata service address, which a storage target may never connect to.`
+    case 'loopback':
+      return policy.allowLoopback
+        ? null
+        : `${subject} is this server itself. A storage target may connect to it only while "Allow Loopback IPs as Targets" is on under Admin → Security → Storage.`
+    case 'private':
+      return policy.allowPrivateNetworks
+        ? null
+        : `${subject} is a private network address. A storage target may connect to it only while "Allow Private IPs as Targets" is on under Admin → Security → Storage.`
+    default:
+      return null
+  }
+}
+
 /**
  * One entry of an operator-written address list: a single address or a CIDR subnet.
  *

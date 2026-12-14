@@ -11,20 +11,6 @@
         </div>
       </div>
       <div class="flex-none flex items-center">
-        <w-btn-toggle
-          class="mr-4"
-          v-model="state.displayMode"
-          push
-          no-caps
-          :toggle-color="dark.isActive ? `white` : `black`"
-          :toggle-text-color="dark.isActive ? `black` : `white`"
-          :text-color="dark.isActive ? `white` : `black`"
-          :color="dark.isActive ? `dark-1` : `white`"
-          :options="[
-            { label: t('admin.auth.strategies'), value: 'strategies' },
-            { label: t('admin.auth.config'), value: 'config' }
-          ]" />
-        <w-separator class="mr-4" vertical />
         <w-btn
           class="mr-2 acrylic-btn"
           icon="la:question-circle"
@@ -55,6 +41,12 @@
       </div>
     </div>
     <w-separator inset />
+    <div class="px-4 pt-4">
+      <w-tabs v-model="state.displayMode" no-caps inline-label :aria-label="t('admin.auth.title')">
+        <w-tab name="strategies" icon="la:key" :label="t('admin.auth.strategies')" />
+        <w-tab name="config" icon="la:sliders-h" :label="t('admin.auth.config')" />
+      </w-tabs>
+    </div>
     <!-- ========================================== -->
     <!-- STRATEGIES -->
     <!-- ========================================== -->
@@ -126,9 +118,7 @@
                   </w-avatar>
                 </w-item-section>
                 <w-item-section>
-                  <w-item-label
-                    ><strong>{{ str.title }}</strong></w-item-label
-                  >
+                  <w-item-label><strong>{{ str.title }}</strong></w-item-label>
                   <w-item-label caption lines="2">{{ str.description }}</w-item-label>
                 </w-item-section>
               </w-item>
@@ -243,9 +233,7 @@
                           class="text-caption"
                           v-else-if="state.strategy.autoEnrollGroups?.length === 1">
                           <i18n-t keypath="admin.users.groupSelected">
-                            <template #group
-                              ><strong>{{ selectedGroupName }}</strong></template
-                            >
+                            <template #group><strong>{{ selectedGroupName }}</strong></template>
                           </i18n-t>
                         </div>
                       </template>

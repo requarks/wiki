@@ -3,34 +3,46 @@ import { objectStorageModule, signingBaseUrl } from '../../../helpers/storageObj
 import type { Bucket } from '@google-cloud/storage'
 import type { ObjectStoreClient } from '../../../helpers/storageObjects.ts'
 import type { StorageTarget } from '../../../models/storage.ts'
+import type { StoragePolicy } from '../../../models/security.ts'
 
 /** Live buckets, keyed by target. See `bucketFor`. */
 const buckets = new Map<string, { bucket: Bucket; fingerprint: string }>()
 
 /** The settings a client is built from — a change to any of them needs a new one. */
-function configFingerprint(target: StorageTarget): string {
+function configFingerprint(target: StorageTarget, policy: StoragePolicy): string {
   const c = target.config
-  return JSON.stringify([c.projectId, c.credentialsJSON, c.bucket, c.apiEndpoint])
+  return JSON.stringify([c.projectId, c.credentialsJSON, c.bucket, policy.allowLocalCredentials])
 }
 
 /**
  * The bucket handle for this target, built once and kept.
  *
- * **The credentials are optional.** Left empty, the client falls back to Application Default
- * Credentials — the workload identity attached to a GKE pod or a Cloud Run service, or the
- * `GOOGLE_APPLICATION_CREDENTIALS` file — which is how a deployment on Google's own infrastructure
- * avoids putting a service account key in the database at all.
+ * Always connects to Google's own endpoint, `storage.googleapis.com`, whose address nobody but Google
+ * chose — so it is not held to the storage settings, and a Private Service Connect endpoint answering
+ * for it with a private address keeps working. There is no field to point it elsewhere: the client
+ * sends every request through `fetch` on paths of its own, none of which can be made to connect
+ * through `storageLookup`.
  *
- * @throws When the pasted credentials are not JSON, which is worth saying plainly: it is a long blob
- *   somebody pasted into a form, and the client's own error for it is not obviously about that
+ * **The credentials are a service account key**, pasted in. Only while the operator allows local
+ * credentials may they be left empty, which falls back to Application Default Credentials — the
+ * workload identity attached to a GKE pod or a Cloud Run service, or the
+ * `GOOGLE_APPLICATION_CREDENTIALS` file — or be another kind of JSON credentials: an
+ * `external_account` reads a file, a URL or a command on this server, and an impersonated or GDCH one
+ * names the token endpoint it is exchanged at. The `STORAGE_EMULATOR_HOST` environment variable, which
+ * the client reads in place of its endpoint, counts as one of those local settings.
+ *
+ * @throws When the target has no credentials it may use, or the pasted ones are not JSON, which is
+ *   worth saying plainly: it is a long blob somebody pasted into a form, and the client's own error
+ *   for it is not obviously about that
  */
 function bucketFor(target: StorageTarget): Bucket {
-  const fingerprint = configFingerprint(target)
+  const policy = WIKI.models.security.storagePolicy()
+  const fingerprint = configFingerprint(target, policy)
   const cached = buckets.get(target.id)
   if (cached && cached.fingerprint === fingerprint) {
     return cached.bucket
   }
-  const { projectId, credentialsJSON, bucket, apiEndpoint } = target.config
+  const { projectId, credentialsJSON, bucket } = target.config
 
   let credentials
   if (credentialsJSON?.trim()) {
@@ -41,16 +53,45 @@ function bucketFor(target: StorageTarget): Bucket {
         'The JSON credentials for this target are not valid JSON. Paste the whole contents of the service account key file.'
       )
     }
+    if (!policy.allowLocalCredentials && credentials?.type !== 'service_account') {
+      throw new Error(
+        'The JSON credentials for this target are not a service account key ("type": "service_account"). Other kinds read a file, a URL or a command on this server, and are accepted only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+      )
+    }
+  } else if (!policy.allowLocalCredentials) {
+    throw new Error(
+      'This target needs JSON credentials: paste the key file of a service account. A target can do without them, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+    )
   }
 
-  const storage = new Storage({
+  const options = {
     ...(projectId ? { projectId } : {}),
-    ...(credentials ? { credentials } : {}),
-    ...(apiEndpoint ? { apiEndpoint } : {})
-  })
+    ...(credentials ? { credentials } : {})
+  }
+  const storage = policy.allowLocalCredentials
+    ? new Storage(options)
+    : withoutEmulatorHost(() => new Storage(options))
   const handle = storage.bucket(bucket)
   buckets.set(target.id, { bucket: handle, fingerprint })
   return handle
+}
+
+/**
+ * Build a client with `STORAGE_EMULATOR_HOST` out of the environment. The client reads it once, in its
+ * constructor, and sends every request — credentials included — to the host it names, regardless of
+ * what endpoint it was given. Synchronous, so nothing else runs while it is unset.
+ */
+function withoutEmulatorHost<T>(build: () => T): T {
+  const emulatorHost = process.env.STORAGE_EMULATOR_HOST
+  if (emulatorHost === undefined) {
+    return build()
+  }
+  delete process.env.STORAGE_EMULATOR_HOST
+  try {
+    return build()
+  } finally {
+    process.env.STORAGE_EMULATOR_HOST = emulatorHost
+  }
 }
 
 /**

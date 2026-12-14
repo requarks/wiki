@@ -5,30 +5,14 @@
         <img class="admin-icon animated fadeInLeft" src="/_assets/icons/fluent-bot-animated.svg" />
       </div>
       <div class="min-w-0 flex-1 pl-4">
-        <div class="text-h5 admin-page-title animated fadeInLeft">{{ t('admin.scheduler.title') }}</div>
+        <div class="text-h5 admin-page-title animated fadeInLeft">
+          {{ t('admin.scheduler.title') }}
+        </div>
         <div class="text-subtitle1 text-grey animated fadeInLeft wait-p2s">
           {{ t('admin.scheduler.subtitle') }}
         </div>
       </div>
       <div class="flex-none flex">
-        <w-btn-toggle
-          class="mr-4"
-          v-model="state.displayMode"
-          push
-          no-caps
-          :disable="state.loading > 0"
-          :toggle-color="dark.isActive ? `white` : `black`"
-          :toggle-text-color="dark.isActive ? `black` : `white`"
-          :text-color="dark.isActive ? `white` : `black`"
-          :color="dark.isActive ? `dark-1` : `white`"
-          :options="[
-            { label: t('admin.scheduler.schedule'), value: 'scheduled' },
-            { label: t('admin.scheduler.upcoming'), value: 'upcoming' },
-            { label: t('admin.scheduler.active'), value: 'active' },
-            { label: t('admin.scheduler.completed'), value: 'completed' },
-            { label: t('admin.scheduler.failed'), value: 'failed' }
-          ]" />
-        <w-separator class="mr-4" vertical />
         <w-btn
           class="mr-2 acrylic-btn"
           icon="la:question-circle"
@@ -52,6 +36,39 @@
       </div>
     </div>
     <w-separator inset />
+    <div class="px-4 pt-4">
+      <w-tabs
+        v-model="state.displayMode"
+        no-caps
+        inline-label
+        :aria-label="t('admin.scheduler.title')">
+        <w-tab
+          name="scheduled"
+          icon="la:calendar-alt"
+          :label="t('admin.scheduler.schedule')"
+          :disable="state.loading > 0" />
+        <w-tab
+          name="upcoming"
+          icon="la:hourglass-half"
+          :label="t('admin.scheduler.upcoming')"
+          :disable="state.loading > 0" />
+        <w-tab
+          name="active"
+          icon="la:play-circle"
+          :label="t('admin.scheduler.active')"
+          :disable="state.loading > 0" />
+        <w-tab
+          name="completed"
+          icon="la:check-circle"
+          :label="t('admin.scheduler.completed')"
+          :disable="state.loading > 0" />
+        <w-tab
+          name="failed"
+          icon="la:times-circle"
+          :label="t('admin.scheduler.failed')"
+          :disable="state.loading > 0" />
+      </w-tabs>
+    </div>
     <div class="p-4 gap-4">
       <template v-if="state.displayMode === `scheduled`">
         <w-card
@@ -218,9 +235,7 @@
                 <span>{{ props.value }}</span>
                 <div>
                   <i18n-t class="text-grey" keypath="admin.scheduler.createdBy" tag="small">
-                    <template #instance
-                      ><strong>{{ props.row.createdBy }}</strong></template
-                    >
+                    <template #instance><strong>{{ props.row.createdBy }}</strong></template>
                   </i18n-t>
                 </div>
               </w-td>
@@ -362,9 +377,7 @@
                 </div>
                 <div>
                   <i18n-t class="text-grey" keypath="admin.scheduler.createdBy" tag="small">
-                    <template #instance
-                      ><strong>{{ props.row.executedBy }}</strong></template
-                    >
+                    <template #instance><strong>{{ props.row.executedBy }}</strong></template>
                   </i18n-t>
                 </div>
               </w-td>

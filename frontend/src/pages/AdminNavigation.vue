@@ -14,16 +14,12 @@
       </div>
       <div class="flex-none flex items-center">
         <!--
-          Each view's own control sits left of the toggle -- the search filters the list of menus, Apply
-          saves the configuration -- so that switching views leaves the toggle and the buttons where
-          they were. The rule goes with whichever it is.
+          Each view's own control sits left of the buttons -- the search filters the list of menus, Apply
+          saves the configuration -- so that switching views leaves the buttons where they were. The
+          rule goes with whichever it is.
         -->
         <template v-if="state.displayMode === `menus`">
-          <w-input
-            class="denser mr-4"
-            v-model="state.search"
-            dense
-           >
+          <w-input class="denser mr-4" v-model="state.search" dense>
             <template #prepend><w-icon class="opacity-50" name="la:search" size="20px" /></template>
           </w-input>
           <w-separator class="mr-4" vertical />
@@ -39,20 +35,6 @@
             :loading="state.loading > 0" />
           <w-separator class="mr-4" vertical />
         </template>
-        <w-btn-toggle
-          class="mr-4"
-          v-model="state.displayMode"
-          push
-          no-caps
-          :toggle-color="dark.isActive ? `white` : `black`"
-          :toggle-text-color="dark.isActive ? `black` : `white`"
-          :text-color="dark.isActive ? `white` : `black`"
-          :color="dark.isActive ? `dark-1` : `white`"
-          :options="[
-            { label: t('admin.navigation.menus'), value: 'menus' },
-            { label: t('admin.navigation.config'), value: 'config' }
-          ]" />
-        <w-separator class="mr-4" vertical />
         <w-btn
           class="acrylic-btn mr-2"
           icon="la:question-circle"
@@ -76,6 +58,16 @@
       </div>
     </div>
     <w-separator inset />
+    <div class="px-4 pt-4">
+      <w-tabs
+        v-model="state.displayMode"
+        no-caps
+        inline-label
+        :aria-label="t('admin.navigation.title')">
+        <w-tab name="menus" icon="la:bars" :label="t('admin.navigation.menus')" />
+        <w-tab name="config" icon="la:sliders-h" :label="t('admin.navigation.config')" />
+      </w-tabs>
+    </div>
     <!-- ========================================== -->
     <!-- MENUS -->
     <!-- ========================================== -->

@@ -702,30 +702,29 @@ export function getTypeDefaultValue(type: string): string | number | boolean | u
 export type ModulePropDeclaration = ModulePropDefinition | string
 
 /**
- * What a prop holding a path ON THIS SERVER is allowed to point at.
+ * What a prop holding a path ON THIS SERVER is, which decides what it may point at.
  *
- * `data` is somewhere inside the wiki's own data directory. A site administrator may set one freely:
- * that directory is already the wiki's to write, so aiming a site's content tree at another folder
- * in it reaches nothing they did not have.
+ * `data` is a folder a target writes into: its own folder inside the wiki's data directory, or
+ * anywhere on the machine once the operator allows it with `security.storageAllowExternalPaths`
+ * (`storage.checkLocalPath`).
  *
- * `system` is a path anywhere on the machine — a binary to execute, a private key to read. That is
- * the operator's business rather than a site's, so only `manage:system` may set one. Confining it to
- * the data directory instead would be no use: git is not installed there.
+ * `credential` is a file a target READS a credential from — a private key. That is the machine's
+ * credential rather than one entered for the target, so it is set and read only while the operator
+ * allows local credentials (`security.storageAllowLocalCredentials`).
  *
  * Absent on every prop that is not a local path at all, which includes the ones that look like one:
  * an object store's key prefix and an SFTP base path name a place on somebody else's server, where
  * this process has no reach of its own.
  */
-export type ModuleLocalPathScope = 'data' | 'system'
+export type ModuleLocalPathScope = 'data' | 'credential'
 
 /**
  * What a prop means to git, for a value the module puts on git's command line.
  *
  * `remote` is a repository's address. Git also reads a path or a `file://` URL there as a repository
  * on THIS machine, and runs `receive-pack` in it, which takes its `config` from that folder — so a
- * folder laid out as a repository by somebody else is a command run on the next push. That makes a
- * remote that is not on the network the operator's, as a `system` path is: without `manage:system`
- * it must reach another machine (`storage.checkGitRemote`).
+ * folder laid out as a repository by somebody else is a command run on the next push. So a remote
+ * has to reach another machine, for every caller (`storage.checkGitRemote`).
  *
  * `branch` is a branch name, held to git's own rules for everybody (`isValidBranchName`), since a
  * name starting with a dash is an option to the commands it is given to.
@@ -744,6 +743,7 @@ export interface ModulePropDefinition {
   readOnly?: boolean
   localPath?: ModuleLocalPathScope
   git?: ModuleGitValue
+  pattern?: string
   icon?: string
   order?: number
   if?: unknown[]
@@ -765,6 +765,14 @@ export interface ModuleProp {
   localPath: ModuleLocalPathScope | null
   /** Null unless git reads this prop. See `ModuleGitValue`. */
   git: ModuleGitValue | null
+  /**
+   * A regular expression a string value has to match in full, or null. Written without `^` and `$`:
+   * the check anchors it, so an alternation cannot leave one end open. Checked for every caller by
+   * `storage.validateConfig`, and only there: no other kind of module enforces it. Make it match the
+   * empty string when leaving the prop unset is allowed, and say in the `hint` what it requires,
+   * since the refusal quotes the hint.
+   */
+  pattern: string | null
   icon: string
   order: number
   if: unknown[]
@@ -816,7 +824,7 @@ export function dataPathRoot(): string {
  * `cache` is derived data the models fill and sweep (served files, unpacked blocks, icons, import
  * staging); `secure` holds credentials written out of a module's config, such as a git target's SSH
  * key. A storage target pointed into either could read them or write over them, so
- * `storage.checkLocalPath` refuses both to anybody without `manage:system`. Anything new the wiki
+ * `storage.localPathRefusal` refuses both, to every caller. Anything new the wiki
  * writes under the data directory goes in one of these, through `internalDataPath`, or on this list.
  */
 export const INTERNAL_DATA_DIRS = ['cache', 'secure'] as const
@@ -895,6 +903,7 @@ export function parseModuleProps(
       readOnly: def.readOnly || false,
       localPath: def.localPath ?? null,
       git: def.git ?? null,
+      pattern: def.pattern ?? null,
       icon: def.icon || 'rename',
       order: def.order || 100,
       if: def.if ?? []

@@ -7,6 +7,7 @@ import {
   pageRelPath,
   serializePage
 } from '../../../helpers/storageFiles.ts'
+import { resolveStorageHost } from '../../../helpers/storageNetwork.ts'
 import type { ImportSummary, StoredFile } from '../../../helpers/storageFiles.ts'
 import type { StorageModule, StoragePageRef, StorageTarget } from '../../../models/storage.ts'
 
@@ -40,7 +41,8 @@ function configFingerprint(target: StorageTarget): string {
     c.username,
     c.privateKey,
     c.passphrase,
-    c.password
+    c.password,
+    WIKI.models.security.storagePolicy()
   ])
 }
 
@@ -111,12 +113,22 @@ async function withClient<T>(
   }
 }
 
-/** Open the connection and check the base directory is actually there. */
+/**
+ * Open the connection and check the base directory is actually there.
+ *
+ * Connected to the address `resolveStorageHost` checked against the storage settings rather than to
+ * the name, so that a second lookup cannot answer differently. Nothing of the server's own is used to
+ * authenticate: the SSH library offers an agent only when given one, and it is given none.
+ */
 async function connect(target: StorageTarget, client: SftpClient): Promise<void> {
   const { host, port, authMode, username, privateKey, passphrase, password } = target.config
   WIKI.logger.info(`(STORAGE/SFTP) Connecting to ${username}@${host}...`)
+  const [address] = await resolveStorageHost(
+    String(host ?? ''),
+    WIKI.models.security.storagePolicy()
+  )
   await client.connect({
-    host,
+    host: address,
     port: Number(port) || 22,
     username,
     ...(authMode === 'password'

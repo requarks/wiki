@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import net from 'node:net'
 import path from 'node:path'
 import { CheckRepoActions, simpleGit } from 'simple-git'
 import {
@@ -17,10 +18,12 @@ import {
   serializePage
 } from '../../../helpers/storageFiles.ts'
 import { generatePathHash, internalDataPath } from '../../../helpers/common.ts'
-import { gitRemoteUrl } from '../../../helpers/git.ts'
+import { gitRemoteKind, gitRemoteUrl, isSshRemote } from '../../../helpers/git.ts'
+import { resolveStorageHost } from '../../../helpers/storageNetwork.ts'
 import { pageFileExtension } from '../../../models/pages.ts'
 import type { ImportSummary, StoredFile } from '../../../helpers/storageFiles.ts'
 import type { SimpleGit } from 'simple-git'
+import type { StoragePolicy } from '../../../models/security.ts'
 import type {
   StorageModule,
   StoragePageRef,
@@ -69,6 +72,8 @@ interface Repo {
   root: string
   /** The configuration this was prepared from — see `configFingerprint`. */
   fingerprint: string
+  /** The ssh command as prepared, before `pinRemote` adds the address to connect to. */
+  sshCommand: string
 }
 
 const repos = new Map<string, Repo>()
@@ -81,14 +86,15 @@ const fetches = new Map<string, Promise<unknown>>()
 
 /** The working copy for this target, as an absolute path. */
 function repoDir(target: StorageTarget): string {
-  return resolveRoot(target.config.localRepoPath, DEFAULT_REPO_PATH)
+  return resolveRoot(target.config.localRepoPath, DEFAULT_REPO_PATH, 'Local Repository Path')
 }
 
 /**
  * What the cached repository was prepared from.
  *
  * Every setting `prepareRepo` writes into the repository or uses to reach the remote. A change to any
- * of them has to run the setup again — a new branch, a rotated key, a different URL. The default
+ * of them has to run the setup again — a new branch, a rotated key, a different URL, the operator
+ * allowing or no longer allowing local credentials, another git binary in `config.yml`. The default
  * author is in here because it becomes the repository's own `user.name` and `user.email`, i.e. the
  * committer of every commit; `alwaysUseDefaultAuthor` is not, because `commitAuthor` reads it per
  * commit and there is nothing prepared from it.
@@ -96,6 +102,8 @@ function repoDir(target: StorageTarget): string {
 function configFingerprint(target: StorageTarget): string {
   const c = target.config
   return JSON.stringify([
+    WIKI.models.security.storagePolicy().allowLocalCredentials,
+    WIKI.config.gitBinaryPath,
     c.localRepoPath,
     c.authType,
     c.repoUrl,
@@ -106,7 +114,6 @@ function configFingerprint(target: StorageTarget): string {
     c.verifySSL,
     c.basicUsername,
     c.basicPassword,
-    c.gitBinaryPath,
     c.defaultName,
     c.defaultEmail
   ])
@@ -142,6 +149,56 @@ function remoteUrl(target: StorageTarget): string {
 }
 
 /**
+ * Whether this target has an SSH key it may use: the auth type is SSH and the key mode it is set to
+ * has a value — and for a key read from a file path, the operator allows local credentials, since
+ * that file is the server's rather than anything entered for the target. Without one, an SSH remote
+ * is reached with no key at all (see `sshCommandFor`), or, while local credentials are allowed, with
+ * whatever the server's own ssh would offer.
+ */
+function hasSshKey(target: StorageTarget, policy: StoragePolicy): boolean {
+  const c = target.config
+  if (c.authType !== 'ssh') {
+    return false
+  }
+  if (c.sshPrivateKeyMode === 'path') {
+    return (
+      policy.allowLocalCredentials &&
+      typeof c.sshPrivateKeyPath === 'string' &&
+      c.sshPrivateKeyPath.trim().length > 0
+    )
+  }
+  return typeof c.sshPrivateKeyContent === 'string' && c.sshPrivateKeyContent.trim().length > 0
+}
+
+/**
+ * The ssh command git reaches an SSH remote through.
+ *
+ * **Without local credentials, this target's own key and nothing of the machine's.** Left to itself,
+ * ssh offers every key in the wiki user's `~/.ssh`, whatever its agent holds, and the `IdentityFile`s
+ * its config names for the host. Those are the operator's, and they reach whatever the operator gave
+ * them: a target pointed at another repository would read it into the wiki, or in push mode
+ * force-push over it, as the server. So `-F none` reads no ssh config at all (there is no other way
+ * to drop a configured `IdentityFile`), the agent is off, and there is the key given with `-i` and
+ * nothing else — or, with no key, no public-key authentication. `BatchMode` stops ssh asking for a
+ * password instead.
+ *
+ * **With local credentials allowed**, ssh as the server runs it — its config, its agent, its keys —
+ * with the target's key offered first when it has one.
+ *
+ * `pinRemote` adds the address to connect to on every fetch.
+ *
+ * @param keyPath The key file, or null when the target has none
+ */
+function sshCommandFor(keyPath: string | null, policy: StoragePolicy): string {
+  const key = keyPath ? ` -o IdentitiesOnly=yes -i "${keyPath}"` : ''
+  if (policy.allowLocalCredentials) {
+    return `ssh -o StrictHostKeyChecking=no${key}`
+  }
+  const base = 'ssh -F none -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=no'
+  return keyPath ? `${base}${key}` : `${base} -o PubkeyAuthentication=no`
+}
+
+/**
  * Prepare this instance's working copy, without touching the network.
  *
  * A working copy that exists, is a repository, knows who it is committing as and has `origin`
@@ -152,22 +209,34 @@ async function prepareRepo(target: StorageTarget): Promise<Repo> {
   const root = repoDir(target)
   await fs.mkdir(root, { recursive: true })
   /*
-    `core.sshCommand` is arbitrary command execution, so simple-git refuses to set it unless the
-    caller says it means to — a library cannot tell a path an administrator typed from one that
-    arrived in a query string, and for most of its users the value would be the latter.
+    `core.sshCommand`, `credential.helper` and `core.askPass` each name a program git runs, so
+    simple-git refuses to set them unless they are allowed by name — a library cannot tell a value an
+    administrator typed from one that arrived in a query string, and for most of its users it would
+    be the latter.
 
-    Here it is neither: the only thing put into it is the key's path, which is either
-    `sshPrivateKeyPath` — a `system` path, so only `manage:system` can set it, and anybody holding
-    that can already do anything — or this target's own file under the data directory's `secure`
-    folder, which `storage.checkLocalPath` keeps every other target out of. Granted only for the auth
-    type that actually needs it, so a target authenticating over HTTPS carries no allowance at all.
+    Here it is neither. The helper is set to nothing and askpass to `true`, both constants, and so is
+    `http.followRedirects`; `http.curloptResolve` pins the remote's host to the address `pinRemote`
+    checked. That one, `http.sslVerify` and `core.symlinks` are listed only because simple-git does
+    not know them, and warns that it will refuse unknown keys in its next major version. The ssh
+    command carries the key's path and the address `pinRemote` checked. The path is either
+    `sshPrivateKeyPath` — a `credential` path, used only while the operator allows local credentials
+    — or this target's own file under the data directory's `secure` folder, which
+    `storage.checkLocalPath` keeps every target out of.
   */
-  const git = simpleGit(
-    root,
-    target.config.authType === 'ssh' ? { unsafe: { allowUnsafeSshCommand: true } } : {}
-  )
-  if (target.config.gitBinaryPath) {
-    git.customBinary(target.config.gitBinaryPath)
+  const git = simpleGit(root, {
+    allowConfig: [
+      'core.sshCommand',
+      'credential.helper',
+      'core.askPass',
+      'http.followRedirects',
+      'http.curloptResolve',
+      'http.sslVerify',
+      'core.symlinks'
+    ]
+  })
+  // -> The operator's, from `config.yml`: it is a program this server runs
+  if (WIKI.config.gitBinaryPath) {
+    git.customBinary(WIKI.config.gitBinaryPath)
   }
 
   /*
@@ -210,25 +279,60 @@ async function prepareRepo(target: StorageTarget): Promise<Repo> {
   await git.addConfig('core.symlinks', 'false')
   await fs.rm(path.join(root, '.git', 'index'), { force: true })
 
-  if (target.config.authType === 'ssh') {
-    let keyPath = target.config.sshPrivateKeyPath
-    if (target.config.sshPrivateKeyMode === 'inline') {
-      keyPath = sshKeyPath(target)
-      await fs.mkdir(path.dirname(keyPath), { recursive: true })
+  /*
+    Only the credentials this target is configured with, never the machine's — unless the operator
+    allows local credentials (`security.storageAllowLocalCredentials`). Set on every working copy
+    regardless of the auth type, since an SSH address with basic auth, or basic auth with no username,
+    reaches git with nothing of its own to authenticate with and git would go looking:
+    - `core.sshCommand` is always written, so ssh never falls back on the wiki user's keys, agent or
+      ssh config (`sshCommandFor`). Rewritten every time, so a key that was removed goes with it.
+    - An empty `credential.helper` clears every helper configured above this repository, the
+      URL-scoped ones included (Git Credential Manager, `gh`, a `.git-credentials` store): each
+      would hand over whatever it holds for the host, and one token for `github.com` answers for
+      every repository there.
+    - `core.askPass` is `true`, which answers every prompt with nothing. It outranks `SSH_ASKPASS`
+      and a global `core.askPass`, which may be a script that prints a token. simple-git already
+      strips `GIT_ASKPASS` from the environment.
+    The credentials in an HTTPS URL (`remoteUrl`) are the only ones git ever needs to ask for. With
+    local credentials allowed, the last two are taken out of this repository's own config again, so
+    that what is configured above it applies.
+  */
+  const policy = WIKI.models.security.storagePolicy()
+  let keyPath: string | null = null
+  if (hasSshKey(target, policy)) {
+    let file: string = target.config.sshPrivateKeyPath
+    if (target.config.sshPrivateKeyMode !== 'path') {
+      file = sshKeyPath(target)
+      await fs.mkdir(path.dirname(file), { recursive: true })
       // -> Trailing newline and 0600, both of which ssh insists on: it refuses a key file other
       //    users can read, and a key without the final newline
-      await fs.writeFile(keyPath, `${(target.config.sshPrivateKeyContent ?? '').trimEnd()}\n`, {
+      await fs.writeFile(file, `${target.config.sshPrivateKeyContent.trimEnd()}\n`, {
         encoding: 'utf8',
         mode: 0o600
       })
     }
-    if (keyPath) {
-      await git.addConfig(
-        'core.sshCommand',
-        `ssh -i "${keyPath}" -o StrictHostKeyChecking=no -o IdentitiesOnly=yes`
-      )
+    // -> ssh drops an `-i` file it cannot read and then offers the default `~/.ssh/id_*` keys in its
+    //    place, `IdentitiesOnly` or not, so a key path that is not there means no key at all
+    try {
+      await fs.access(file, fs.constants.R_OK)
+      keyPath = file
+    } catch {
+      WIKI.logger.warn(`(STORAGE/GIT) The SSH key ${file} cannot be read; connecting with none.`)
     }
   }
+  const sshCommand = sshCommandFor(keyPath, policy)
+  await git.addConfig('core.sshCommand', sshCommand)
+  if (policy.allowLocalCredentials) {
+    for (const key of ['credential.helper', 'core.askPass']) {
+      // -> Exits non-zero when there is nothing to remove, which is the usual case
+      await git.raw(['config', '--local', '--unset-all', key]).catch(() => {})
+    }
+  } else {
+    await git.addConfig('credential.helper', '')
+    await git.addConfig('core.askPass', 'true')
+  }
+  // -> A redirect is a second host, which `pinRemote` never checked and git would resolve itself
+  await git.addConfig('http.followRedirects', 'false')
 
   // -> The working copy outlives any one run of the wiki and anybody with a shell on this machine can
   //    be in the middle of something in it, so one that arrives mid-rebase is put back before it is
@@ -248,7 +352,8 @@ async function prepareRepo(target: StorageTarget): Promise<Repo> {
   return {
     git,
     root,
-    fingerprint: configFingerprint(target)
+    fingerprint: configFingerprint(target),
+    sshCommand
   }
 }
 
@@ -359,6 +464,95 @@ async function hasCommit(repo: Repo, commit: string): Promise<boolean> {
   )
 }
 
+/** Whether git would send an HTTP(S) remote through a proxy named in the environment. */
+function hasProxyEnv(): boolean {
+  return ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'].some(
+    (name) => Boolean(process.env[name])
+  )
+}
+
+/**
+ * Check where the remote leads against the storage settings, and make git connect to exactly the
+ * address checked — before every fetch, so before every push too, since a push is never made without
+ * one in the same operation.
+ *
+ * Git and ssh resolve the host themselves, so checking a name and handing it over would let a second
+ * lookup answer differently (DNS rebinding). So the checked address goes with it: `-o HostName=` on
+ * the ssh command, `http.curloptResolve` for HTTP(S) (the certificate is still checked against the
+ * name), and the address itself in place of the name for the git protocol, which has neither.
+ *
+ * Two cases are left to resolve where they always did, when the name does not resolve here: an
+ * HTTP(S) remote while a proxy is set in the environment, since the proxy resolves it; and an SSH
+ * remote while local credentials are allowed, since the server's ssh config may name it as an alias.
+ * Both are the operator's configuration rather than anything typed into the target.
+ *
+ * @throws When the remote is not on another machine, or leads somewhere the settings do not allow
+ */
+async function pinRemote(repo: Repo, target: StorageTarget, policy: StoragePolicy): Promise<void> {
+  const repoUrl: string = target.config.repoUrl ?? ''
+  // -> Refused on save as well; this is the module not taking a stored value's word for it
+  if (gitRemoteKind(repoUrl) !== 'network') {
+    throw new Error(
+      'The Repository URI has to be a repository on another server: an https://, http://, ssh:// or git:// URL, or user@host:path.'
+    )
+  }
+  const url = gitRemoteUrl(repoUrl)
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(url)?.[1].toLowerCase() ?? 'ssh'
+  let host: string
+  let port: string
+  if (url.includes('://')) {
+    const parsed = new URL(url)
+    host = parsed.hostname
+    port =
+      parsed.port ||
+      ({ https: '443', http: '80', git: '9418' } as Record<string, string>)[scheme] ||
+      '22'
+  } else {
+    // -> `[user@]host:path`, the host bracketed when it is an IPv6 address
+    host = /^(?:[^@/]*@)?(\[[^\]]*\]|[^:/]*):/.exec(url)?.[1] ?? ''
+    port = '22'
+  }
+  const bare = host.replace(/^\[|\]$/g, '')
+  const resolvesElsewhere =
+    ((scheme === 'https' || scheme === 'http') && hasProxyEnv()) ||
+    (isSshRemote(repoUrl) && policy.allowLocalCredentials)
+  let addresses: string[] | null
+  try {
+    addresses = await resolveStorageHost(bare, policy)
+  } catch (err: any) {
+    if (resolvesElsewhere && ['ENOTFOUND', 'EAI_AGAIN', 'ENODATA'].includes(err?.code)) {
+      addresses = null
+    } else {
+      throw err
+    }
+  }
+  const bracket = (address: string) => (address.includes(':') ? `[${address}]` : address)
+
+  if (isSshRemote(repoUrl)) {
+    await repo.git.addConfig(
+      'core.sshCommand',
+      addresses ? `${repo.sshCommand} -o HostName=${addresses[0]}` : repo.sshCommand
+    )
+  } else if (scheme === 'https' || scheme === 'http') {
+    // -> A literal address needs no pinning, and curl's `host:port:addresses` cannot carry an IPv6
+    //    one. Every address is pinned, which keeps curl's fallback from one to the next
+    if (addresses && !net.isIP(bare)) {
+      await repo.git.addConfig(
+        'http.curloptResolve',
+        `${bare}:${port}:${addresses.map(bracket).join(',')}`
+      )
+    } else {
+      await repo.git
+        .raw(['config', '--local', '--unset-all', 'http.curloptResolve'])
+        .catch(() => {})
+    }
+  } else if (addresses) {
+    const parsed = new URL(url)
+    parsed.hostname = bracket(addresses[0])
+    await repo.git.remote(['set-url', 'origin', parsed.toString()])
+  }
+}
+
 /**
  * Bring the remote's branches into this working copy, without touching what is checked out.
  *
@@ -371,6 +565,21 @@ async function hasCommit(repo: Repo, commit: string): Promise<boolean> {
  * @returns The commit the remote's branch is on, or null when it does not have the branch yet
  */
 async function fetchRemote(repo: Repo, target: StorageTarget): Promise<string | null> {
+  const policy = WIKI.models.security.storagePolicy()
+  // -> Said here rather than left to ssh, whose answer would be a bare "Permission denied
+  //    (publickey)". Every operation that reaches the remote fetches first, the push included
+  if (
+    !policy.allowLocalCredentials &&
+    isSshRemote(target.config.repoUrl ?? '') &&
+    !hasSshKey(target, policy)
+  ) {
+    throw new Error(
+      target.config.authType === 'ssh' && target.config.sshPrivateKeyMode === 'path'
+        ? 'This repository is reached over SSH, and this target reads its key from a file on the server, which is allowed only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage. Paste the key\'s contents instead.'
+        : 'This repository is reached over SSH, and this target has no SSH key to authenticate with. Set the authentication type to SSH and give it a private key: the server\'s own SSH keys and agent are used only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+    )
+  }
+  await pinRemote(repo, target, policy)
   const branch = branchOf(target)
   await repo.git.raw(['fetch', '--prune', 'origin'])
   const head = await resolveRef(repo, `refs/remotes/origin/${branch}`)

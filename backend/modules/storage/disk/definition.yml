@@ -11,7 +11,7 @@ props:
   path:
     type: String
     title: Path
-    hint: Where this site's folder tree is written, directly into the path given with no folder for the site inside it - so give each site its own path. Relative paths are resolved from the Wiki.js install directory (e.g. ./data/content, /home/wiki/content, C:\wiki\content)
+    hint: Where this site's folder tree is written, directly into the path given with no folder for the site inside it - so give each site its own path. Relative paths are resolved from the Wiki.js install directory (e.g. ./data/content). It has to be a folder of its own inside the wiki's data directory, unless "Allow Local Paths Outside the Data Directory" is on under Admin → Security → Storage (e.g. /home/wiki/content, C:\wiki\content) - and even then never the wiki's installation folder.
     icon: symlink-directory
     order: 1
     default: ./data/content

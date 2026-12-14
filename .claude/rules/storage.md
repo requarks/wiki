@@ -7,6 +7,9 @@ paths:
   - "backend/helpers/storageFiles.ts"
   - "backend/helpers/storageObjects.ts"
   - "backend/helpers/git.ts"
+  - "backend/helpers/storageNetwork.ts"
+  - "backend/models/security.ts"
+  - "frontend/src/pages/AdminSecurity.vue"
   - "backend/controllers/files.ts"
   - "backend/tasks/simple/sync-storage-targets.ts"
   - "frontend/src/pages/AdminStorage.vue"
@@ -52,9 +55,8 @@ tree goes in and *how* the tree is laid out are different questions. It is norma
 validated — surrounding and doubled slashes go, and so do `.` and `..` segments, which name a literal
 object in a bucket rather than a relative path. A custom `baseUrl` still stands in for the bucket and
 not for the prefix, because the key is signed prefix and all. Object stores have no rename, so
-`moveObject` copies and then deletes, in that order, and never deletes on a copy that failed. Credentials are optional on all three: left empty, each SDK falls back
-to the machine's own identity (an IAM role, a managed identity, a workload identity), which is how a
-deployment keeps a long-lived secret out of the database. Only `exportAll` is offered — there is no
+`moveObject` copies and then deletes, in that order, and never deletes on a copy that failed. Credentials are required on all three, unless the operator allows
+local credentials — see **What a target reaches is the operator's to say** below. Only `exportAll` is offered — there is no
 `importAll`, because nothing but the wiki writes into these buckets, which is exactly what makes git
 different.
 
@@ -325,8 +327,35 @@ misconfigured one reads healthy until something is actually asked of it.
   copy already has is rewritten by the next `checkoutAt`. `absPathIn` is lexical only, and a link
   such as `en/evil -> ../.git` would otherwise carry an upload into `.git/config` — a
   `core.fsmonitor` there is code execution on the next `git add`. Don't remove it.
-- Operator git config is inherited on purpose — including `commit.gpgsign`, which will fail every
-  commit if it is on without a usable key. The failure surfaces as the target's recorded `error`, and
+- **Only the target's own credentials authenticate, unless local credentials are allowed.**
+  `prepareRepo` writes three settings into every working copy whatever the auth type:
+  `core.sshCommand` from `sshCommandFor` (`-F none`, agent off, the target's key or no public-key
+  authentication at all), an empty `credential.helper` that clears every helper above it,
+  URL-scoped ones included, and `core.askPass=true` so no askpass program or script answers a
+  prompt. Left to itself git would offer the wiki user's `~/.ssh` keys, agent or global credential
+  helper, which reach whatever the operator gave them: a target pointed at another repository would
+  read it in, or in push mode force-push over it, as the server. A key path that cannot be read
+  counts as no key, because ssh falls back to the default keys in its place. An SSH remote with no
+  key is refused in `fetchRemote`, which every network operation goes through, rather than left to
+  ssh's bare "Permission denied". `-F none` means the server's ssh config (a `ProxyJump`, a host
+  alias) never applies to a target: it is the only way to drop a configured `IdentityFile`. With
+  `storageAllowLocalCredentials` on, ssh runs as the server runs it (with the target's key offered
+  first), the helper and askpass are unset again from the working copy's own config, and the
+  key-path mode is read; the flag is in `configFingerprint`, so turning it either way re-prepares.
+- **The remote's address is checked and pinned before every fetch** (`pinRemote`, called from
+  `fetchRemote`, which every push follows in the same operation): resolved with
+  `resolveStorageHost`, then handed to git as addresses so that git's own lookup cannot answer
+  differently — `http.curloptResolve` with every address for HTTP(S), `-o HostName=` with the first
+  (IPv4 preferred) for ssh, the address in place of the name for `git://`. `http.followRedirects` is
+  off, since a redirect is a host nobody checked. Left unpinned when the name does not resolve here
+  and something of the operator's resolves it instead: a proxy in the environment for HTTP(S), or
+  the server's ssh config while local credentials are allowed. simple-git warns that it will refuse
+  config keys it does not know in its next major version, so every key `prepareRepo` writes that is
+  not on its list goes in `allowConfig`.
+- **The git binary is the operator's**, `gitBinaryPath` in `config.yml`, empty for the one on PATH —
+  never a target prop, since it is a program this server runs.
+- The rest of the operator's git config is inherited on purpose — including `commit.gpgsign`, which
+  will fail every commit if it is on without a usable key. The failure surfaces as the target's recorded `error`, and
   the queue is kept for the sync after it. simple-git strips every ambient `GIT_*` variable before
   spawning git, so `GIT_CONFIG_GLOBAL` cannot switch that off for a test instance; a `HOME` of its own
   can.
@@ -352,32 +381,69 @@ default author in every case regardless: it is the repository's own `user.name`/
 Not to be confused with `<dataPath>/cache/files`, the serving cache in the assets model. That one is
 derived and swept; a storage target is where content actually lives.
 
-**A folder on this server is the operator's, and `manage:storage` gets only a folder of its own.** A
-module prop declaring `localPath` holds a path here: `system` (git's binary and key file) is set by
-`manage:system` alone, and `data` (disk's `path`, git's `localRepoPath`) is the one a `manage:storage`
-holder may change, and only to a folder that is theirs alone (`storage.checkLocalPath`): inside the
-data directory but not the directory itself, nothing under `cache` or `secure`
-(`INTERNAL_DATA_DIRS`), nothing under a dot folder, and not the same as, inside or around another
-target's folder on any site, enabled or not (`storage.localRoots`, taken as they will stand after the
-request). Each of those was a way from `manage:storage` to more: Import Everything over `secure`
-takes in every inline SSH key as an asset, a disk target writing into a repository's `.git` can
-upload a `config` with a `core.fsmonitor` that the next sync runs, and git's `clean -ffdx` over a
-folder around others empties them. A value that is not changed is always accepted, so what an
-operator set stays as it is. So anything new the wiki writes under the data directory is built with
-`internalDataPath` into one of `INTERNAL_DATA_DIRS`, or goes on that list.
+**What a target reaches is the operator's to say.** `manage:storage` configures a target completely,
+and the rules for what it may hold are the same for every caller — `manage:system` is not a way round
+them, and nothing in `api/storage.ts` asks who the caller is. What a target may reach BEYOND its own
+configuration is four settings in the `security` blob, on the Storage card under **Admin → Security**,
+which take `manage:system`: whoever configures a target cannot widen its reach. All off by default
+and read per operation (`security.storagePolicy()`):
 
-**A git remote on this server is the operator's too.** A prop declaring `git: remote` (git's
-`repoUrl`) is held by `storage.checkGitRemote` to another machine for anybody without
-`manage:system`: an `https://`, `http://`, `ssh://` or `git://` URL, or `user@host:path`, never a path,
-a `file://` URL, a remote helper (`ext::`, `fd::`) or another scheme. A local remote gets around
-everything above. Fetching from one reads any repository the wiki can read, and pushing to one runs
-`receive-pack` in that folder under its own `config`, where `core.alternateRefsCommand` is a command.
-That `config` needs no dot folder: a folder inside another target's working copy holds whatever that
-target's remote put there, a bare repository's `HEAD`, `config` and `objects/` included.
-`gitRemoteKind` (`helpers/git.ts`) is the classification, and it reads the address as
-`gitRemoteUrl` will hand it to git. That reading must not depend on any other field: a bare
-`server.com/org/repo.git` is HTTPS whatever the auth type, because a value sent back unchanged is
-accepted without asking again, and a reading that changed with `authType` would turn it into a
-relative folder. A prop declaring `git: branch` is held to `git check-ref-format --branch`'s rules
-(`isValidBranchName`) for every caller, and the push names it as a full
-`refs/heads/<branch>:refs/heads/<branch>` refspec.
+- **`storageAllowLocalCredentials`** — a target left without credentials connects as the server: an
+  IAM role, a workload or managed identity, the SDKs' environment variables and credential files
+  (including `STORAGE_EMULATOR_HOST` and `AWS_ENDPOINT_URL*`, which move an SDK's endpoint), and for
+  git the server's own keys, agent, ssh config and helpers plus the key-path mode. Off, each module
+  refuses to build a client without the target's own credentials (S3 both keys, GCS a key file whose
+  `type` is `service_account` — the other kinds read a file, a URL or a command on the server, or
+  name their own token endpoint — Azure the account key), and the errors name the setting. Even on,
+  such a target connects only to its provider's own host: an S3 target without keys may not have a
+  custom `endpoint`, since the server's token would go wherever it points.
+- **`storageAllowPrivateNetworks`** and **`storageAllowLoopback`** — whether a host the target was
+  given may resolve to a private address or to this machine (`classifyStorageAddress` in
+  `helpers/network.ts`). A cloud metadata service — all of link-local, AWS's IPv6 endpoints,
+  Alibaba's `100.100.100.200`, Azure's WireServer, Oracle's legacy address, and the same reached
+  through an IPv4-mapped, NAT64 or 6to4 address — is never reachable. The check is on the address
+  CONNECTED to (`helpers/storageNetwork.ts`): an HTTP client gets `storageAgents`, whose `lookup`
+  refuses a name if any of its addresses is refused, and a client that resolves for itself (SFTP,
+  git) is handed the checked addresses by `resolveStorageHost`. A literal IP never passes through a
+  `lookup`, so it is checked first (`checkStorageHostLiteral`). A provider's own fixed host (AWS
+  with no endpoint, `*.blob.core.windows.net`, `storage.googleapis.com`) is not checked, since a
+  private endpoint answers for it with a private address. GCS therefore has no endpoint field at
+  all: its client sends requests through `fetch` on paths of its own, none of which can be made to
+  connect through `storageLookup`. S3's `region` cannot leave AWS (the SDK refuses one that is not a
+  DNS label), and the Azure `accountName` is held to Azure's naming rule through the prop's
+  `pattern`, since the module puts it into the host.
+- **`storageAllowExternalPaths`** — whether a `localPath: data` prop (disk's `path`, git's
+  `localRepoPath`) may be outside the data directory. Inside it, a folder of its own: not the
+  directory itself and nothing under `cache` or `secure` (`INTERNAL_DATA_DIRS`). Outside it, never
+  around the data directory, and never the installation folder, inside it or around it. Never under
+  a dot folder, anywhere. Each of those was a way from `manage:storage` to more: Import Everything
+  over `secure` takes in every inline SSH key as an asset, a disk target writing into a
+  repository's `.git` can upload a `config` with a `core.fsmonitor` that the next sync runs, a disk
+  target at the installation folder reads `config.yml` and replaces the code, and git's
+  `clean -ffdx` over a folder around others empties them. That is `storage.localPathRefusal`, which
+  `resolveRoot` asks again on every use, since the setting can be turned off after a path was saved;
+  on save `storage.checkLocalPath` adds that no two targets on any site, enabled or not, may share,
+  nest or surround a folder (`storage.localRoots`, taken as they will stand after the request), and
+  accepts a value sent back unchanged so the rest of the form stays saveable. A `localPath:
+  credential` prop (git's `sshPrivateKeyPath`) can be set only while local credentials are allowed.
+  Anything new the wiki writes under the data directory is built with `internalDataPath` into one of
+  `INTERNAL_DATA_DIRS`, or goes on that list.
+
+**A git remote is always on another machine**, for every caller: `storage.checkGitRemote` refuses
+anything but an `https://`, `http://`, `ssh://` or `git://` URL, or `user@host:path` — never a path, a
+`file://` URL, a remote helper (`ext::`, `fd::`) or another scheme — and checks a stored value too
+(the `storage-reach-cleanup` migration emptied the ones it refuses), and `pinRemote` refuses again
+before connecting. A local remote gets around everything above. Fetching from one reads any
+repository the wiki can read, and pushing to one runs `receive-pack` in that folder under its own
+`config`, where `core.alternateRefsCommand` is a command. That `config` needs no dot folder: a folder
+inside another target's working copy holds whatever that target's remote put there, a bare
+repository's `HEAD`, `config` and `objects/` included. `gitRemoteKind` (`helpers/git.ts`) is the
+classification, and it reads the address as `gitRemoteUrl` will hand it to git. That reading must not
+depend on any other field: a bare `server.com/org/repo.git` is HTTPS whatever the auth type, since a
+reading that changed with `authType` would turn it into a relative folder. A prop declaring
+`git: branch` is held to `git check-ref-format --branch`'s rules (`isValidBranchName`) for every
+caller, and the push names it as a full `refs/heads/<branch>:refs/heads/<branch>` refspec.
+
+**The hints say what the settings allow.** Every prop the settings affect names the setting in its
+`hint` in `definition.yml`, and every refusal names it too — a field's limits are read in the form,
+not found out from a failed sync.
