@@ -4,7 +4,7 @@
     <w-card class="page-version-source" style="width: 1200px; max-width: 94vw">
       <w-card-section class="card-header">
         <w-icon name="img:/_assets/icons/fluent-code.svg" left size="sm" />
-        <span>{{ t('history.viewSource') }}</span>
+        <span>{{ title || t('history.viewSource') }}</span>
         <w-space />
         <span class="page-version-source-date">{{ date }}</span>
       </w-card-section>
@@ -45,7 +45,8 @@ import { copyToClipboard } from '@/helpers/clipboard'
 import { notify } from '@/composables/notify'
 
 /**
- * One version's source, as it stood.
+ * One version's source, as it stood. Also the live note spam review's view of a note's whole
+ * content, under a `title` of its own.
  *
  * A dialog rather than the page source overlay, which shows the page as it is now: only one overlay
  * can be open at a time, and taking over the screen would close the history this was opened from.
@@ -56,6 +57,11 @@ import { notify } from '@/composables/notify'
 const props = defineProps({
   /** The source itself. */
   content: {
+    type: String,
+    default: ''
+  },
+  /** The heading, when it is not a page version's source — a live note under spam review, say. */
+  title: {
     type: String,
     default: ''
   },

@@ -37,7 +37,8 @@
         <tr
           v-for="(row, rowIndex) of visibleRows"
           :key="rowKey ? row[rowKey] : rowIndex"
-          class="w-table__row h-[52px]">
+          class="w-table__row h-[52px]"
+          :class="typeof rowClass === 'function' ? rowClass(row) : rowClass">
           <!--
             The cell slot is named per column (`body-cell-<name>`), which is what the pages already
             provide, and receives one object so `#body-cell-x="props"` reads `props.value` /
@@ -102,6 +103,11 @@ const props = defineProps({
   loading: {
     type: Boolean,
     default: false
+  },
+  /** Classes for each row's `<tr>`: a string, or a function of the row answering one. */
+  rowClass: {
+    type: [String, Function],
+    default: null
   },
   /** Free-text filter, matched against every column's rendered value. */
   filter: {

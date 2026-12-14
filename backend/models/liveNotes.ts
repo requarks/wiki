@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 
-import { and, count, desc, eq, ilike, inArray, lt, notExists, sql } from 'drizzle-orm'
+import { and, count, desc, eq, ilike, inArray, lt, ne, notExists, sql } from 'drizzle-orm'
 import * as Y from 'yjs'
 
 import {
@@ -120,6 +120,19 @@ export interface LiveNoteSummary {
   updatedAt: Date
 }
 
+/** A note as the spam review lists it — see {@link LiveNotes.listForReview}. */
+export interface ReviewNote {
+  id: string
+  key: string
+  title: string
+  /** The first lines of the content, from {@link excerptOf}. */
+  excerpt: string
+  createdAt: string
+  updatedAt: string
+  /** Who created it, with the address the report needs. Null once that account is deleted. */
+  creator: { id: string; name: string; email: string; isActive: boolean } | null
+}
+
 /** A person a note names, as the API answers with one. */
 export interface NotePerson {
   id: string
@@ -191,6 +204,34 @@ export function titleOf(content: string): string {
     }
   }
   return ''
+}
+
+/** How many lines of a note the spam review shows before the moderator opens the rest. */
+const EXCERPT_LINES = 4
+/** And how many characters of them at most, since spam is as often one long line. */
+const EXCERPT_CHARS = 400
+/** How much of the content is read from the database to cut an excerpt from. */
+const EXCERPT_SOURCE_CHARS = 2000
+
+/**
+ * The first few lines of a note that say anything, for the spam review's listing: blank lines
+ * skipped, and the opening heading too when it is what the title already says, so the excerpt is
+ * spent on what follows it. Cut at {@link EXCERPT_LINES} lines or {@link EXCERPT_CHARS} characters.
+ */
+export function excerptOf(content: string, title: string): string {
+  const lines: string[] = []
+  for (const line of content.split('\n')) {
+    const text = line.trim()
+    if (!text || (lines.length === 0 && title && titleOf(text) === title)) {
+      continue
+    }
+    lines.push(text)
+    if (lines.length >= EXCERPT_LINES) {
+      break
+    }
+  }
+  const excerpt = lines.join('\n')
+  return excerpt.length > EXCERPT_CHARS ? `${excerpt.slice(0, EXCERPT_CHARS)}…` : excerpt
 }
 
 /**
@@ -413,6 +454,99 @@ class LiveNotes {
       .limit(limit)
       .offset((page - 1) * limit)
     return { total: totals?.total ?? 0, notes: rows.map((row) => this.summarize(row)) }
+  }
+
+  /**
+   * A page of every note on a site that has anything in it, newest first, for the spam review
+   * (Admin → Utilities, `manage:system` only).
+   *
+   * The exception to keys never being listed beyond their creator's own: `manage:system` is already an
+   * owner of every note (`rightsFor`), so there is nothing here it could not open anyway, and a
+   * moderator who cannot see where a note lives cannot judge it. Empty notes are left out — they
+   * carry no spam, and `purgeUntouched` takes the untouched ones within a day.
+   *
+   * Only the head of each note's content is read, for {@link excerptOf}; the whole is
+   * {@link getForReview}'s, one note at a time.
+   */
+  async listForReview({
+    siteId,
+    page = 1,
+    limit = 25
+  }: {
+    siteId: string
+    page?: number
+    limit?: number
+  }): Promise<{ total: number; notes: ReviewNote[] }> {
+    const where = and(eq(liveNotesTable.siteId, siteId), ne(liveNotesTable.content, ''))
+    const [totals] = await WIKI.db.select({ total: count() }).from(liveNotesTable).where(where)
+    const rows = await WIKI.db
+      .select({
+        id: liveNotesTable.id,
+        key: liveNotesTable.key,
+        title: liveNotesTable.title,
+        head: sql<string>`left(${liveNotesTable.content}, ${EXCERPT_SOURCE_CHARS})`,
+        createdAt: liveNotesTable.createdAt,
+        updatedAt: liveNotesTable.updatedAt,
+        creatorId: usersTable.id,
+        creatorName: usersTable.name,
+        creatorEmail: usersTable.email,
+        creatorIsActive: usersTable.isActive
+      })
+      .from(liveNotesTable)
+      .leftJoin(usersTable, eq(usersTable.id, liveNotesTable.creatorId))
+      .where(where)
+      .orderBy(desc(liveNotesTable.createdAt), desc(liveNotesTable.id))
+      .limit(limit)
+      .offset((page - 1) * limit)
+    return {
+      total: totals?.total ?? 0,
+      notes: rows.map((row) => ({
+        id: row.id,
+        key: row.key,
+        title: row.title,
+        excerpt: excerptOf(row.head, row.title),
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+        creator: row.creatorId
+          ? {
+              id: row.creatorId,
+              name: row.creatorName ?? '',
+              email: row.creatorEmail ?? '',
+              isActive: Boolean(row.creatorIsActive)
+            }
+          : null
+      }))
+    }
+  }
+
+  /** One note's whole content, for the spam review to show when a moderator asks. */
+  async getForReview(
+    siteId: string,
+    id: string
+  ): Promise<{ id: string; title: string; content: string; createdAt: Date } | null> {
+    const [row] = await WIKI.db
+      .select({
+        id: liveNotesTable.id,
+        title: liveNotesTable.title,
+        content: liveNotesTable.content,
+        createdAt: liveNotesTable.createdAt
+      })
+      .from(liveNotesTable)
+      .where(and(eq(liveNotesTable.siteId, siteId), eq(liveNotesTable.id, id)))
+      .limit(1)
+    return row ?? null
+  }
+
+  /** The notes on a site with these ids, for the spam review's purge. Ids not found are left out. */
+  async getManyById(siteId: string, ids: string[]): Promise<LiveNoteSummary[]> {
+    if (ids.length < 1) {
+      return []
+    }
+    const rows = await WIKI.db
+      .select()
+      .from(liveNotesTable)
+      .where(and(eq(liveNotesTable.siteId, siteId), inArray(liveNotesTable.id, ids)))
+    return rows.map((row) => this.summarize(row))
   }
 
   /** A note with the people it names looked up, and the asker's rights in it, for the API. */

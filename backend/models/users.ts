@@ -65,6 +65,18 @@ export interface RecentLogin {
   lastLoginAt: Date | null
 }
 
+/** An account `banUsers()` deactivated. */
+export interface BannedUser {
+  id: string
+  name: string
+  email: string
+}
+
+/** An account `banUsers()` was asked to deactivate and left alone, and why. */
+export interface SkippedBanUser extends BannedUser {
+  reason: 'system' | 'self' | 'elevated'
+}
+
 /** A newly created account, as the admin dashboard lists it: identity and the moment only. */
 export interface NewestUser {
   id: string
@@ -1807,6 +1819,77 @@ class Users {
       }
     }
     return deleted
+  }
+
+  /**
+   * Deactivate a set of accounts and end their sessions — what the user editor does when an account is
+   * switched off, done for several at once by the live note spam review.
+   *
+   * Some accounts are never deactivated here, and come back in `skipped` with the reason: system
+   * accounts (`system`), the account asking (`self`), and members of any group holding an elevated
+   * permission (`elevated`, see `ELEVATED_PERMISSIONS`). The last is wider than `manage:system` on
+   * purpose: this runs over whoever wrote what was marked, so an administrator's note marked by
+   * mistake must not lock out an administrator — that is a decision for the user editor, one account
+   * at a time. An account already inactive is deactivated again and listed as banned all the same,
+   * since the report is what the caller hands to other systems.
+   *
+   * @param exceptUserId The account the request acts as, or null when it acts as nobody
+   */
+  async banUsers(
+    ids: string[],
+    exceptUserId: string | null
+  ): Promise<{ banned: BannedUser[]; skipped: SkippedBanUser[] }> {
+    if (ids.length < 1) {
+      return { banned: [], skipped: [] }
+    }
+    const elevatedGroupIds = await WIKI.models.groups.elevatedGroupIds()
+    const rows = await WIKI.db
+      .select({
+        id: usersTable.id,
+        name: usersTable.name,
+        email: usersTable.email,
+        isSystem: usersTable.isSystem,
+        isElevated:
+          elevatedGroupIds.length > 0
+            ? sql<boolean>`exists (${WIKI.db
+                .select({ userId: userGroups.userId })
+                .from(userGroups)
+                .where(
+                  and(
+                    eq(userGroups.userId, usersTable.id),
+                    inArray(userGroups.groupId, elevatedGroupIds)
+                  )
+                )})`
+            : sql<boolean>`false`
+      })
+      .from(usersTable)
+      .where(inArray(usersTable.id, uniq(ids)))
+
+    const banned: BannedUser[] = []
+    const skipped: SkippedBanUser[] = []
+    for (const row of rows) {
+      const person = { id: row.id, name: row.name, email: row.email }
+      if (row.isSystem) {
+        skipped.push({ ...person, reason: 'system' })
+      } else if (row.id === exceptUserId) {
+        skipped.push({ ...person, reason: 'self' })
+      } else if (row.isElevated) {
+        skipped.push({ ...person, reason: 'elevated' })
+      } else {
+        banned.push(person)
+      }
+    }
+
+    const bannedIds = banned.map((user) => user.id)
+    if (bannedIds.length > 0) {
+      await WIKI.db
+        .update(usersTable)
+        .set({ isActive: false, updatedAt: sql`now()` })
+        .where(inArray(usersTable.id, bannedIds))
+      // -> Login refuses an inactive account, but nothing re-checks a session it already holds
+      await WIKI.models.sessions.clearSessionsFromUsers(bannedIds)
+    }
+    return { banned, skipped }
   }
 
   /**

@@ -1,3 +1,5 @@
+import { uniq } from 'es-toolkit/array'
+
 import { audit } from '../helpers/audit.ts'
 import { CustomError } from '../helpers/common.ts'
 import { requestUserId } from '../helpers/requester.ts'
@@ -17,6 +19,7 @@ import type {
   NoteRequester,
   NoteRights
 } from '../models/liveNotes.ts'
+import type { SkippedBanUser } from '../models/users.ts'
 
 /** Who is using live notes, and what they may do with them on the site. See {@link noteCaller}. */
 interface NoteCaller extends NoteRequester {
@@ -175,6 +178,44 @@ const noteParams = {
     key: noteKeySchema
   },
   required: ['siteId', 'key']
+}
+
+const siteParams = {
+  type: 'object',
+  properties: {
+    siteId: { type: 'string', format: 'uuid' }
+  },
+  required: ['siteId']
+}
+
+/** Most notes one spam purge deletes: a page of the review is at most 100, so this is several. */
+const MAX_PURGED_NOTES = 1000
+
+/** The account behind a note, as the spam review shows it: with its address and whether it is active. */
+const reviewCreatorSchema = {
+  type: ['object', 'null'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    name: { type: 'string' },
+    email: { type: 'string' },
+    isActive: { type: 'boolean' }
+  }
+}
+
+/**
+ * Whether the spam review may go on: a site that exists, and a signed-in person rather than a system
+ * API key. `manage:system` is the route's own `config.permissions`.
+ */
+function reviewAllowed(req: FastifyRequest, reply: FastifyReply, siteId: string): boolean {
+  if (!WIKI.sites[siteId]) {
+    reply.notFound('Site does not exist.')
+    return false
+  }
+  if (req.apiKey && !requestUserId(req)) {
+    reply.unauthorized('Reviewing live notes requires a logged in user.')
+    return false
+  }
+  return true
 }
 
 /**
@@ -779,6 +820,274 @@ async function routes(app: FastifyInstance) {
       }
 
       return { ok: true, access: req.body.access }
+    }
+  )
+
+  /*
+    SPAM REVIEW -- Admin → Utilities
+
+    Every note on a site, newest first, and a purge of the ones a moderator marks, optionally banning
+    whoever created them. `manage:system` only, since the listing carries every note's key: that
+    permission is already an owner of every note (`rightsFor`), so it shows nothing its holder could
+    not open, and nothing below it may see keys that are not theirs. A system API key is refused, as
+    on every other note route -- this is somebody reading other people's writing, not automation.
+
+    Not gated on `features.liveNotes`: a site that switched notes off because of spam still has the
+    spam to clear. `_review` for the reason `_access` is.
+  */
+
+  /**
+   * LIST NOTES FOR SPAM REVIEW
+   */
+  app.get<{ Params: { siteId: string }; Querystring: { page?: number; limit?: number } }>(
+    '/sites/:siteId/notes/_review',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'List live notes for spam review',
+        description:
+          'Every live note on the site that has any content, newest first, with the first lines of each and the account that created it. For reviewing notes for spam, and the one listing that carries other people’s keys — which is why it takes `manage:system`, already an owner of every note. Works whether or not the site has live notes switched on.',
+        tags: ['Live Notes'],
+        params: siteParams,
+        querystring: {
+          type: 'object',
+          properties: {
+            page: { type: 'integer', minimum: 1, default: 1 },
+            limit: { type: 'integer', minimum: 1, maximum: 100, default: 25 }
+          }
+        },
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              page: { type: 'integer' },
+              limit: { type: 'integer' },
+              total: { type: 'integer' },
+              notes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: noteSchema.properties.id,
+                    key: noteSchema.properties.key,
+                    title: noteSchema.properties.title,
+                    excerpt: {
+                      type: 'string',
+                      description:
+                        'The first few lines of the content that say anything, blank lines and the title heading left out.'
+                    },
+                    createdAt: noteSchema.properties.createdAt,
+                    updatedAt: noteSchema.properties.updatedAt,
+                    creator: reviewCreatorSchema
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      if (!reviewAllowed(req, reply, req.params.siteId)) {
+        return reply
+      }
+      const page = req.query.page ?? 1
+      const limit = req.query.limit ?? 25
+      const { total, notes } = await WIKI.models.liveNotes.listForReview({
+        siteId: req.params.siteId,
+        page,
+        limit
+      })
+      return { page, limit, total, notes }
+    }
+  )
+
+  /**
+   * GET A NOTE'S CONTENT FOR SPAM REVIEW
+   */
+  app.get<{ Params: { siteId: string; noteId: string } }>(
+    '/sites/:siteId/notes/_review/:noteId',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Get a live note’s content for spam review',
+        description:
+          'The whole markdown content of one note, by its id, for a moderator to read before marking it.',
+        tags: ['Live Notes'],
+        params: {
+          type: 'object',
+          properties: {
+            siteId: { type: 'string', format: 'uuid' },
+            noteId: { type: 'string', format: 'uuid' }
+          },
+          required: ['siteId', 'noteId']
+        },
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              id: noteSchema.properties.id,
+              title: noteSchema.properties.title,
+              content: { type: 'string' },
+              createdAt: noteSchema.properties.createdAt
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      if (!reviewAllowed(req, reply, req.params.siteId)) {
+        return reply
+      }
+      const note = await WIKI.models.liveNotes.getForReview(req.params.siteId, req.params.noteId)
+      if (!note) {
+        return reply.notFound('This note does not exist.')
+      }
+      return { ...note, createdAt: note.createdAt.toISOString() }
+    }
+  )
+
+  /**
+   * PURGE SPAM NOTES
+   */
+  app.post<{ Params: { siteId: string }; Body: { noteIds: string[]; banUsers?: boolean } }>(
+    '/sites/:siteId/notes/_review/purge',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Delete live notes marked as spam',
+        description:
+          'Deletes the given notes, each with its revisions and images, disconnecting anybody still in one, and with `banUsers` deactivates the accounts that created them and ends their sessions. Answers with what was done, for the report a moderator keeps or hands to other systems: each note’s path, title and creation time, and each banned account’s id, name, email and the addresses the audit log has seen it use, most recent first.\n\nNever banned, and listed in `skippedUsers` instead: system accounts, the caller, and members of any group holding an elevated permission (`elevated`) — an administrator is deactivated from the user editor, one at a time, or not at all. Ids of notes not on the site are ignored.',
+        tags: ['Live Notes'],
+        params: siteParams,
+        body: {
+          type: 'object',
+          required: ['noteIds'],
+          properties: {
+            noteIds: {
+              type: 'array',
+              minItems: 1,
+              maxItems: MAX_PURGED_NOTES,
+              uniqueItems: true,
+              items: { type: 'string', format: 'uuid' }
+            },
+            banUsers: {
+              type: 'boolean',
+              default: false,
+              description: 'Deactivate the accounts that created the notes, too.'
+            }
+          }
+        },
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              deletedNotes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    path: { type: 'string', description: '`/n/<key>`' },
+                    title: { type: 'string' },
+                    createdAt: { type: 'string', format: 'date-time' }
+                  }
+                }
+              },
+              failedNotes: {
+                type: 'integer',
+                description: 'Notes that were found but could not be deleted. Logged on the server.'
+              },
+              bannedUsers: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    name: { type: 'string' },
+                    email: { type: 'string' },
+                    ips: {
+                      type: 'array',
+                      items: { type: 'string' },
+                      description:
+                        'Addresses the audit log has recorded for the account, most recently used first. Empty when its entries have been purged.'
+                    }
+                  }
+                }
+              },
+              skippedUsers: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    name: { type: 'string' },
+                    email: { type: 'string' },
+                    reason: { type: 'string', enum: ['system', 'self', 'elevated'] }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const { siteId } = req.params
+      if (!reviewAllowed(req, reply, siteId)) {
+        return reply
+      }
+      const callerId = requestUserId(req)
+      const notes = await WIKI.models.liveNotes.getManyById(siteId, req.body.noteIds)
+
+      // -> Banned before the notes go, so that a spammer still at work is cut off first
+      let bannedUsers: Array<{ id: string; name: string; email: string; ips: string[] }> = []
+      let skippedUsers: SkippedBanUser[] = []
+      if (req.body.banUsers) {
+        const creatorIds = uniq(notes.flatMap((note) => (note.creatorId ? [note.creatorId] : [])))
+        const result = await WIKI.models.users.banUsers(creatorIds, callerId)
+        const addresses = await WIKI.models.auditLog.addressesOf(
+          result.banned.map((user) => user.id)
+        )
+        bannedUsers = result.banned.map((user) => ({ ...user, ips: addresses.get(user.id) ?? [] }))
+        skippedUsers = result.skipped
+      }
+
+      const deletedNotes: Array<{ id: string; path: string; title: string; createdAt: string }> = []
+      let failedNotes = 0
+      for (const note of notes) {
+        try {
+          await WIKI.models.liveNotes.delete(note, callerId ?? undefined)
+          WIKI.collab.noteDeleted(note.id)
+          deletedNotes.push({
+            id: note.id,
+            path: `/n/${note.key}`,
+            title: note.title,
+            createdAt: note.createdAt.toISOString()
+          })
+        } catch (err: any) {
+          // -> By id, never by key. The rest still go: one failure is no reason to keep the others
+          failedNotes++
+          WIKI.logger.warn(`Failed to delete live note ${note.id} as spam: ${err.message}`)
+        }
+      }
+
+      // -> Ids only, never keys: the report the caller downloads is where the paths are
+      await audit(req, 'admin', 'purgeLiveNoteSpam', {
+        siteId,
+        noteIds: deletedNotes.map((note) => note.id),
+        bannedUserIds: bannedUsers.map((user) => user.id),
+        ...(skippedUsers.length > 0 ? { skippedUserIds: skippedUsers.map((user) => user.id) } : {})
+      })
+
+      return { ok: true, deletedNotes, failedNotes, bannedUsers, skippedUsers }
     }
   )
 }

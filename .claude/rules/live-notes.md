@@ -42,7 +42,8 @@ under its `noteKey` prop. The site switch is `features.liveNotes` (on by default
   else is told there is no such note: a note deleted under its readers reloads as gone.
   Either way it never goes in a log or an audit entry (record `noteId`), nor in
   any listing but its creator's own: **My Notes** at `/_notes` (`GET /sites/:siteId/notes`,
-  `liveNotes.listByCreator`) lists only the notes the caller created, whose keys they already hold. Beyond the key, `liveNotes.rightsFor` is the only thing that decides access. Owners (the
+  `liveNotes.listByCreator`) lists only the notes the caller created, whose keys they already hold.
+  The one other listing is the spam review below, behind `manage:system`, which already owns every note. Beyond the key, `liveNotes.rightsFor` is the only thing that decides access. Owners (the
   creator while they hold `write:notes`, plus `manage:system`) can always do everything, and everybody
   else gets what `access` allows (`editable` / `locked` / `private`) within their own `read:notes` /
   `write:notes`. Every route and the socket ask it; nothing works it out for itself.
@@ -79,6 +80,20 @@ under its `noteKey` prop. The site switch is `features.liveNotes` (on by default
   anybody holding `read:notes` on the site instead, guests included, and the tree refuses `n` as a new root name. `liveNoteImages` lists each
   note's images, and `liveNotes.delete` removes them with the note. The images are kept until then,
   even after the text stops showing them, because a revision may still use them.
+- **The spam review** (Admin → Utilities → Review Live Notes for Spam, `LiveNoteSpamReviewOverlay.vue`)
+  lists every note that has content on the site picked in its own selector (starting at the sidebar's,
+  never moving it), newest first, with the first lines
+  (`excerptOf`), creator name and email, `/n/<key>` and creation time (`GET …/notes/_review`,
+  `liveNotes.listForReview`); one note's whole content is `GET …/notes/_review/:noteId`, shown as
+  plain text, never rendered. Marks live in the overlay, across pages. `POST …/notes/_review/purge`
+  deletes the marked notes (as `DELETE` does: images too, `collab.noteDeleted`) and with `banUsers`
+  deactivates their creators and ends their sessions (`users.banUsers`). That never touches system
+  accounts, the caller, or members of an ELEVATED group (an administrator is deactivated from the user
+  editor or not at all). It answers with what it did; the overlay turns that into a copyable /
+  downloadable text report with each banned account's addresses, from the audit log
+  (`auditLog.addressesOf`, the only place an address is kept, so bounded by retention). All three
+  routes are `manage:system`, refuse a system API key, and work whether or not the site has notes
+  switched on. The audit entry is one `purgeLiveNoteSpam` with ids only.
 - **Old names (`liveNoteLegacyRefs`)** are the other names an imported note answered to: its HedgeDoc
   shortid, its encoded id when it is keyed by its alias, an alias that is not a valid key, an id
   starting with `_` (keyed with a `-` in front). A ref is a credential exactly as the key is, under the

@@ -192,6 +192,7 @@ export const AUDIT_ACTIONS = {
     'sendWelcomeEmail',
     'deleteUser',
     'deleteUnboundUsers',
+    'purgeLiveNoteSpam',
     'updateUserDefaults',
     'updateAuditConfig',
     'exportAuditLog'
@@ -419,6 +420,42 @@ class AuditLog {
       total: totals[0]?.total ?? 0,
       entries: entries as AuditEntry[]
     }
+  }
+
+  /**
+   * The addresses each of these accounts has acted from, most recently used first, as far back as the
+   * log reaches — what the live note spam review reports beside a banned account, for blocking it in
+   * other systems too.
+   *
+   * The log is the only place the wiki keeps an account's address at all: a registration and every
+   * login record one. So this is bounded by the retention setting, and an account that has done
+   * nothing since its entries were purged has none.
+   *
+   * @param limit Most addresses to answer per account
+   */
+  async addressesOf(userIds: string[], limit = 10): Promise<Map<string, string[]>> {
+    const addresses = new Map<string, string[]>()
+    if (userIds.length < 1) {
+      return addresses
+    }
+    const lastUsed = sql`max(${auditLogTable.ts})`
+    const rows = await WIKI.db
+      .select({ userId: auditLogTable.userId, clientIP: auditLogTable.clientIP })
+      .from(auditLogTable)
+      .where(and(inArray(auditLogTable.userId, userIds), sql`${auditLogTable.clientIP} <> ''`))
+      .groupBy(auditLogTable.userId, auditLogTable.clientIP)
+      .orderBy(desc(lastUsed))
+    for (const row of rows) {
+      if (!row.userId) {
+        continue
+      }
+      const list = addresses.get(row.userId) ?? []
+      if (list.length < limit) {
+        list.push(row.clientIP)
+        addresses.set(row.userId, list)
+      }
+    }
+    return addresses
   }
 
   /**

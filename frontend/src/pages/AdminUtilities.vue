@@ -245,6 +245,22 @@
             </w-item-section>
           </w-item>
           <w-item>
+            <blueprint-icon icon="scan" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.liveNoteSpam`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.liveNoteSpamHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="openLiveNoteSpamReview"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
             <blueprint-icon icon="rescan-document" :hue-rotate="45" />
             <w-item-section>
               <w-item-label>{{ t(`admin.utilities.scanPageProblems`) }}</w-item-label>
@@ -583,6 +599,14 @@ function openCheckFixContent() {
  */
 function openRerenderPages() {
   adminStore.$patch({ overlay: 'RerenderPagesOverlay' })
+}
+
+/**
+ * The live note spam review as well: a listing to page through and mark, then an action on what was
+ * marked and a report of it.
+ */
+function openLiveNoteSpamReview() {
+  adminStore.$patch({ overlay: 'LiveNoteSpamReviewOverlay' })
 }
 
 /**
