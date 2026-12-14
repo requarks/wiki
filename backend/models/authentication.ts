@@ -442,6 +442,9 @@ class Authentication {
           if (typeof value !== 'number' || !Number.isFinite(value)) {
             return `${prop.title} must be a number.`
           }
+          if (prop.min !== null && value < prop.min) {
+            return `${prop.title} cannot be less than ${prop.min}.`
+          }
           break
         default:
           if (typeof value !== 'string') {

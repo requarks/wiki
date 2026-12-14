@@ -1,6 +1,6 @@
 import { X509Certificate } from 'node:crypto'
 import { SAML, ValidateInResponseTo } from '@node-saml/node-saml'
-import type { SamlConfig } from '@node-saml/node-saml'
+import type { CacheProvider, SamlConfig } from '@node-saml/node-saml'
 import * as cheerio from 'cheerio'
 import type { AnyNode, Element } from 'domhandler'
 import { missingSettings, strategyDebug } from '../../../helpers/authDebug.ts'
@@ -43,6 +43,48 @@ function thumbprintOf(cert: string): string | null {
     return new X509Certificate(der).fingerprint.replaceAll(':', '')
   } catch {
     return null
+  }
+}
+
+/**
+ * The ID of the AuthnRequest a login sends, made from the flow that login started.
+ *
+ * Derived rather than generated, so that the answer can be checked against it with nothing stored:
+ * the flow comes back with the callback, signed, and the `nonce` in it names the one request this
+ * login made. The `_` is because an ID is an XML `NCName`, which may not start with a digit or `-`.
+ */
+function requestIdFor(nonce: string): string {
+  return `_${nonce}`
+}
+
+/**
+ * What `node-saml` asks of a cache, answered for one login.
+ *
+ * The library keeps the ID of every request it sends and checks an answer's `InResponseTo` against
+ * them — in this process's memory, which in an HA set is the wrong place: the instance the provider's
+ * POST reaches is not necessarily the one that sent the request. Here the only request an answer may
+ * be to is the one this flow made (`requestIdFor`), so that is all this knows, and nothing needs
+ * saving when the request goes out.
+ *
+ * Assertions are different. Bound to its request, an assertion still arrives with the flow it belongs
+ * to, and a copy of both — the posted form and the flow cookie — would be a second login. Its ID is
+ * recorded in the database the instances share, and a second copy is refused.
+ */
+function flowCache(requestId: string | null): CacheProvider {
+  /*
+    The value is read as when the request was made, which the library holds to its own expiry. Now
+    passes that, and is not a hole in it: how long ago the login began is the route's check, against
+    the flow's `startedAt`, and has already been made by the time an answer reaches the library.
+  */
+  const answers = async (key: string | null): Promise<string | null> =>
+    requestId !== null && key === requestId ? new Date().toISOString() : null
+  return {
+    saveAsync: async (key, value) => ({ value, createdAt: Date.now() }),
+    getAsync: answers,
+    removeAsync: answers,
+    consumeAsync: answers,
+    saveIfAbsentAsync: (key, value, expiresAtMs) =>
+      WIKI.models.samlAssertions.record(key, expiresAtMs)
   }
 }
 
@@ -101,8 +143,11 @@ export default class SamlAuthentication {
    * Built per request rather than kept, because the ACS URL is derived from the request — an
    * instance answering on more than one hostname has more than one — and unlike a discovery
    * document it costs nothing: this is a constructor call over values already in hand.
+   *
+   * Also per login: `requestId` is the one request an answer may be to, and null where no login is
+   * involved (the metadata).
    */
-  private saml(callbackUrl: string): SAML {
+  private saml(callbackUrl: string, requestId: string | null): SAML {
     const { entryPoint, issuer, cert } = this.conf
     if (!entryPoint || !issuer || !cert) {
       strategyDebug(
@@ -148,14 +193,20 @@ export default class SamlAuthentication {
       skipRequestCompression: this.conf.skipRequestCompression === true,
       authnRequestBinding: this.conf.authnRequestBinding || 'HTTP-Redirect',
       /*
-        Not validated, and it cannot be here. `InResponseTo` is checked against the request IDs this
-        process issued, which in a clustered wiki is the wrong set: the instance that answers the
-        provider's POST is not necessarily the one that sent the request, so an assertion for a
-        perfectly good login would be refused about half the time. The binding between this browser
-        and this answer is the flow's `state`, echoed back as `RelayState` and checked by the route —
-        which every strategy here is held to, whatever its protocol.
+        The answer has to be to this login's request. `RelayState` is not enough on its own: it rides
+        beside the signed document rather than in it, so a response captured from one login could be
+        posted with the `RelayState` and flow cookie of another, started for the purpose. The
+        request's ID is inside the signature, and it is derived from the flow (`requestIdFor`).
       */
-      validateInResponseTo: ValidateInResponseTo.never,
+      validateInResponseTo: ValidateInResponseTo.always,
+      /*
+        And no assertion twice: see `flowCache`. Which is why the clock skew is never negative: the
+        library reads -1 as not checking the timestamps at all, under which an assertion never
+        expires and there is no time after which its ID could be forgotten.
+      */
+      rejectReplayedAssertions: true,
+      cacheProvider: flowCache(requestId),
+      ...(requestId ? { generateUniqueId: () => requestId } : {}),
       ...(this.conf.providerName ? { providerName: this.conf.providerName } : {}),
       ...(this.conf.audience ? { audience: this.conf.audience } : {}),
       ...(this.conf.privateKey ? { privateKey: this.conf.privateKey } : {}),
@@ -175,8 +226,8 @@ export default class SamlAuthentication {
    * string, POST is a page holding a form the browser submits to the provider. Both are answers the
    * start route knows how to send; see `AuthRequestTarget`.
    */
-  async authorizationUrl({ redirectUri, state }: AuthFlow): Promise<AuthRequestTarget> {
-    const saml = this.saml(redirectUri)
+  async authorizationUrl({ redirectUri, state, nonce }: AuthFlow): Promise<AuthRequestTarget> {
+    const saml = this.saml(redirectUri, requestIdFor(nonce))
     if (this.conf.authnRequestBinding === 'HTTP-POST') {
       return { html: await saml.getAuthorizeFormAsync(state, undefined, {}) }
     }
@@ -187,10 +238,11 @@ export default class SamlAuthentication {
    * Turn the assertion the provider posted into who signed in.
    *
    * `validatePostResponseAsync` is what does the checking: the signature against the provider's
-   * certificate, the audience restriction, the conditions' validity window, and the status the
-   * provider reported. Everything after it is reading attributes.
+   * certificate, the audience restriction, the conditions' validity window, the status the provider
+   * reported, that the response answers this login's request, and that its assertion has not been
+   * presented before. Everything after it is reading attributes.
    */
-  async profile({ redirectUri, body }: AuthFlowCallback): Promise<ProviderProfile> {
+  async profile({ redirectUri, nonce, body }: AuthFlowCallback): Promise<ProviderProfile> {
     if (!body?.SAMLResponse) {
       strategyDebug(
         this,
@@ -198,7 +250,7 @@ export default class SamlAuthentication {
       )
       throw new Error('ERR_NO_PROVIDER_ACCOUNT')
     }
-    const saml = this.saml(redirectUri)
+    const saml = this.saml(redirectUri, requestIdFor(nonce))
     let profile
     try {
       profile = (await saml.validatePostResponseAsync(body)).profile
@@ -408,7 +460,7 @@ export default class SamlAuthentication {
         'This strategy accepts encrypted assertions, so its Decryption Certificate has to be configured before metadata can describe it.'
       )
     }
-    return this.saml(callbackUrl).generateServiceProviderMetadata(
+    return this.saml(callbackUrl, null).generateServiceProviderMetadata(
       this.conf.decryptionCert || null,
       this.conf.signingCert || null
     )

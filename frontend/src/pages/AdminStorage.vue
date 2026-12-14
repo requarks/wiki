@@ -216,6 +216,7 @@
                         dense
                         no-autofill
                         :type="inputTypeFor(cfg)"
+                        :min="cfg.min"
                         :aria-label="cfg.title"
                         :disable="cfg.readOnly"
                         @focus="(ev) => selectStoredSecret(ev, cfg)" />

@@ -43,6 +43,8 @@ export const SYSTEM_SCHEDULE: SystemScheduleEntry[] = [
   // -> Same reasoning, and the cutoff is in hours but measured in days
   { task: 'purgeImportSessions', cron: '25 0 * * *' },
   { task: 'purgeRateLimits', cron: '10 * * * *' },
+  // -> Hourly, off the hour: an assertion is accepted for minutes, so its row is only taking space
+  { task: 'purgeSamlAssertions', cron: '15 * * * *' },
   // -> Hourly, off the hour: an orphaned menu is unreachable, so nothing waits on it going -- this
   //    only keeps the table from filling with menus nobody can open
   { task: 'purgeOrphanedMenus', cron: '40 * * * *' },

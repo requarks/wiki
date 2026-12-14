@@ -744,6 +744,7 @@ export interface ModulePropDefinition {
   localPath?: ModuleLocalPathScope
   git?: ModuleGitValue
   pattern?: string
+  min?: number
   icon?: string
   order?: number
   if?: unknown[]
@@ -773,6 +774,11 @@ export interface ModuleProp {
    * since the refusal quotes the hint.
    */
   pattern: string | null
+  /**
+   * The lowest value a number prop may be set to, or null. Checked by every module kind's
+   * `validateConfig`, and handed to the admin area's input as its native `min`.
+   */
+  min: number | null
   icon: string
   order: number
   if: unknown[]
@@ -904,6 +910,7 @@ export function parseModuleProps(
       localPath: def.localPath ?? null,
       git: def.git ?? null,
       pattern: def.pattern ?? null,
+      min: def.min ?? null,
       icon: def.icon || 'rename',
       order: def.order || 100,
       if: def.if ?? []

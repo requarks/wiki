@@ -111,9 +111,10 @@ props:
   acceptedClockSkewMs:
     type: Number
     title: Accepted Clock Skew (ms)
-    hint: How far this server's clock may differ from the provider's before an assertion is judged not yet valid or expired. Set to -1 to stop checking those timestamps entirely, which throws away the assertion's own expiry.
+    hint: How far this server's clock may differ from the provider's before an assertion is judged not yet valid or expired.
     icon: timer
     default: 0
+    min: 0
     order: 23
   disableRequestedAuthnContext:
     type: Boolean

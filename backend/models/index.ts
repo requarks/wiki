@@ -45,6 +45,7 @@ import { passkeys } from './passkeys.ts'
 import { personalTokens } from './personalTokens.ts'
 import { rateLimits } from './rateLimits.ts'
 import { rendering } from './rendering.ts'
+import { samlAssertions } from './samlAssertions.ts'
 import { scim } from './scim.ts'
 import { search } from './search.ts'
 import { security } from './security.ts'
@@ -104,6 +105,7 @@ export default {
   personalTokens,
   rateLimits,
   rendering,
+  samlAssertions,
   scim,
   search,
   security,

@@ -1811,6 +1811,29 @@ export const rateLimits = pgTable(
   (table) => [index('rateLimits_updatedAt_idx').on(table.updatedAt)]
 )
 
+// SAML ASSERTIONS ---------------------
+/**
+ * Every SAML assertion a login has accepted, for as long as it could still be presented.
+ *
+ * An assertion is a bearer credential: whoever holds the posted `SAMLResponse` holds a login, until
+ * the time the provider gave it runs out. SAML Profiles §4.1.4.5 has the service provider remember
+ * the ID of each one it accepts for that long and refuse it a second time, which is this table. In
+ * the database rather than in each instance's memory so that a copy posted to the other instance of
+ * an HA set is refused too. Only assertions whose signature verified are written
+ * (`models/samlAssertions.ts`), and rows go once they are past `expiresAt` — see the
+ * `purgeSamlAssertions` task.
+ */
+export const samlAssertions = pgTable(
+  'samlAssertions',
+  {
+    /** SHA-256 of the issuer and the assertion's ID, in hex: both come from the provider, unbounded. */
+    keyHash: varchar({ length: 64 }).primaryKey(),
+    /** The last moment the assertion would still have been accepted, clock skew included. */
+    expiresAt: timestamp().notNull()
+  },
+  (table) => [index('samlAssertions_expiresAt_idx').on(table.expiresAt)]
+)
+
 // SETTINGS ----------------------------
 export const settings = pgTable('settings', {
   key: varchar({ length: 255 }).notNull().primaryKey(),
