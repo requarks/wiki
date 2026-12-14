@@ -736,6 +736,7 @@ import { withViewTransition } from '@/composables/viewTransition'
 import { loading } from '@/composables/loading'
 import { pageProgress } from '@/composables/pageProgress'
 import { scrollToAnchor, scrollToAnchorWhenReady } from '@/helpers/anchors'
+import { recalledScroll, rememberScroll, restoreScrollWhenReady } from '@/helpers/scrollMemory'
 import { clearHighlights, indexText, locateAnchor } from '@/helpers/annotations'
 import {
   buildMatcher,
@@ -1636,6 +1637,21 @@ onBeforeRouteLeave(guardUnsavedEdits)
 onBeforeRouteUpdate(guardUnsavedEdits)
 
 /*
+  Where the reader was, for Back to bring them to again -- see `helpers/scrollMemory.js`. Read as the
+  route is left, which is before the next page is fetched and swapped in, so the column still holds
+  the page being left.
+*/
+function rememberPageScroll() {
+  const scroller = pageScroller.value?.$el
+  if (scroller) {
+    rememberScroll(scroller.scrollTop)
+  }
+}
+
+onBeforeRouteLeave(rememberPageScroll)
+onBeforeRouteUpdate(rememberPageScroll)
+
+/*
   Reading the page is reading what the reader was told about it: its content as soon as it is on
   screen, its discussion once the Talk tab is open. This is what lets an email go out once and then
   stay quiet until it is read, without anybody having to visit the inbox. It writes nothing unless the
@@ -1842,12 +1858,25 @@ watch(
 
       Not on the immediate run, which is this component mounting rather than the reader going
       anywhere: there is no page being left, and the screen behind this one is still the boot splash.
+
+      A reader coming BACK to a page is put where they left it instead of at the top, once the new
+      article is in the DOM to be scrolled -- still inside the transition, so what fades in is the
+      place they return to. Asked now rather than at the swap, which is the far side of a fetch.
     */
     const isFirstRun = oldValue === undefined
+    const recalled = recalledScroll()
     const swapTo = (apply) => {
-      const update = () => {
+      const update = async () => {
         scrollPageToTop()
         apply()
+        if (recalled !== null) {
+          await nextTick()
+          const scroller = pageScroller.value?.$el
+          if (scroller) {
+            // -> Not awaited: it goes on correcting as blocks lengthen the page, long after the fade
+            restoreScrollWhenReady(scroller, recalled)
+          }
+        }
       }
       return isFirstRun ? update() : withViewTransition(update)
     }
@@ -1888,8 +1917,13 @@ watch(
           document, which was long before this render existed, so nothing happened — following a link
           to `#a-heading` left the reader at the top of the page. Done here rather than on mount
           because a route change within the app renders a new page the same way.
+
+          Not on a return through the history, where the place the reader left wins -- as it does
+          when the browser restores a document with a fragment in its URL.
         */
-        scrollToAnchorWhenReady(route.hash)
+        if (recalled === null) {
+          scrollToAnchorWhenReady(route.hash)
+        }
       })
     } catch (err) {
       if (err.message === 'ERR_PAGE_NOT_FOUND') {

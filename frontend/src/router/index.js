@@ -1,6 +1,7 @@
 import { createRouter, createMemoryHistory, createWebHistory } from 'vue-router'
 import routes from './routes'
 import { isGlossaryOnlyChange } from '@/helpers/glossaryUrl'
+import { trackHistoryEntries } from '@/helpers/scrollMemory'
 
 export function initializeRouter() {
   const createHistory = import.meta.env.SSR ? createMemoryHistory : createWebHistory
@@ -11,6 +12,11 @@ export function initializeRouter() {
     routes,
     history: createHistory(import.meta.env.BASE_URL)
   })
+
+  // -> The article scrolls in a column of its own, which `scrollBehavior` cannot reach: see the helper
+  if (!import.meta.env.SSR) {
+    trackHistoryEntries(router)
+  }
 
   return router
 }
