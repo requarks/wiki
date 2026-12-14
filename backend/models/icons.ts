@@ -6,6 +6,7 @@ import { escape } from 'es-toolkit/string'
 import { getIconData, iconToHTML, iconToSVG, replaceIDs } from '@iconify/utils'
 import { icons as iconsTable, iconSets as iconSetsTable } from '../db/schema.ts'
 import { internalDataPath } from '../helpers/common.ts'
+import { ICON_NAME_PATTERN, ICON_PREFIX_PATTERN, parseIconRef } from '../helpers/iconRef.ts'
 import type { IconifyIconCustomisations } from '@iconify/utils'
 import type { IconifyIcon, IconifyInfo, IconifyJSON } from '@iconify/types'
 
@@ -49,10 +50,6 @@ const DEFAULT_SETS: { prefix: string; name: string }[] = [
   { prefix: 'mdi', name: 'Material Design Icons' },
   { prefix: 'la', name: 'Line Awesome' }
 ]
-
-/** Iconify prefixes and icon names are lowercase, dash-separated words. */
-const PREFIX_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const NAME_PATTERN = /^[a-z0-9]+(?:[-.][a-z0-9]+)*$/
 
 /** How many resolved icons to hold per instance. An icon body is ~1 kB, so this is a few MB. */
 const MEMORY_CACHE_MAX = 2000
@@ -151,11 +148,7 @@ class Icons {
    * Split a `prefix:name` reference, or null when it is not one
    */
   parseRef(ref: string): { prefix: string; name: string } | null {
-    const [prefix, name, ...rest] = `${ref}`.toLowerCase().split(':')
-    if (!prefix || !name || rest.length > 0) {
-      return null
-    }
-    return this.isValidRef(prefix, name) ? { prefix, name } : null
+    return parseIconRef(ref)
   }
 
   /**
@@ -164,7 +157,7 @@ class Icons {
    * Both end up in a file path, so this is what keeps `../` and friends out of the disk cache.
    */
   isValidRef(prefix: string, name: string): boolean {
-    return PREFIX_PATTERN.test(prefix) && NAME_PATTERN.test(name)
+    return ICON_PREFIX_PATTERN.test(prefix) && ICON_NAME_PATTERN.test(name)
   }
 
   // == SETS ===========================
@@ -210,7 +203,7 @@ class Icons {
    * @throws When the prefix is malformed, already added, or unknown upstream
    */
   async addSet(prefix: string): Promise<IconSet> {
-    if (!PREFIX_PATTERN.test(prefix)) {
+    if (!ICON_PREFIX_PATTERN.test(prefix)) {
       return Promise.reject(new Error(`"${prefix}" is not a valid icon set prefix.`))
     }
     if (await this.getSet(prefix)) {

@@ -1,3 +1,4 @@
+import { iconSize, parseIconRef } from './iconRef.ts'
 import type SanitizeHtml from 'sanitize-html'
 
 /**
@@ -10,10 +11,11 @@ import type SanitizeHtml from 'sanitize-html'
  * something the page never would. So they use this file.
  *
  * Imported by the frontend straight out of the backend (see `helpers/sanitizeRender.js` there), which
- * is why it imports nothing at runtime: the library is handed in by the caller, each end passing its
- * own copy of the same pinned `sanitize-html`. A bare import here would be resolved against
+ * is why it imports no library at runtime: the library is handed in by the caller, each end passing
+ * its own copy of the same pinned `sanitize-html`. A bare import here would be resolved against
  * `backend/node_modules` by the frontend build, which has no business depending on it. Keep it that
- * way — types only, and no `WIKI`.
+ * way — types only, no `WIKI`, and nothing at runtime but `iconRef.ts`, which imports nothing either
+ * (and which the frontend's `server.fs.allow` names alongside this file).
  */
 
 /** What the author is allowed to put in a page, beyond ordinary content. */
@@ -47,6 +49,34 @@ export interface SanitizableBlock {
 }
 
 /**
+ * An `<iconify-icon>` held to what it is for: naming an icon, at a size.
+ *
+ * Its attributes cannot be left to the allow list alone, because the element does not treat them as
+ * inert. An `icon` carrying a `{` is read by it as icon DATA rather than a name, and the `body` of that
+ * is set as its shadow root's `innerHTML` -- an `<img onerror>` in it runs. `width` and `height` are
+ * joined into that same markup unescaped. And the server only replaces an element whose reference it
+ * can resolve (`rendering.inlineIcons`), so anything else is stored as written for the element to act
+ * on in every reader's browser. So `icon` is kept only as a `prefix:name` reference, in the spelling
+ * the server resolves, and a size only when it is one (`iconSize`).
+ */
+function iconifyIcon(tagName: string, attribs: SanitizeHtml.Attributes): SanitizeHtml.Tag {
+  const { icon, width, height, ...kept } = attribs
+  const ref = parseIconRef(icon ?? '')
+  if (ref) {
+    kept.icon = `${ref.prefix}:${ref.name}`
+  }
+  for (const [name, value] of [
+    ['width', iconSize(width)],
+    ['height', iconSize(height)]
+  ] as const) {
+    if (value) {
+      kept[name] = value
+    }
+  }
+  return { tagName, attribs: kept }
+}
+
+/**
  * Tags and attributes a page may use whoever wrote it.
  *
  * Deliberately broad: this is a wiki, the markdown renderer is configured with `allowHTML` on by
@@ -70,7 +100,8 @@ const BASE_ALLOWED_TAGS = [
     The Iconify element, so a page can carry an icon the way the interface does.
 
     The only custom element allowed here that is not a block, and it is allowed unconditionally
-    because there is nothing to gate: it is inert markup like the rest of this list, and what draws
+    because there is nothing to gate: once its attributes are held to a reference and a size
+    (`iconifyIcon`, below) it is inert markup like the rest of this list, and what draws
     it is already on every page — `boot/iconify.js` defines the element and points it at this
     instance's `/_icons`, so an icon in content resolves against the wiki's own store and reaches no
     third party. A block is gated because an administrator installs and enables it; nobody installs
@@ -399,7 +430,7 @@ export function sanitizeRender(
   const allowedTags = [...sanitizeHtml.defaults.allowedTags, ...BASE_ALLOWED_TAGS]
   const allowedAttributes: Record<string, string[]> = { ...BASE_ALLOWED_ATTRIBUTES }
   const urlAttributes = new Set(sanitizeHtml.defaults.allowedSchemesAppliedToAttributes)
-  const transformTags: Record<string, SanitizeHtml.Transformer> = {}
+  const transformTags: Record<string, SanitizeHtml.Transformer> = { 'iconify-icon': iconifyIcon }
 
   for (const { block, attributes, urlAttributes: blockUrlAttributes, config } of blocks) {
     const tag = `block-${block}`

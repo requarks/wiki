@@ -10,6 +10,7 @@ import {
 } from '../db/schema.ts'
 import { CustomError } from '../helpers/common.ts'
 import { selfOrigin } from '../helpers/network.ts'
+import { iconSize } from '../helpers/iconRef.ts'
 import { hrefsFrom } from '../helpers/pageLinks.ts'
 import { sanitizeRender } from '../helpers/sanitizeRender.ts'
 import { isUrlProp } from './blocks.ts'
@@ -173,18 +174,6 @@ const EDITOR_ARTIFACT_ATTRIBUTES = ['data-line', 'data-line-end']
 function cssLength(value: string): string {
   const match = /^(\d+(?:\.\d+)?)(px|em|rem|%)?$/.exec(value.trim())
   return match ? `${match[1]}${match[2] ?? 'px'}` : ''
-}
-
-/**
- * An `<iconify-icon>` size as the author wrote it, or `undefined` when it is not one.
- *
- * A number with an optional unit, or one of the keywords Iconify's `iconToSVG` understands. These are
- * author input, and anything else is dropped rather than passed on: it could not size an icon anyway,
- * and it ends up in `width` / `height` attributes of markup built after the sanitizer has run.
- */
-function iconSize(value: string | undefined): string | undefined {
-  const trimmed = value?.trim() ?? ''
-  return /^(?:\d*\.?\d+(?:[a-z]{1,4}|%)?|auto|unset|none)$/i.test(trimmed) ? trimmed : undefined
 }
 
 /**
@@ -403,6 +392,9 @@ class Rendering {
    * than a hole in the page: the set may be one an administrator is about to add, or upstream may be
    * briefly unreachable, and the element still resolves at view time in either case. It also means
    * this is safe to run over a render that has already been through it — there is nothing left to do.
+   * What is left is never more than a reference and a size: the sanitizer has already dropped any
+   * `icon` that is not `prefix:name` (the element reads one carrying `{` as icon DATA, and draws its
+   * body as markup) and any size that is not one.
    *
    * The resolve itself is the same call `/_icons` serves readers from, so this inherits its rules
    * whole: a disabled set is not filled from upstream, an unknown name is not asked about twice, and

@@ -18,10 +18,12 @@ const TWEMOJI_ROUTE = '/_assets/svg/twemoji'
  *
  * Imported as `@backend/sanitizeRender`, and named in `server.fs.allow` as well: it sits outside this
  * workspace, and the dev server refuses to serve a file from there that it has not been told about.
+ * So is the one file it imports, `iconRef.ts` -- what an `<iconify-icon>` may say.
  */
 const SANITIZE_RULES = fileURLToPath(
   new URL('../backend/helpers/sanitizeRender.ts', import.meta.url)
 )
+const SANITIZE_ICON_RULES = fileURLToPath(new URL('../backend/helpers/iconRef.ts', import.meta.url))
 
 /**
  * Where the Excalidraw editor's own assets are served from.
@@ -413,7 +415,7 @@ export default defineConfig(({ mode }) => {
       port: userConfig.dev?.port,
       fs: {
         // -> Setting `allow` replaces the default, so the workspace has to be named again
-        allow: [searchForWorkspaceRoot(process.cwd()), SANITIZE_RULES]
+        allow: [searchForWorkspaceRoot(process.cwd()), SANITIZE_RULES, SANITIZE_ICON_RULES]
       },
       proxy: [
         '/_api',
