@@ -1176,6 +1176,23 @@ class Groups {
       .where(eq(userGroups.userId, userId))
     return rows.some((row) => ((row.permissions ?? []) as string[]).includes(SYSTEM_PERMISSION))
   }
+
+  /**
+   * Which of `ELEVATED_PERMISSIONS` a user holds through their groups — empty for an account that
+   * administers nothing.
+   *
+   * Membership rather than the session's own list, for the same reason as
+   * `userHoldsSystemPermission`: the question is asked about somebody who is not the caller.
+   */
+  async userElevatedPermissions(userId: string): Promise<string[]> {
+    const rows = await WIKI.db
+      .select({ permissions: groupsTable.permissions })
+      .from(userGroups)
+      .innerJoin(groupsTable, eq(groupsTable.id, userGroups.groupId))
+      .where(eq(userGroups.userId, userId))
+    const held = new Set(rows.flatMap((row) => (row.permissions ?? []) as string[]))
+    return ELEVATED_PERMISSIONS.filter((permission) => held.has(permission))
+  }
 }
 
 export const groups = new Groups()

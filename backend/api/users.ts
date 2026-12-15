@@ -2,7 +2,11 @@ import { audit } from '../helpers/audit.ts'
 import { CustomError, rethrowAsBadRequest } from '../helpers/common.ts'
 import { detectImageMime, imageMimeTypes } from '../helpers/images.ts'
 import { hasUserSession, requestUser, requestUserId } from '../helpers/requester.ts'
-import { elevatedMembershipGuard, systemUserGuard } from '../helpers/userGuards.ts'
+import {
+  elevatedMembershipGuard,
+  elevatedUserGuard,
+  systemUserGuard
+} from '../helpers/userGuards.ts'
 import { LIST_USERS_PERMISSIONS } from '../models/groups.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { UserPatch, UserProfilePatch } from '../models/users.ts'
@@ -1844,6 +1848,38 @@ async function routes(app: FastifyInstance) {
         throw new CustomError('userUpdateEmpty', 'No user fields provided to update.')
       }
 
+      /*
+        The changes that hand an account over or shut it out: its email (where a reset link lands,
+        and what a provider login is matched on), whether it may sign in at all, and its local login
+        flags, among them whether it must use 2FA. On an account that administers the wiki those are
+        `manage:system`'s alone -- see `elevatedUserGuard`. Compared rather than refused when
+        present, because the user editor sends the whole user back on every save.
+      */
+      const localAuth = ((user.auth ?? {}) as Record<string, any>)[
+        WIKI.data.systemIds.localAuthId
+      ] as Record<string, any> | undefined
+      const takeover =
+        (patch.email !== undefined && patch.email.toLowerCase() !== user.email.toLowerCase()) ||
+        (patch.isActive !== undefined && patch.isActive !== user.isActive) ||
+        (patch.isVerified !== undefined && patch.isVerified !== user.isVerified) ||
+        (localAuth !== undefined &&
+          req.body.auth !== undefined &&
+          (['mustChangePwd', 'restrictLogin', 'tfaRequired'] as const).some(
+            (key) =>
+              req.body.auth![key] !== undefined &&
+              Boolean(req.body.auth![key]) !== Boolean(localAuth[key])
+          ))
+      if (takeover) {
+        const elevatedUserRefusal = await elevatedUserGuard(
+          req,
+          user.id,
+          'change their email, sign-in status or login settings'
+        )
+        if (elevatedUserRefusal) {
+          throw elevatedUserRefusal
+        }
+      }
+
       // -> Email is unique, so a clash needs a clearer answer than a constraint violation
       if (patch.email && patch.email.toLowerCase() !== user.email.toLowerCase()) {
         if (await WIKI.models.users.getByEmail(patch.email.toLowerCase())) {
@@ -2009,6 +2045,14 @@ async function routes(app: FastifyInstance) {
       if (systemUserRefusal) {
         throw systemUserRefusal
       }
+      const elevatedUserRefusal = await elevatedUserGuard(
+        req,
+        req.params.userId,
+        'set their password'
+      )
+      if (elevatedUserRefusal) {
+        throw elevatedUserRefusal
+      }
 
       const updated = await WIKI.models.users.setUserPassword({
         id: req.params.userId,
@@ -2078,6 +2122,14 @@ async function routes(app: FastifyInstance) {
       const systemUserRefusal = await systemUserGuard(req, req.params.userId)
       if (systemUserRefusal) {
         throw systemUserRefusal
+      }
+      const elevatedUserRefusal = await elevatedUserGuard(
+        req,
+        req.params.userId,
+        'reset their two-factor authentication'
+      )
+      if (elevatedUserRefusal) {
+        throw elevatedUserRefusal
       }
 
       const result = await WIKI.models.users.resetTfa(req.params.userId)
@@ -2232,6 +2284,13 @@ async function routes(app: FastifyInstance) {
       */
       if (user.id === sessionUserId(req)) {
         return reply.conflict('You cannot delete your own account. Another administrator can.')
+      }
+
+      // -> Deleting an administrator takes them out of every group at once, which is the membership
+      //    change `elevatedMembershipGuard` keeps from anybody below `manage:system`
+      const elevatedUserRefusal = await elevatedUserGuard(req, user.id, 'delete them')
+      if (elevatedUserRefusal) {
+        throw elevatedUserRefusal
       }
 
       // -> Emptying the root administrators group would lock everyone out of system management

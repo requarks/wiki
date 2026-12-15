@@ -234,8 +234,9 @@ than against `manage:system` alone — stopping at the root permission would lea
 handing out `manage:groups`, and `manage:groups` handing back `manage:users`, with neither step
 looking like an escalation on its own.
 
-Three rules follow, and they are enforced in `api/users.ts` and `api/groups.ts` rather than in the
-models, since they are questions about the CALLER:
+Four rules follow, and they are enforced in `api/users.ts`, `api/groups.ts` and the SCIM controller
+(through `helpers/userGuards.ts`) rather than in the models, since they are questions about the
+CALLER:
 
 - **Nobody but `manage:system` moves a user in or out of an elevated group** — on create as well as
   on edit, and in both directions. Creating an account already inside one is the same act as
@@ -243,6 +244,13 @@ models, since they are questions about the CALLER:
 - **`manage:users` may not touch an account that belongs to a `manage:system` group at all**
   (`systemUserGuard`). That guard is `manage:system` only, not the whole list: a `manage:groups`
   account is protected from being re-grouped, not from being renamed.
+- **Nobody but `manage:system` takes over or shuts out an account in an elevated group**
+  (`elevatedUserGuard`): setting its password, resetting its 2FA, changing its email (where a reset
+  link lands, and what a provider login is matched on), its active or verified state or its local
+  login flags, deleting it, and through SCIM changing its email or `active` or deprovisioning it.
+  Without this the membership rule is a formality: whoever can sign in as a `manage:groups` account
+  holds `manage:groups`. Compared, not refused when present, since the user editor and a SCIM
+  connector both send the whole user back. The account's own holder is never stopped.
 - **The two group-editing rungs stop at different places** (`elevatedGroupGuard`): `manage:groups` is
   stopped only by `manage:system`, `write:groups` by any of the five. Past that line a group is
   closed whole — its members, name, redirects, 2FA requirement and page rules — not only its

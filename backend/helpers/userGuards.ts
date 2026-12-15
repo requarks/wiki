@@ -1,10 +1,11 @@
 import { CustomError } from './common.ts'
+import { requestUserId } from './requester.ts'
 import { ELEVATED_PERMISSIONS, SYSTEM_PERMISSION, isElevated } from '../models/groups.ts'
 import type { FastifyRequest } from 'fastify'
 import type { GroupWithUserCount } from '../models/groups.ts'
 
 /**
- * The three guards that stand between an administrator and the accounts that administer the wiki.
+ * The guards that stand between an administrator and the accounts that administer the wiki.
  *
  * They live here rather than in the models because every one of them is a question about the
  * CALLER — what the session or the API key making this request holds — and a model is reachable
@@ -13,7 +14,7 @@ import type { GroupWithUserCount } from '../models/groups.ts'
  * API, and the SCIM endpoint under `/_scim`, which a directory drives with a bearer token. A guard
  * that only one of the two went through would be a guard with a way around it.
  *
- * All three answer with the refusal to throw rather than throwing it themselves, so that a caller
+ * All of them answer with the refusal to throw rather than throwing it themselves, so that a caller
  * can decide whether a refusal is an error or, as SCIM needs, a 404 that discloses nothing.
  */
 
@@ -44,6 +45,49 @@ export async function systemUserGuard(
   return new CustomError(
     'userSystemProtected',
     'This user belongs to a group with the manage:system permission. Only a user who holds manage:system can modify them.',
+    403
+  )
+}
+
+/**
+ * Refuse taking over an account that administers the wiki.
+ *
+ * `systemUserGuard` closes a `manage:system` account to everybody below it. That leaves the accounts
+ * holding the rest of `ELEVATED_PERMISSIONS`, which `elevatedMembershipGuard` protects only as a
+ * membership: a `manage:users` caller may not put somebody into a `manage:groups` group, but
+ * setting the password of somebody already in one, lifting their 2FA, or pointing their email at
+ * a mailbox the caller reads (where a reset link lands, and which a provider login is matched on)
+ * gets the same result — the caller signs in as them and holds `manage:groups`. So the changes that
+ * hand over or shut out an account are held to the membership guard's line: only `manage:system`
+ * makes them to an elevated account. Renaming one, or editing its profile, is not taking it over,
+ * and stays open.
+ *
+ * Callers ask this only about the changes that count, comparing old with new where a client sends
+ * the whole user back, so that a save that leaves them alone still goes through.
+ *
+ * An account's own holder is never stopped: taking over yourself reaches nothing new.
+ *
+ * @param action What the caller was trying to do, as the message reads it back to them
+ * @returns The refusal to throw, or null when the caller may proceed
+ */
+export async function elevatedUserGuard(
+  req: FastifyRequest,
+  userId: string,
+  action: string
+): Promise<CustomError | null> {
+  if (WIKI.models.groups.holdsSystemPermission(req)) {
+    return null
+  }
+  if (requestUserId(req) === userId) {
+    return null
+  }
+  const held = await WIKI.models.groups.userElevatedPermissions(userId)
+  if (held.length < 1) {
+    return null
+  }
+  return new CustomError(
+    'userElevatedProtected',
+    `This user belongs to a group that administers the wiki (${held.join(', ')}). Only a user who holds ${SYSTEM_PERMISSION} can ${action}.`,
     403
   )
 }

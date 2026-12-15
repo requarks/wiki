@@ -1,6 +1,6 @@
 import { audit } from '../helpers/audit.ts'
 import { CustomError, originOf } from '../helpers/common.ts'
-import { elevatedGroupGuard, systemUserGuard } from '../helpers/userGuards.ts'
+import { elevatedGroupGuard, elevatedUserGuard, systemUserGuard } from '../helpers/userGuards.ts'
 import {
   SCHEMA_ERROR,
   SCHEMA_GROUP,
@@ -181,6 +181,37 @@ function permissionsOf(req: FastifyRequest): string[] | null {
 /** A caller guard's refusal, as the SCIM error it has to leave as. */
 function asScimError(refusal: CustomError): ScimError {
   return new ScimError(refusal.statusCode, refusal.message)
+}
+
+/**
+ * Refuse a write that would take over an account administering the wiki, or shut it out.
+ *
+ * What a connector can do to an account is change its email — where a reset link lands, and what a
+ * provider login is matched on — and whether it may sign in. On an elevated account both are
+ * `manage:system`'s alone (`elevatedUserGuard`), and a `manage:scim` key does not hold it. Asked of
+ * what the write would CHANGE rather than of what it carries, because a connector resends the whole
+ * resource on every sync and an administrator who is also in the directory has to keep syncing.
+ */
+async function guardElevatedUserWrite(
+  req: FastifyRequest,
+  user: Record<string, any>,
+  resource: Record<string, any>
+): Promise<void> {
+  const { patch } = WIKI.models.scim.userValuesFrom(resource)
+  const changes =
+    (patch.email !== undefined && patch.email !== user.email.toLowerCase()) ||
+    (patch.isActive !== undefined && patch.isActive !== user.isActive)
+  if (!changes) {
+    return
+  }
+  const refusal = await elevatedUserGuard(
+    req,
+    user.id,
+    'change their email or whether they may sign in'
+  )
+  if (refusal) {
+    throw asScimError(refusal)
+  }
 }
 
 /**
@@ -468,6 +499,7 @@ async function routes(app: FastifyInstance) {
     if (refusal) {
       throw asScimError(refusal)
     }
+    await guardElevatedUserWrite(req, user, resourceBody(req))
 
     await WIKI.models.scim.applyUser(user, resourceBody(req))
     const updated = await requireUser(user.id)
@@ -491,6 +523,7 @@ async function routes(app: FastifyInstance) {
     }
 
     const fragment = WIKI.models.scim.parseUserPatch(resourceBody(req))
+    await guardElevatedUserWrite(req, user, fragment)
     await WIKI.models.scim.applyUser(user, fragment)
     const updated = await requireUser(user.id)
 
@@ -527,6 +560,11 @@ async function routes(app: FastifyInstance) {
     const refusal = await systemUserGuard(req, user.id)
     if (refusal) {
       throw asScimError(refusal)
+    }
+    // -> Deprovisioning deactivates the account or deletes it, and either shuts an administrator out
+    const elevatedRefusal = await elevatedUserGuard(req, user.id, 'deprovision them')
+    if (elevatedRefusal) {
+      throw asScimError(elevatedRefusal)
     }
 
     const action = await WIKI.models.scim.deprovisionUser(user.id)
