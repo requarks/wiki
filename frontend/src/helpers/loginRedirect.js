@@ -80,8 +80,15 @@ export function loginLocationFrom(origin) {
 
 /** The destination the current login screen was given, or null when it was opened on its own. */
 export function loginDestination() {
-  const destination = new URLSearchParams(window.location.search).get('redirect')
-  return isDestination(destination) ? destination : null
+  return destinationOf(new URLSearchParams(window.location.search).get('redirect'))
+}
+
+/**
+ * A login route's `redirect` value as a destination, or null where it is missing or not one -- for a
+ * route not yet navigated to, where `loginDestination` would read the address being left.
+ */
+export function destinationOf(value) {
+  return typeof value === 'string' && isDestination(value) ? value : null
 }
 
 /** The page the current login screen was opened from by choice, or null when there is none. */

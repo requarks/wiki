@@ -16,6 +16,13 @@
             <div v-if="n.caption" class="text-caption break-words opacity-75">{{ n.caption }}</div>
           </div>
           <button
+            v-if="n.action"
+            type="button"
+            class="w-unstyled shrink-0 cursor-pointer rounded px-2 py-1 text-body2 font-medium uppercase bg-current/15 transition-colors hover:bg-current/25"
+            @click="runAction(n)">
+            {{ n.action.label }}
+          </button>
+          <button
             type="button"
             :aria-label="t('common.actions.close')"
             class="w-unstyled shrink-0 cursor-pointer rounded-full p-1 leading-none opacity-70 transition-opacity hover:opacity-100"
@@ -69,6 +76,13 @@ import { dismiss, queue } from '@/composables/notify'
 // I18N
 
 const { t } = useI18n()
+
+// METHODS
+
+function runAction(n) {
+  dismiss(n.id)
+  n.action.handler()
+}
 </script>
 
 <style scoped>

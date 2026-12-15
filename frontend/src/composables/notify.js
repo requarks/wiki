@@ -10,11 +10,12 @@ import { reactive } from 'vue'
  * Scope note: this covers only what the app actually calls. A survey of the 252 existing call sites
  * found just `type` (positive / negative / warning), `message`, `caption`, `icon` and `timeout` in
  * use, so the multi-action / positioning / html features of the plugin this replaces are
- * intentionally absent. Grouping is kept, because it is not opt-in: repeating the same message --
+ * intentionally absent. A single `action` button is the one addition since, for a notice whose only
+ * useful response is one thing to do (signing in again after the session lapses, see `App.vue`). Grouping is kept, because it is not opt-in: repeating the same message --
  * a save that fails on every keystroke, say -- otherwise fills the screen with identical toasts.
  */
 
-/** @type {Array<{ id: number, type: string, message: string, caption: string|null, icon: string, timeout: number, count: number }>} */
+/** @type {Array<{ id: number, type: string, message: string, caption: string|null, icon: string, timeout: number, count: number, action: { label: string, handler: Function }|null }>} */
 export const queue = reactive([])
 
 let seq = 0
@@ -76,6 +77,8 @@ function groupKey({ type, message, caption, icon }) {
  * @param {string} [opts.caption] Secondary line, rendered smaller and dimmed.
  * @param {string} [opts.icon] Iconify reference, overriding the type preset.
  * @param {number} [opts.timeout=5000] Auto-dismiss delay in ms; 0 disables auto-dismiss.
+ * @param {{ label: string, handler: Function }} [opts.action] A button on the notification. Clicking
+ *   it runs `handler` and dismisses the notification.
  * @returns {() => void} Dismisses this notification.
  */
 export function notify(opts) {
@@ -84,7 +87,8 @@ export function notify(opts) {
     message = '',
     caption = null,
     icon,
-    timeout
+    timeout,
+    action = null
   } = typeof opts === 'string' ? { message: opts } : (opts ?? {})
 
   const preset = PRESETS[type] ?? PRESETS.info
@@ -115,7 +119,8 @@ export function notify(opts) {
     icon: resolvedIcon,
     classes: preset.classes,
     timeout: resolvedTimeout,
-    count: 1
+    count: 1,
+    action
   }
   queue.push(entry)
   schedule(entry)

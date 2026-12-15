@@ -12,6 +12,12 @@ const CONTENT_ROUTE = /^\/_api\/sites\/[^/]+\/(pages|tree)(\/|$)/
  */
 const MAINTENANCE_HEADER = 'X-Wiki-Maintenance'
 
+/**
+ * The one route whose 401 is not about the session: a page password that does not match
+ * (`POST …/pages/:pageId/unlock`), which the unlock dialog reports itself.
+ */
+const PAGE_UNLOCK_ROUTE = /^\/_api\/sites\/[^/]+\/pages\/[^/]+\/unlock$/
+
 /** The mode a refusal by the site's maintenance mode names, or null for any other failure. */
 function maintenanceModeOf(error) {
   return error?.response?.headers?.get(MAINTENANCE_HEADER) ?? null
@@ -69,6 +75,24 @@ export function initializeApi() {
               error.message = error.data.message
             }
             globalThis.EVENT_BUS?.emit('maintenanceRefusal', mode)
+          }
+          return error
+        },
+        /*
+          A 401 says the request carried no session the server accepts. From this wiki that is the
+          session having lapsed, been revoked, or its cookie removed; from an authenticating proxy in
+          front of it (an identity-aware proxy that asks for a fresh sign-in after a spell of
+          inactivity), it is the proxy refusing to pass an API call on -- a `fetch` cannot be sent
+          through an identity provider's login pages, so the proxy answers it instead of redirecting.
+          Either way only a full navigation recovers it, which is the app's to offer: told here,
+          answered in `App.vue`, which ignores it for a reader who was never signed in.
+        */
+        ({ error }) => {
+          if (
+            error?.response?.status === 401 &&
+            !PAGE_UNLOCK_ROUTE.test(new URL(error.request.url).pathname)
+          ) {
+            globalThis.EVENT_BUS?.emit('sessionLost')
           }
           return error
         }

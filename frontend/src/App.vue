@@ -21,10 +21,10 @@ import { useI18n } from 'vue-i18n'
 
 import { loadCodeBlocksTheme } from '@/helpers/codeBlocksTheme'
 import { setCssVar } from '@/helpers/cssVars'
-import { loginLocation, redirectTargetOr } from '@/helpers/loginRedirect'
+import { destinationOf, loginLocation, redirectTargetOr } from '@/helpers/loginRedirect'
 import { isPagePath, splitLocalePath, stripPageExtension } from '@/helpers/pagePaths'
 import { useDark } from '@/composables/dark'
-import { notify } from '@/composables/notify'
+import { notify, queue as notificationQueue } from '@/composables/notify'
 import { pageProgress } from '@/composables/pageProgress'
 
 import MaintenancePage from '@/components/MaintenancePage.vue'
@@ -432,6 +432,22 @@ router.beforeEach(async (to, from) => {
   }
 
   /*
+    -> Signed in already, on the way somewhere
+    A login screen given a destination, reached by somebody the server already counts as signed in,
+    has nothing to ask them: they go straight on. This is how the Sign In of a lapsed-session notice
+    (`sessionLost` below) ends when it was an authenticating proxy that refused, not this wiki: the
+    navigation takes the reader through the identity provider and back here, still holding a good
+    session. Only with a destination -- the login screen opened on purpose stays where it is.
+  */
+  if (to.path === '/login' && userStore.authenticated) {
+    const destination = destinationOf(to.query.redirect)
+    if (destination) {
+      const { path, query, hash } = router.resolve(destination)
+      return { path, query, hash, replace: true }
+    }
+  }
+
+  /*
     -> Page extensions
     A path ending in one of the extensions the site's content is written in addresses the page
     underneath it, so `/foo/bar.md` is `/foo/bar`. The server redirects a request that reaches it, but
@@ -542,6 +558,40 @@ EVENT_BUS.on('logout', ({ redirect } = {}) => {
     } catch {}
   }
   window.location.assign(target)
+})
+
+/*
+  A request refused for want of a session (`boot/api.js`) while the app thinks somebody is signed in:
+  the session lapsed or was revoked here, or an authenticating proxy in front of the wiki wants the
+  reader to sign in again. Either way only a full navigation recovers it, and what it leads to is the
+  login screen with this page as its destination -- see the guard above for the proxy's case.
+
+  Offered rather than done. The request that failed may have been a save, and sending the editor
+  away unasked would take the work in it with them; the notice stays until it is acted on or closed,
+  and is not raised a second time while it is on screen, however many requests fail behind it.
+  Nothing for a guest, to whom a 401 is an ordinary answer the caller already reports.
+*/
+EVENT_BUS.on('sessionLost', () => {
+  if (!userStore.authenticated || route.path === '/login') {
+    return
+  }
+  const message = i18n.t('auth.sessionLost')
+  if (notificationQueue.some((n) => n.message === message)) {
+    return
+  }
+  notify({
+    type: 'warning',
+    icon: 'mdi:account-clock',
+    message,
+    caption: i18n.t('auth.sessionLostHint'),
+    timeout: 0,
+    action: {
+      label: i18n.t('auth.sessionLostSignIn'),
+      handler: () => {
+        window.location.assign(router.resolve(loginLocation(route.fullPath)).href)
+      }
+    }
+  })
 })
 
 EVENT_BUS.on('applyTheme', () => {
