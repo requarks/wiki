@@ -442,7 +442,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Update the security configuration',
         description:
-          'Accepts any subset of the fields. The referrer policy, HSTS, CORS and `uploadMaxFileSize` are read when the HTTP server starts and therefore apply after a restart; `csp`, `framing`, `trustProxy`, `forceAssetDownload`, the rate limit, `privateFetchAllowList` and the `storageAllow*` settings are read per request and apply at once. `csp` and `framing` are each replaced whole.',
+          'Accepts any subset of the fields. The referrer policy, HSTS, CORS and `uploadMaxFileSize` are read when the HTTP server starts and therefore apply after a restart; `csp`, `framing`, `trustProxy`, `forceAssetDownload`, the rate limit, `privateFetchAllowList`, the `storageAllow*` settings and the `webhookAllow*` settings are read per request and apply at once. `csp` and `framing` are each replaced whole.',
         tags: ['System'],
         body: { $ref: 'SecurityConfig#' },
         response: {

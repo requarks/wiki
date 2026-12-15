@@ -398,7 +398,7 @@ and read per operation (`security.storagePolicy()`):
   such a target connects only to its provider's own host: an S3 target without keys may not have a
   custom `endpoint`, since the server's token would go wherever it points.
 - **`storageAllowPrivateNetworks`** and **`storageAllowLoopback`** — whether a host the target was
-  given may resolve to a private address or to this machine (`classifyStorageAddress` in
+  given may resolve to a private address or to this machine (`classifyOutboundAddress` in
   `helpers/network.ts`). A cloud metadata service — all of link-local, AWS's IPv6 endpoints,
   Alibaba's `100.100.100.200`, Azure's WireServer, Oracle's legacy address, and the same reached
   through an IPv4-mapped, NAT64 or 6to4 address — is never reachable. The check is on the address

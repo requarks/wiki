@@ -1,7 +1,11 @@
+import { lookup as dnsLookup } from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
+import net from 'node:net'
+import type { LookupFunction } from 'node:net'
 import { hooks as hooksTable } from '../db/schema.ts'
 import { desc, eq, sql } from 'drizzle-orm'
+import { classifyOutboundAddress } from '../helpers/network.ts'
 
 /**
  * The events a webhook can subscribe to, as offered by the admin area. Every one of them has an
@@ -68,10 +72,127 @@ const hookSelection = {
 }
 
 /**
- * POST a JSON body, with control over certificate validation.
+ * Where a webhook may be delivered beyond the public internet. Both off by default and the operator's
+ * to turn on: these settings take `manage:system`, while a webhook is configured with
+ * `manage:webhooks`, so whoever writes a webhook's URL cannot widen where it reaches.
+ *
+ * Read off `WIKI.config` rather than `WIKI.models.security`, because delivery runs in a worker thread
+ * that carries no such model — `dispatch-webhook` refreshes the settings before every run.
+ */
+interface WebhookNetworkPolicy {
+  allowPrivateNetworks: boolean
+  allowLoopback: boolean
+}
+
+function webhookPolicy(): WebhookNetworkPolicy {
+  const security = WIKI.config.security ?? {}
+  return {
+    allowPrivateNetworks: security.webhookAllowPrivateNetworks === true,
+    allowLoopback: security.webhookAllowLoopback === true
+  }
+}
+
+/**
+ * A failure whose message is fit to store in `lastErrorMessage`, which `read:webhooks` reads.
+ *
+ * That column is shown to people who may not choose where the wiki connects, so it never carries an
+ * address, a resolved IP or a raw socket error: those would turn a webhook into a way of mapping the
+ * network the wiki sits on. `detail` is for the server log alone.
+ */
+class DeliveryError extends Error {
+  detail: string | undefined
+  constructor(message: string, detail?: string) {
+    super(message)
+    this.detail = detail
+  }
+}
+
+/**
+ * Why a webhook may not be delivered to an address, or null when it may — `classifyOutboundAddress`
+ * read against the webhook settings. A cloud metadata service is never reachable, regardless of
+ * what they are set to: it answers a machine's own questions, its credentials above all.
+ */
+function addressRefusal(ip: string, policy: WebhookNetworkPolicy): string | null {
+  switch (classifyOutboundAddress(ip)) {
+    case 'metadata':
+      return 'The URL leads to a cloud metadata service address, which a webhook may never be delivered to.'
+    case 'loopback':
+      return policy.allowLoopback
+        ? null
+        : 'The URL leads to this server itself. A webhook may be delivered there only while "Allow Loopback IPs as Webhook Destinations" is on under Admin → Security → Webhooks.'
+    case 'private':
+      return policy.allowPrivateNetworks
+        ? null
+        : 'The URL leads to a private network address. A webhook may be delivered there only while "Allow Private IPs as Webhook Destinations" is on under Admin → Security → Webhooks.'
+    default:
+      return null
+  }
+}
+
+/**
+ * The resolver every delivery connects through: refuses a name when ANY of its addresses may not be
+ * reached, since the connection may try whichever comes first. Checking here rather than resolving
+ * first and connecting after is what closes DNS rebinding — there is no second lookup for a
+ * short-lived record to answer differently.
+ */
+function webhookLookup(policy: WebhookNetworkPolicy): LookupFunction {
+  return (hostname, options, callback) => {
+    dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
+      if (err) {
+        callback(err, '')
+        return
+      }
+      for (const { address } of addresses) {
+        const refusal = addressRefusal(address, policy)
+        if (refusal) {
+          callback(new DeliveryError(refusal, `${hostname} resolves to ${address}`), '')
+          return
+        }
+      }
+      if (options.all) {
+        callback(null, addresses)
+      } else {
+        callback(null, addresses[0].address, addresses[0].family)
+      }
+    })
+  }
+}
+
+/** Socket and TLS error codes, worded for `lastErrorMessage` without the address they came with. */
+const FAILURE_MESSAGES: Record<string, string> = {
+  ENOTFOUND: 'The host name of the URL could not be resolved.',
+  EAI_AGAIN: 'The host name of the URL could not be resolved.',
+  ECONNREFUSED: 'The endpoint refused the connection.',
+  ECONNRESET: 'The endpoint closed the connection.',
+  EPIPE: 'The endpoint closed the connection.',
+  EHOSTUNREACH: 'The endpoint could not be reached.',
+  ENETUNREACH: 'The endpoint could not be reached.',
+  ETIMEDOUT: 'The endpoint could not be reached.'
+}
+
+/** What to store in `lastErrorMessage` for a failed delivery. See `DeliveryError`. */
+function storedFailure(err: any): string {
+  if (err instanceof DeliveryError) {
+    return err.message
+  }
+  const code = typeof err?.code === 'string' ? err.code : ''
+  if (FAILURE_MESSAGES[code]) {
+    return FAILURE_MESSAGES[code]
+  }
+  if (/CERT|SELF_SIGNED|^ERR_TLS|^ERR_SSL/.test(code)) {
+    return `The TLS certificate of the endpoint was not accepted (${code}).`
+  }
+  return /^[A-Z0-9_]+$/.test(code) ? `The delivery failed (${code}).` : 'The delivery failed.'
+}
+
+/**
+ * POST a JSON body, with control over certificate validation, to an address the webhook settings
+ * allow.
  *
  * `node:https` rather than `fetch`: a webhook may legitimately point at an endpoint with a
- * self-signed certificate, and per-request TLS options are not expressible through fetch.
+ * self-signed certificate, and per-request TLS options are not expressible through fetch — and the
+ * `lookup` option is what lets the address that was checked be the address connected to. No redirect
+ * is followed: `node:http` does not, and a redirect would be a host nobody checked.
  */
 function postJson(
   url: string,
@@ -83,14 +204,32 @@ function postJson(
     try {
       target = new URL(url)
     } catch {
-      reject(new Error(`"${url}" is not a valid URL.`))
+      reject(new DeliveryError('The URL is not valid.'))
       return
+    }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+      reject(new DeliveryError('The URL must be an http or https address.'))
+      return
+    }
+    const policy = webhookPolicy()
+    // -> A connection to an address literal never calls `lookup`, so a literal is checked here instead
+    const host = target.hostname.replace(/^\[|\]$/g, '')
+    if (net.isIP(host)) {
+      const refusal = addressRefusal(host, policy)
+      if (refusal) {
+        reject(new DeliveryError(refusal, `${host} is refused`))
+        return
+      }
     }
     const transport = target.protocol === 'http:' ? http : https
 
     const req = transport.request(
       target,
       {
+        // -> No pooling: a kept-alive socket was connected by whichever request opened it, and that
+        //    may have been one made under a policy that has since been tightened
+        agent: false,
+        lookup: webhookLookup(policy),
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -108,7 +247,9 @@ function postJson(
       }
     )
     req.on('timeout', () => {
-      req.destroy(new Error(`The endpoint did not respond within ${DELIVERY_TIMEOUT / 1000}s.`))
+      req.destroy(
+        new DeliveryError(`The endpoint did not respond within ${DELIVERY_TIMEOUT / 1000}s.`)
+      )
     })
     req.on('error', reject)
     req.end(body)
@@ -291,7 +432,7 @@ class Hooks {
         acceptUntrusted: hook.acceptUntrusted
       })
       if (statusCode < 200 || statusCode > 299) {
-        throw new Error(`The endpoint answered with HTTP ${statusCode}.`)
+        throw new DeliveryError(`The endpoint answered with HTTP ${statusCode}.`)
       }
       await WIKI.db
         .update(hooksTable)
@@ -301,9 +442,12 @@ class Hooks {
     } catch (err: any) {
       await WIKI.db
         .update(hooksTable)
-        .set({ state: 'error', lastErrorMessage: err.message })
+        .set({ state: 'error', lastErrorMessage: storedFailure(err) })
         .where(eq(hooksTable.id, hook.id))
-      WIKI.logger.warn(`Failed to deliver ${event} to webhook ${hook.name}: ${err.message}`)
+      const detail = err instanceof DeliveryError && err.detail ? ` (${err.detail})` : ''
+      WIKI.logger.warn(
+        `Failed to deliver ${event} to webhook ${hook.name}: ${err.message}${detail}`
+      )
       // -> Rethrown so the job fails and the scheduler retries with its usual backoff
       throw err
     }

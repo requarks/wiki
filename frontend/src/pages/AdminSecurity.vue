@@ -252,47 +252,53 @@
           </w-item>
         </w-card>
         <!-- ----------------------- -->
-        <!-- HSTS -->
+        <!-- WEBHOOKS -->
         <!-- ----------------------- -->
         <w-card class="pb-2 mt-4">
-          <w-card-header>{{ t('admin.security.hsts') }}</w-card-header>
-          <w-item tag="label">
-            <blueprint-icon icon="hips" />
+          <w-card-header>{{ t('admin.security.webhooks') }}</w-card-header>
+          <w-item class="pt-0">
             <w-item-section>
-              <w-item-label>{{ t(`admin.security.enforceHsts`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.security.enforceHstsHint`) }}</w-item-label>
-              <w-item-label class="text-caption text-negative flex items-center">
-                <w-icon class="mr-1" name="la:exclamation-triangle" size="xs" />
-                {{ t('admin.security.restartRequired') }}
-              </w-item-label>
+              <w-card class="bg-info text-white rounded" flat>
+                <w-card-section class="items-center" horizontal>
+                  <w-card-section class="flex-none pr-0">
+                    <w-icon name="la:info-circle" size="lg" />
+                  </w-card-section>
+                  <w-card-section class="text-caption">
+                    <div>{{ t('admin.security.webhooksInfo') }}</div>
+                  </w-card-section>
+                </w-card-section>
+              </w-card>
+            </w-item-section>
+          </w-item>
+          <w-item tag="label">
+            <blueprint-icon icon="cellular-network" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.webhookAllowPrivateNetworks`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.webhookAllowPrivateNetworksHint`)
+              }}</w-item-label>
             </w-item-section>
             <w-item-section avatar>
               <w-toggle
-                v-model="state.config.enforceHsts"
-                :aria-label="t(`admin.security.enforceHsts`)" />
+                v-model="state.config.webhookAllowPrivateNetworks"
+                :aria-label="t(`admin.security.webhookAllowPrivateNetworks`)" />
             </w-item-section>
           </w-item>
-          <template v-if="state.config.enforceHsts">
-            <w-separator class="my-2" inset />
-            <w-item>
-              <blueprint-icon icon="timer" />
-              <w-item-section>
-                <w-item-label>{{ t(`admin.security.hstsDuration`) }}</w-item-label>
-                <w-item-label caption>{{ t(`admin.security.hstsDurationHint`) }}</w-item-label>
-              </w-item-section>
-              <w-item-section style="flex: 0 0 200px">
-                <w-select
-                  v-model="state.config.hstsDuration"
-                  :options="hstsDurations"
-                  option-value="value"
-                  option-label="text"
-                  emit-value
-                  map-options
-                  dense
-                  :aria-label="t(`admin.security.hstsDuration`)" />
-              </w-item-section>
-            </w-item>
-          </template>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon icon="server" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.webhookAllowLoopback`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.webhookAllowLoopbackHint`)
+              }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.webhookAllowLoopback"
+                :aria-label="t(`admin.security.webhookAllowLoopback`)" />
+            </w-item-section>
+          </w-item>
         </w-card>
       </div>
       <div class="col-span-12 lg:col-span-6">
@@ -420,6 +426,49 @@
                   v-model="state.config.corsConfig"
                   dense
                   :aria-label="t(`admin.security.corsRegex`)" />
+              </w-item-section>
+            </w-item>
+          </template>
+        </w-card>
+        <!-- ----------------------- -->
+        <!-- HSTS -->
+        <!-- ----------------------- -->
+        <w-card class="pb-2 mt-4">
+          <w-card-header>{{ t('admin.security.hsts') }}</w-card-header>
+          <w-item tag="label">
+            <blueprint-icon icon="hips" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.enforceHsts`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.security.enforceHstsHint`) }}</w-item-label>
+              <w-item-label class="text-caption text-negative flex items-center">
+                <w-icon class="mr-1" name="la:exclamation-triangle" size="xs" />
+                {{ t('admin.security.restartRequired') }}
+              </w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.enforceHsts"
+                :aria-label="t(`admin.security.enforceHsts`)" />
+            </w-item-section>
+          </w-item>
+          <template v-if="state.config.enforceHsts">
+            <w-separator class="my-2" inset />
+            <w-item>
+              <blueprint-icon icon="timer" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.hstsDuration`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.security.hstsDurationHint`) }}</w-item-label>
+              </w-item-section>
+              <w-item-section style="flex: 0 0 200px">
+                <w-select
+                  v-model="state.config.hstsDuration"
+                  :options="hstsDurations"
+                  option-value="value"
+                  option-label="text"
+                  emit-value
+                  map-options
+                  dense
+                  :aria-label="t(`admin.security.hstsDuration`)" />
               </w-item-section>
             </w-item>
           </template>
@@ -869,7 +918,9 @@ const state = reactive({
     storageAllowLocalCredentials: false,
     storageAllowPrivateNetworks: false,
     storageAllowLoopback: false,
-    storageAllowExternalPaths: false
+    storageAllowExternalPaths: false,
+    webhookAllowPrivateNetworks: false,
+    webhookAllowLoopback: false
   },
   /** Which of the page's two views is shown: `general` or `csp`. Both are saved together. */
   tab: 'general',

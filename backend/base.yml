@@ -250,6 +250,10 @@ defaults:
       storageAllowPrivateNetworks: false
       storageAllowLoopback: false
       storageAllowExternalPaths: false
+      # Where a webhook may be delivered beyond the public internet. Both off: only public addresses.
+      # A cloud metadata service is never reachable, regardless of what these are set to.
+      webhookAllowPrivateNetworks: false
+      webhookAllowLoopback: false
       # The Content-Security-Policy sent with the app's document: OFF, REPORT_ONLY or ENFORCE, and
       # the administrator's directives as a map of directive name to sources. The map is empty here
       # and has to stay so: this file is deep-merged under the stored settings, so a directive

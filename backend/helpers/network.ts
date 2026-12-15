@@ -117,10 +117,11 @@ export function isPublicAddress(ip: string): boolean {
 }
 
 /*
-  What a storage target is never allowed to reach, regardless of what the storage settings say: the
-  services a cloud answers a machine's own questions on — its credentials above all. Each is reached
-  over plain HTTP from inside the instance, so a target aimed at one with a path of the attacker's
-  choosing (an S3 endpoint, an SFTP host, a git remote) would hand back the machine's role.
+  What an outbound connection an administrator configured — a storage target, a webhook — is never
+  allowed to reach, regardless of what the settings say: the services a cloud answers a machine's own
+  questions on — its credentials above all. Each is reached over plain HTTP from inside the instance,
+  so a connection aimed at one with a path of the attacker's choosing (an S3 endpoint, an SFTP host, a
+  git remote, a webhook URL) would hand back the machine's role.
 */
 const metadataServices = new net.BlockList()
 // -> Link-local, which is where nearly every cloud puts it: AWS, GCP, Azure, Oracle, DigitalOcean and
@@ -197,8 +198,9 @@ function embeddedIpv4(ip: string): string | null {
 }
 
 /**
- * Where an address a storage target is about to connect to leads, for the storage settings to rule
- * on (`storageAddressRefusal`):
+ * Where an address the wiki is about to connect to on an administrator's say-so leads — a storage
+ * target's host, a webhook's URL — for the settings governing that feature to rule on
+ * (`storageAddressRefusal`, and `addressRefusal` in `models/hooks.ts`):
  *
  * - `metadata`: a cloud metadata service, never reachable. Also anything that is not an IP address
  *   at all, since this is asked before connecting and the case that cannot be placed has to be the
@@ -210,12 +212,12 @@ function embeddedIpv4(ip: string): string | null {
  *
  * An IPv6 address carrying an IPv4 one is judged as the IPv4 address (`embeddedIpv4`).
  */
-export type StorageAddressClass = 'public' | 'private' | 'loopback' | 'metadata'
+export type OutboundAddressClass = 'public' | 'private' | 'loopback' | 'metadata'
 
-export function classifyStorageAddress(ip: string): StorageAddressClass {
+export function classifyOutboundAddress(ip: string): OutboundAddressClass {
   const embedded = embeddedIpv4(ip)
   if (embedded) {
-    return classifyStorageAddress(embedded)
+    return classifyOutboundAddress(embedded)
   }
   const address = ip.split('%')[0]
   const type = net.isIPv6(address) ? 'ipv6' : net.isIPv4(address) ? 'ipv4' : null
@@ -233,7 +235,7 @@ export function classifyStorageAddress(ip: string): StorageAddressClass {
 
 /**
  * Why a storage target may not connect to an address, or null when it may — the storage settings
- * read against `classifyStorageAddress`. Worded for the target's Status card, which is where a
+ * read against `classifyOutboundAddress`. Worded for the target's Status card, which is where a
  * refused connection is reported, so it names the setting that would allow it.
  *
  * @param subject What the sentence is about, when it is not the address itself — a host name and
@@ -244,7 +246,7 @@ export function storageAddressRefusal(
   policy: { allowPrivateNetworks: boolean; allowLoopback: boolean },
   subject: string = ip
 ): string | null {
-  switch (classifyStorageAddress(ip)) {
+  switch (classifyOutboundAddress(ip)) {
     case 'metadata':
       return `${subject} is a cloud metadata service address, which a storage target may never connect to.`
     case 'loopback':

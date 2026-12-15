@@ -42,7 +42,9 @@ export const SECURITY_FIELDS = [
   'trustProxy',
   'uploadMaxFileSize',
   'uploadMaxFiles',
-  'uploadScanSVG'
+  'uploadScanSVG',
+  'webhookAllowLoopback',
+  'webhookAllowPrivateNetworks'
 ] as const
 
 /** A duration as the admin area writes it: `30m`, `14d`, `1y`. */
@@ -159,8 +161,9 @@ function assembleHeaders(
  * the HTTP server starts, and `uploadMaxFileSize` by the upload route's body limit when it is
  * registered, so those take effect on the next restart. The Content-Security-Policy and the framing
  * setting (`documentPolicy`), `trustProxy`, the rate limit fields, `forceAssetDownload`,
- * `privateFetchAllowList` and the storage settings (`storagePolicy`) are read per request or per
- * operation and apply as soon as they are saved.
+ * `privateFetchAllowList`, the storage settings (`storagePolicy`) and the webhook settings
+ * (`webhookPolicy` in `models/hooks.ts`) are read per request or per operation and apply as soon as
+ * they are saved.
  */
 class Security {
   /**
@@ -491,7 +494,7 @@ class Security {
    *   from a file path. Even then such a target connects only to its provider's own endpoint, since
    *   its token would otherwise go wherever the endpoint field points.
    * - `allowPrivateNetworks`: a host the target is given may resolve to a private address (RFC 1918,
-   *   CGNAT, unique local IPv6). See `classifyStorageAddress`.
+   *   CGNAT, unique local IPv6). See `classifyOutboundAddress`.
    * - `allowLoopback`: a host may resolve to this machine.
    * - `allowExternalPaths`: a folder a target writes into may be outside the data directory. See
    *   `storage.checkLocalPath`.

@@ -128,6 +128,16 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           'Whether a folder a storage target writes into — a Local Disk target’s path, a git target’s working copy — may be anywhere on this server rather than a folder of its own inside the data directory. Even on, it may not be the wiki’s installation folder or anything inside it but the data directory, nor contain the data directory, and two targets may not share a folder. Off by default. Applies at once.'
       },
+      webhookAllowPrivateNetworks: {
+        type: 'boolean',
+        description:
+          'Whether a webhook may be delivered to a private address — `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` and the other ranges that are not on the public internet — such as an automation or chat server inside the wiki’s own network. Loopback is `webhookAllowLoopback`. A cloud metadata service (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, …) is never reachable. Off by default. Applies at once.'
+      },
+      webhookAllowLoopback: {
+        type: 'boolean',
+        description:
+          'Whether a webhook may be delivered to this machine itself: `127.0.0.0/8`, `::1` and `0.0.0.0`. Off by default. Applies at once.'
+      },
       uploadMaxFileSize: {
         type: 'integer',
         minimum: 1,

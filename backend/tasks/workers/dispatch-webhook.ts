@@ -1,4 +1,5 @@
 import { hooks } from '../../models/hooks.ts'
+import { refreshWorkerConfig } from '../../notifications/queue.ts'
 
 /**
  * Deliver one event to one webhook.
@@ -14,6 +15,10 @@ import { hooks } from '../../models/hooks.ts'
  * A worker task is handed the whole job rather than its payload — see `worker.ts` — and starts with
  * nothing but config and a logger, so the database connection is opened on demand and the one model
  * this needs is imported here rather than taken off `WIKI.models`, which a worker does not carry.
+ *
+ * The settings are refreshed first: where a delivery may connect is ruled on by the
+ * `security.webhookAllow*` settings, and a worker thread otherwise keeps the copy it read when it
+ * started, so a policy tightened since would not apply here until a restart.
  */
 export async function task(job: {
   payload: {
@@ -24,5 +29,6 @@ export async function task(job: {
   }
 }): Promise<void> {
   await WIKI.ensureDb!()
+  await refreshWorkerConfig()
   await hooks.deliver(job.payload)
 }

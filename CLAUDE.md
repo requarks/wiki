@@ -269,7 +269,12 @@ part of `manage:system` as they were. A webhook's `authHeader` is sent verbatim 
 `Authorization` header of every delivery, so it is a credential for somebody else's service: it
 reads back as `SENSITIVE_MASK` for a caller who may not change webhooks, and the mask posted back
 means "unchanged", the same contract module props use. Whoever may edit still sees the value — the
-field is theirs to correct. Don't "helpfully"
+field is theirs to correct. **Where a webhook may be delivered is not theirs to widen**: delivery
+reaches public addresses only, unless `manage:system` turns on `webhookAllowPrivateNetworks` or
+`webhookAllowLoopback` under Admin → Security; a cloud metadata service never. The check is on the
+address connected to (`webhookLookup` in `models/hooks.ts`, the storage targets' rule), and
+`lastErrorMessage` — which `read:webhooks` reads — never carries an address or a raw socket error,
+which would map the network for whoever can read it. Don't "helpfully"
 accept `manage:sites` on a theme or storage route — the disjointness is the point, and the general
 site update (`PUT /sites/:siteId`) refuses a `theme` key for the same reason.
 
