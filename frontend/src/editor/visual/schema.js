@@ -234,6 +234,14 @@ export const schema = new Schema({
       group: 'block',
       code: true,
       defining: true,
+      /*
+        A stop for the gap cursor on either side of it. Enter inside a code block is a newline rather
+        than a new paragraph, so the caret has no way out of one into a paragraph of its own -- and
+        `prosemirror-gapcursor` offers no gap beside a node with inline content. That left nowhere to
+        type between a code block and a table, a set of columns or another code block, and ArrowLeft
+        at its start went straight into the last column before it.
+      */
+      createGapCursor: true,
       marks: '',
       /*
         The whole info string, not just the language: a fence here may also carry `title`,
