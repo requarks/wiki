@@ -33,9 +33,11 @@
         icon="la:pen-nib"
         :color="editorStore.isActive ? `white` : `deep-orange-9`"
         :disable="isRedirect"
-        aria-label="Page Properties"
+        :aria-label="t('editor.props.pageProperties')"
         @click="togglePageProperties">
-        <w-tooltip :anchor="tipAnchor" :self="tipSelf">Page Properties</w-tooltip>
+        <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{
+          t('editor.props.pageProperties')
+        }}</w-tooltip>
       </w-btn>
       <w-btn
         class="h-12"
@@ -44,10 +46,10 @@
         square
         icon="la:project-diagram"
         :color="editorStore.isActive ? `white` : `deep-orange-9`"
-        aria-label="Page Data"
+        :aria-label="t('editor.pageData.title')"
         @click="togglePageData"
         disable>
-        <w-tooltip :anchor="tipAnchor" :self="tipSelf">Page Data</w-tooltip>
+        <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{ t('editor.pageData.title') }}</w-tooltip>
       </w-btn>
       <!-- -> Nothing can be pasted or dropped onto a redirection: it is a form, not a document -->
       <w-btn
@@ -57,7 +59,7 @@
         square
         color="white"
         :text-color="hasPendingAssets ? `white` : `deep-orange-3`"
-        aria-label="Pending Asset Uploads">
+        :aria-label="t('pageActions.pendingAssets')">
         <!-- Outside the icon for the same reason as the review badge above -->
         <w-icon name="mdi:image-sync-outline" />
         <w-badge
@@ -69,7 +71,9 @@
           floating>
           <strong>{{ editorStore.pendingAssets.length * 1 }}</strong>
         </w-badge>
-        <w-tooltip :anchor="tipAnchor" :self="tipSelf">Pending Asset Uploads</w-tooltip>
+        <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{
+          t('pageActions.pendingAssets')
+        }}</w-tooltip>
         <w-menu
           ref="menuPendingAssets"
           :anchor="menuAnchor"
@@ -78,11 +82,11 @@
           <w-card style="width: 450px">
             <w-card-section class="card-header">
               <w-icon name="img:/_assets/icons/color-data-pending.svg" left size="sm" />
-              <span>Pending Asset Uploads</span>
+              <span>{{ t('pageActions.pendingAssets') }}</span>
             </w-card-section>
-            <w-card-section v-if="!hasPendingAssets"
-              >There are no assets pending uploads.</w-card-section
-            >
+            <w-card-section v-if="!hasPendingAssets">{{
+              t('pageActions.pendingAssetsEmpty')
+            }}</w-card-section>
             <w-list v-else separator>
               <w-item v-for="item of editorStore.pendingAssets" :key="item.id">
                 <w-item-section side><w-icon name="la:file-image" /></w-item-section>
@@ -100,10 +104,7 @@
               </w-item>
             </w-list>
             <w-card-section class="card-actions">
-              <em class="text-caption"
-                >Assets that are pasted or dropped onto this page will be held here until the page
-                is saved.</em
-              >
+              <em class="text-caption">{{ t('pageActions.pendingAssetsHint') }}</em>
             </w-card-section>
           </w-card>
         </w-menu>
@@ -130,9 +131,9 @@
       square
       icon="la:history"
       :color="editorStore.isActive ? `white` : `grey`"
-      aria-label="Page History"
+      :aria-label="t('history.title')"
       @click="viewPageHistory">
-      <w-tooltip :anchor="tipAnchor" :self="tipSelf">Page History</w-tooltip>
+      <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{ t('history.title') }}</w-tooltip>
     </w-btn>
     <!--
       `read:source` likewise, granted per path by a rule — so guests have it wherever a rule says so,
@@ -145,9 +146,9 @@
       square
       icon="la:code"
       :color="editorStore.isActive ? `white` : `grey`"
-      aria-label="Page Source"
+      :aria-label="t('pageSource.title')"
       @click="viewPageSource">
-      <w-tooltip :anchor="tipAnchor" :self="tipSelf">Page Source</w-tooltip>
+      <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{ t('pageSource.title') }}</w-tooltip>
     </w-btn>
     <!-- -> `showPageActions` takes the rule with it: a separator over a button that opens nothing is a
             line drawn for its own sake -->
@@ -160,8 +161,10 @@
         square
         icon="la:ellipsis-h"
         :color="editorStore.isActive ? `deep-orange-2` : `grey`"
-        aria-label="Page Actions">
-        <w-tooltip :anchor="tipAnchor" :self="tipSelf">Page Actions</w-tooltip>
+        :aria-label="t('common.header.pageActions')">
+        <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{
+          t('common.header.pageActions')
+        }}</w-tooltip>
         <!--
           Literal colour classes, not WIcon's `color` prop: that builds `text-<name>` at runtime and
           Tailwind only emits a utility it can see spelled out, so these three icons had been drawing
@@ -196,13 +199,17 @@
               <w-item-section class="items-center" avatar>
                 <w-icon class="text-deep-orange-9" name="la:magic" size="sm" />
               </w-item-section>
-              <w-item-section><w-item-label>Rerender Page</w-item-label></w-item-section>
+              <w-item-section
+                ><w-item-label>{{ t('pageActions.rerender') }}</w-item-label></w-item-section
+              >
             </w-item>
             <w-item clickable disabled v-if="flagsStore.experimental">
               <w-item-section class="items-center" avatar>
                 <w-icon class="text-deep-orange-9" name="la:sun" size="sm" />
               </w-item-section>
-              <w-item-section><w-item-label>View Backlinks</w-item-label></w-item-section>
+              <w-item-section
+                ><w-item-label>{{ t('pageActions.backlinks') }}</w-item-label></w-item-section
+              >
             </w-item>
           </w-list>
         </w-menu>
@@ -222,9 +229,9 @@
         square
         icon="la:copy"
         :color="editorStore.isActive ? `deep-orange-2` : `grey`"
-        aria-label="Duplicate Page"
+        :aria-label="t('pageActions.duplicate')"
         @click="duplicatePage">
-        <w-tooltip :anchor="tipAnchor" :self="tipSelf">Duplicate Page</w-tooltip>
+        <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{ t('pageActions.duplicate') }}</w-tooltip>
       </w-btn>
       <w-btn
         class="h-12"
@@ -233,9 +240,9 @@
         square
         icon="la:share"
         :color="editorStore.isActive ? `deep-orange-2` : `grey`"
-        aria-label="Rename / Move Page"
+        :aria-label="t('fileman.renameMovePage')"
         @click="renamePage">
-        <w-tooltip :anchor="tipAnchor" :self="tipSelf">Rename / Move Page</w-tooltip>
+        <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{ t('fileman.renameMovePage') }}</w-tooltip>
       </w-btn>
       <w-btn
         class="h-12"
@@ -244,9 +251,9 @@
         square
         icon="la:trash"
         :color="editorStore.isActive ? `deep-orange-2` : `grey`"
-        aria-label="Delete Page"
+        :aria-label="t('common.page.delete')"
         @click="deletePage">
-        <w-tooltip :anchor="tipAnchor" :self="tipSelf">Delete Page</w-tooltip>
+        <w-tooltip :anchor="tipAnchor" :self="tipSelf">{{ t('common.page.delete') }}</w-tooltip>
       </w-btn>
     </template>
     <!-- What the rail says instead: which of the two write modes the editor is in. -->
@@ -494,7 +501,7 @@ function renamePage() {
         await pageStore.pageRename({ id: pageStore.id, title: renamedPageOpts.title })
         notify({
           type: 'positive',
-          message: 'Page renamed successfully.'
+          message: t('pageActions.renameSuccess')
         })
       } else {
         const relinked = await pageStore.pageMove({
@@ -506,7 +513,7 @@ function renamePage() {
         })
         notify({
           type: 'positive',
-          message: 'Page moved successfully.'
+          message: t('pageActions.moveSuccess')
         })
         notifyRelinked(relinked, t)
       }
