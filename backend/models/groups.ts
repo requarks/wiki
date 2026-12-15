@@ -1,4 +1,5 @@
 import { v4 as uuid } from 'uuid'
+import { isEqual } from 'es-toolkit/predicate'
 import { and, count, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm'
 import {
   authentication as authenticationTable,
@@ -176,6 +177,46 @@ export function samePermissions(a: readonly string[], b: readonly string[]): boo
   const left = new Set(a)
   const right = new Set(b)
   return left.size === right.size && [...left].every((permission) => right.has(permission))
+}
+
+/**
+ * A rule spelled the way it is stored: its path as the page paths it is compared against are
+ * (`normalizeRulePath`), its tags trimmed, lowercased, de-duplicated, blanks dropped.
+ */
+function normalizeRule(rule: GroupRule): GroupRule {
+  return {
+    ...rule,
+    path: normalizeRulePath(rule.match, rule.path),
+    tags: [...new Set((rule.tags ?? []).map((tag) => tag.trim().toLowerCase()).filter(Boolean))]
+  }
+}
+
+/**
+ * Whether two lists of page rules say the same thing once both are spelled the way they are stored.
+ *
+ * What lets a client that sends the whole group back -- as the group editor does on every save --
+ * be told apart from one that rewrote the rules, on a group whose rules the caller may not change.
+ * Order counts, since it is the order the editor shows them in.
+ */
+export function sameRules(a: readonly GroupRule[], b: readonly GroupRule[]): boolean {
+  // -> Field by field rather than whole: the API answers a rule through its schema, which drops any
+  //    key it does not declare, so what a client sends back holds only these
+  const spelled = (rules: readonly GroupRule[]) =>
+    rules.map((rule) => {
+      const normalized = normalizeRule(rule)
+      return {
+        id: normalized.id,
+        name: normalized.name,
+        roles: normalized.roles,
+        match: normalized.match,
+        mode: normalized.mode,
+        path: normalized.path,
+        tags: normalized.tags,
+        locales: normalized.locales ?? [],
+        sites: normalized.sites ?? []
+      }
+    })
+  return isEqual(spelled(a), spelled(b))
 }
 
 /** How a rule addresses pages: `TAG` and `TAGALL` read `tags`, everything else reads `path`. */
@@ -827,8 +868,7 @@ class Groups {
   }
 
   /**
-   * Tidy the rules being saved: each path spelled as the page paths it is compared against are
-   * (`normalizeRulePath`), and the tags trimmed, lowercased, de-duplicated, blanks dropped.
+   * Tidy the rules being saved, each spelled as `normalizeRule` stores it.
    *
    * Done on the way in rather than at match time so that the stored rule says exactly what it
    * matches. `ruleTags` lowercases anyway — a rule written through the API keeps working either
@@ -845,11 +885,7 @@ class Groups {
     }
     return {
       ...patch,
-      rules: patch.rules.map((rule) => ({
-        ...rule,
-        path: normalizeRulePath(rule.match, rule.path),
-        tags: [...new Set((rule.tags ?? []).map((tag) => tag.trim().toLowerCase()).filter(Boolean))]
-      }))
+      rules: patch.rules.map(normalizeRule)
     }
   }
 

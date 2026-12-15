@@ -82,7 +82,7 @@
                       :rules="groupNameValidation"
                       hide-bottom-space
                       :aria-label="t(`admin.groups.name`)"
-                      :disable="isGuestGroup || !canManage" />
+                      :disable="isGuestGroup || !canModifyGroup" />
                   </w-item-section>
                 </w-item>
               </w-card>
@@ -100,7 +100,7 @@
                       dense
                       :rules="redirectRules"
                       hide-bottom-space
-                      :disable="!canManage"
+                      :disable="!canModifyGroup"
                       :aria-label="t(`admin.groups.redirectOnLogin`)" />
                   </w-item-section>
                 </w-item>
@@ -119,7 +119,7 @@
                       dense
                       :rules="redirectRules"
                       hide-bottom-space
-                      :disable="!canManage"
+                      :disable="!canModifyGroup"
                       :aria-label="t(`admin.groups.redirectOnLogin`)" />
                   </w-item-section>
                 </w-item>
@@ -138,7 +138,7 @@
                       dense
                       :rules="redirectRules"
                       hide-bottom-space
-                      :disable="!canManage"
+                      :disable="!canModifyGroup"
                       :aria-label="t(`admin.groups.redirectOnLogout`)" />
                   </w-item-section>
                 </w-item>
@@ -152,7 +152,7 @@
                   <w-item-section avatar>
                     <w-toggle
                       v-model="state.group.tfaRequired"
-                      :disable="!canManageTfa"
+                      :disable="!canModifyGroup"
                       :aria-label="t(`admin.groups.tfaRequired`)" />
                   </w-item-section>
                 </w-item>
@@ -228,12 +228,12 @@
             flat
             :color="dark.isActive ? `indigo-4` : `indigo`"
             icon="la:file-import"
-            v-if="canManage"
+            v-if="canModifyGroup"
             @click="importRules">
             <w-tooltip>{{ t('admin.groups.importRules') }}</w-tooltip>
           </w-btn>
           <w-btn
-            v-if="canManage"
+            v-if="canModifyGroup"
             unelevated
             color="primary"
             icon="la:plus"
@@ -264,12 +264,12 @@
                     type="button"
                     class="admin-groups-rule-mode w-unstyled"
                     :class="getRuleModeColor(rule.mode)"
-                    :disabled="!canManage">
+                    :disabled="!canModifyGroup">
                     <span class="admin-groups-rule-mode-disc">
                       <w-icon :name="getRuleModeIcon(rule.mode)" />
                     </span>
                     <strong>{{ getRuleModeName(rule.mode) }}</strong>
-                    <w-icon v-if="canManage" name="la:angle-down" size="10px" />
+                    <w-icon v-if="canModifyGroup" name="la:angle-down" size="10px" />
                     <rule-mode-menu :mode="rule.mode" @select="(mode) => setRuleMode(rule, mode)" />
                   </button>
                   <w-separator class="ml-2 mr-1" vertical />
@@ -277,9 +277,9 @@
                     type="text"
                     v-model="rule.name"
                     placeholder="Rule Name"
-                    :disabled="!canManage" />
+                    :disabled="!canModifyGroup" />
                   <w-btn
-                    v-if="canManage"
+                    v-if="canModifyGroup"
                     class="admin-groups-rule-delete"
                     flat
                     round
@@ -317,7 +317,7 @@
                       </span>
                     </div>
                     <w-btn
-                      v-if="canManage"
+                      v-if="canModifyGroup"
                       class="admin-groups-rule-select acrylic-btn ml-4 shrink-0"
                       flat
                       no-caps
@@ -336,7 +336,7 @@
                         emit-value
                         map-options
                         dense
-                        :disable="!canManage"
+                        :disable="!canModifyGroup"
                         :aria-label="t(`admin.groups.ruleSites`)"
                         :options="adminStore.sites"
                         option-value="id"
@@ -354,7 +354,7 @@
                         emit-value
                         map-options
                         dense
-                        :disable="!canManage"
+                        :disable="!canModifyGroup"
                         :aria-label="t(`admin.groups.ruleLocales`)"
                         :options="adminStore.locales"
                         option-value="code"
@@ -382,7 +382,7 @@
                         emit-value
                         map-options
                         dense
-                        :disable="!canManage"
+                        :disable="!canModifyGroup"
                         :aria-label="t(`admin.groups.ruleMatch`)"
                         :options="[
                           { label: t('admin.groups.ruleMatchStart'), value: 'START' },
@@ -413,7 +413,7 @@
                         hide-dropdown-icon
                         :placeholder="t(`admin.groups.ruleTagsHint`)"
                         :aria-label="t(`admin.groups.ruleTags`)"
-                        :disable="!canManage"
+                        :disable="!canModifyGroup"
                         :loading="state.isLoadingTags"
                         @create="(val) => addRuleTags(rule, val)">
                         <template #prepend><w-icon name="la:hashtag" size="xs" /></template>
@@ -427,7 +427,7 @@
                           [`START`, `SUBTREE`, `REGEX`, `EXACT`].includes(rule.match) ? `/` : null
                         "
                         :suffix="rule.match === `REGEX` ? `/` : null"
-                        :disable="!canManage"
+                        :disable="!canModifyGroup"
                         :aria-label="t(`admin.groups.rulePath`)" />
                       <!--
                         A rule written for a path inside a feedback board is never consulted there:
@@ -667,7 +667,7 @@
             icon="la:user-plus"
             :label="t(`admin.groups.assignUser`)"
             color="primary"
-            v-if="canManage"
+            v-if="canModifyGroup"
             @click="assignUser" />
         </w-toolbar>
         <w-separator />
@@ -736,7 +736,7 @@
                   <!-- refuses to change it either way -->
                   <w-btn
                     class="acrylic-btn"
-                    v-if="!props.row.isSystem && canManage"
+                    v-if="!props.row.isSystem && canModifyGroup"
                     flat
                     icon="la:user-minus"
                     color="accent"
@@ -1258,12 +1258,15 @@ const redirectRules = [(val) => !val || isRedirectTarget(val) || t('admin.groups
 const canManagePermissions = computed(() => userStore.can('manage:groups'))
 
 /*
-  Whether this user may change the group's 2FA requirement. On a group that administers the wiki it is
-  held to the line its membership is (`elevatedGroupGuard` in `api/groups.ts`): `manage:groups` is
-  stopped only by a `manage:system` group, `write:groups` by any elevated one. Lifting it there would
-  weaken every administrator's login, and the endpoint refuses the change.
+  Whether this user may change anything about the group beyond what it is allowed to do: its name,
+  redirects, 2FA requirement, page rules and members. On a group that administers the wiki all of it
+  is held to one line (`elevatedGroupGuard` in `api/groups.ts`): `manage:groups` is stopped only by a
+  `manage:system` group, `write:groups` by any elevated one. The name matters most, since an identity
+  provider's group claim is matched to wiki groups by it. The endpoint refuses each of these, so the
+  controls are held rather than left to fail on save. The Permissions tab has its own answer
+  (`canManagePermissions`), which this does not narrow.
 */
-const canManageTfa = computed(() => {
+const canModifyGroup = computed(() => {
   if (!canManage.value) {
     return false
   }
@@ -1567,7 +1570,7 @@ function newRule() {
   thing between a reader holding `read:groups` and re-pointing a rule.
 */
 function setRuleMode(rule, mode) {
-  if (!canManage.value) {
+  if (!canModifyGroup.value) {
     return
   }
   rule.mode = mode

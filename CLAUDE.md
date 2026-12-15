@@ -244,7 +244,10 @@ models, since they are questions about the CALLER:
   (`systemUserGuard`). That guard is `manage:system` only, not the whole list: a `manage:groups`
   account is protected from being re-grouped, not from being renamed.
 - **The two group-editing rungs stop at different places** (`elevatedGroupGuard`): `manage:groups` is
-  stopped only by `manage:system`, `write:groups` by any of the five.
+  stopped only by `manage:system`, `write:groups` by any of the five. Past that line a group is
+  closed whole — its members, name, redirects, 2FA requirement and page rules — not only its
+  membership. The name especially: a provider's group claim is matched to wiki groups by name
+  (`users.applyProviderGroups`), so renaming an elevated group is staffing it.
 
 The list is exposed to clients as a single `isElevated` boolean on `GroupCore`, never as the
 permissions themselves — a caller who may not read a group still has to know which ones its controls
@@ -283,7 +286,7 @@ page, no row meaning the page creator, and never part of a page version.
 | Permission | May | May not |
 | ---------- | --- | ------- |
 | `write:users` | create an account | change any existing one; see the list (that is `read:users`); create into an elevated group |
-| `write:groups` | create a group, rename it, write its page rules, staff an ordinary one | change what a group is ALLOWED to do (the Permissions tab); delete a group; staff an elevated one |
+| `write:groups` | create a group, rename it, write its page rules, staff an ordinary one | change what a group is ALLOWED to do (the Permissions tab); delete a group; staff, rename or otherwise change an elevated one |
 
 **Adding a global permission is the maintainer's call, not yours.** The list is not frozen, but a new
 name reshapes who can do what across the whole instance and every existing group silently lacks it —
