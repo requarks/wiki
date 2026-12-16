@@ -1,6 +1,20 @@
 import { LitElement, html } from 'lit'
 import { unsafeHTML } from 'lit/directives/unsafe-html.js'
 
+/**
+ * An attribute that means "off" when it says so.
+ *
+ * MDC writes every prop with a value — `showTitle="false"` is what the block picker produces for a
+ * toggle that was switched on and off again — and Lit's own Boolean converter reads any string at all
+ * as true, that one included.
+ */
+const boolean = {
+  converter: {
+    fromAttribute: (value) => value !== null && value !== 'false',
+    toAttribute: (value) => (value ? 'true' : null)
+  }
+}
+
 /** How many includes may nest before the chain is treated as a mistake. */
 const MAX_DEPTH = 3
 
@@ -69,7 +83,7 @@ export class BlockIncludeElement extends LitElement {
        * Whether to draw the included page's title above it
        * @type {boolean}
        */
-      showTitle: { type: Boolean },
+      showTitle: { type: Boolean, ...boolean },
 
       // Internal Properties
       _loading: { state: true },
