@@ -365,6 +365,22 @@ body::-webkit-scrollbar-thumb {
 }
 
 // ------------------------------------------------------------------
+// MONACO TOOLTIPS
+// ------------------------------------------------------------------
+
+// A Monaco tooltip (the find widget's "Close (Escape)" and the like) is an absolutely positioned
+// `.context-view` inside the editor's own container, not the page. Monaco measures it at `left: 0`,
+// works out where it goes from that size, and only then moves it there. Left at `width: auto`, a
+// tooltip moved near the container's right edge shrinks to the room left before that edge, wraps,
+// and grows taller than Monaco measured. One placed above its button then hangs down over the button,
+// takes the pointer off it, hides, hands the pointer back and shows again, endlessly: the flickering
+// close button of requarks/wiki#8409. Sized to its content, it is the size Monaco measured regardless
+// of where it ends up. Monaco's own `max-width` (700px) still caps it, so long hovers keep wrapping.
+.context-view .monaco-hover.workbench-hover {
+  width: max-content;
+}
+
+// ------------------------------------------------------------------
 // LOADING ANIMATIONS
 // ------------------------------------------------------------------
 
