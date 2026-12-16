@@ -491,6 +491,25 @@
                 :aria-label="t(`admin.auth.allowPersonalTokens`)" />
             </w-item-section>
           </w-item>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon class="self-start" icon="password-reset" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.auth.clearCredentialsOnProviderLink`) }}</w-item-label>
+              <w-item-label caption>
+                {{ t(`admin.auth.clearCredentialsOnProviderLinkHint`) }}
+              </w-item-label>
+              <div class="mt-1 text-caption text-deep-orange flex items-start">
+                <w-icon class="mr-1 mt-px" name="la:exclamation-triangle" size="xs" />
+                <span>{{ t(`admin.auth.clearCredentialsOnProviderLinkWarning`) }}</span>
+              </div>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.clearCredentialsOnProviderLink"
+                :aria-label="t(`admin.auth.clearCredentialsOnProviderLink`)" />
+            </w-item-section>
+          </w-item>
         </w-card>
       </div>
     </div>
@@ -556,7 +575,8 @@ const state = reactive({
     allowPasskeys: true,
     passkeyRpId: '',
     allowProfileEditing: true,
-    allowPersonalTokens: true
+    allowPersonalTokens: true,
+    clearCredentialsOnProviderLink: false
   },
   // -> Read only, and only to warn: with the proxy headers untrusted, a redirect strategy's
   //    callback URL carries the proxy's protocol and host rather than the wiki's
@@ -803,7 +823,8 @@ async function save() {
         allowPasskeys: state.config.allowPasskeys,
         passkeyRpId: state.config.passkeyRpId,
         allowProfileEditing: state.config.allowProfileEditing,
-        allowPersonalTokens: state.config.allowPersonalTokens
+        allowPersonalTokens: state.config.allowPersonalTokens,
+        clearCredentialsOnProviderLink: state.config.clearCredentialsOnProviderLink
       }
     }).json()
     if (!resp?.ok) {

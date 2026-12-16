@@ -1547,7 +1547,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get the instance-wide authentication settings',
         description:
-          'The settings that apply to every site: whether passkeys may be used and which domain they are bound to, whether a user may edit their own profile, and whether users may create personal access tokens. The strategies a site offers are part of that site’s own configuration.',
+          'The settings that apply to every site: whether passkeys may be used and which domain they are bound to, whether a user may edit their own profile, whether users may create personal access tokens, and whether a first sign-in through an identity provider clears the other credentials of an account that already existed. The strategies a site offers are part of that site’s own configuration.',
         tags: ['Authentication'],
         response: {
           200: { $ref: 'AuthConfig#' }

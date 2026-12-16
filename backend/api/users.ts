@@ -1637,6 +1637,8 @@ async function routes(app: FastifyInstance) {
       if (!/^[^<>"]+$/.test(req.body.name)) {
         throw new CustomError('userCreateInvalidName', 'Invalid User Name')
       }
+      // -> Any free address is accepted, a directory user's included, password and all: intended,
+      //    see the SECURITY NOTE in `users.loginWithProvider`
       if (await WIKI.models.users.getByEmail(req.body.email.toLowerCase())) {
         throw new CustomError('userCreateDuplicateEmail', 'A user with this email already exists.')
       }

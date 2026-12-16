@@ -84,7 +84,8 @@ export const AUDIT_ACTIONS = {
     'verifyEmail',
     'requestPasswordReset',
     'resetPassword',
-    'forcedPasswordChange'
+    'forcedPasswordChange',
+    'providerLinkClearedAccess'
   ],
   profile: [
     'updateProfile',

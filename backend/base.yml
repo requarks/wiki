@@ -223,6 +223,11 @@ defaults:
       # Whether users may create personal access tokens under their profile. Off, the tokens already
       # created stop working as well — they are kept, and work again the moment it is back on.
       allowPersonalTokens: true
+      # Whether the first sign-in through an identity provider that links into an account that already
+      # existed takes away every other way into that account: its local password, 2FA, passkeys,
+      # personal access tokens and sessions. Off, an account somebody created (or registered) under a
+      # directory user's address keeps the password it was created with once that person links it.
+      clearCredentialsOnProviderLink: false
     security:
       corsMode: 'OFF'
       corsConfig: ''

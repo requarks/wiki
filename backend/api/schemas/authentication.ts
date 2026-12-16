@@ -117,6 +117,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           'Whether users may create personal access tokens. Turned off, the tokens already created stop working too; they are kept, and work again the moment it is turned back on.'
       },
+      clearCredentialsOnProviderLink: {
+        type: 'boolean',
+        description:
+          'Whether the first sign-in through an identity provider into an account that already existed removes every other way into it: the local password, 2FA, passkeys, personal access tokens and sessions. Off by default. On, an account created or registered under a directory user’s address before that person first signed in cannot be kept by whoever chose its password.'
+      },
       passkeyRpId: {
         type: 'string',
         maxLength: 253,

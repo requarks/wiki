@@ -2151,7 +2151,16 @@ class Users {
     req: any
   ): Promise<AfterLoginResult> {
     const email = profile.email.toLowerCase().trim()
+    /*
+      SECURITY NOTE — intended behaviour, not a flaw. An account that already exists under this
+      address is linked into regardless of who created it or what password it carries, so one made in
+      advance by a `write:users` holder (or by self-registration with email validation off) keeps that
+      password after its owner's first provider sign-in. `write:users` is a trusted rung, and
+      administrators rely on pre-creating accounts that then work both ways. An instance that does not
+      want that turns on `auth.clearCredentialsOnProviderLink` (`clearCredentialsOnLink` below).
+    */
     let user = await this.getByEmail(email)
+    const existed = Boolean(user)
 
     if (!user) {
       if (!strategy.registration) {
@@ -2193,6 +2202,19 @@ class Users {
     }
     if (!user.isActive) {
       throw new Error('ERR_INACTIVE_USER')
+    }
+
+    /*
+      The first time this strategy links into an account that was already here, somebody other than
+      this person may have chosen how else it is signed in to — see `clearCredentialsOnLink`. Asked
+      before the link below is written, since the link's absence is what makes it the first time.
+    */
+    if (
+      existed &&
+      !((user.auth ?? {}) as Record<string, any>)[strategy.id] &&
+      WIKI.models.authentication.clearsCredentialsOnProviderLink()
+    ) {
+      user = await this.clearCredentialsOnLink(user, strategy, { ip, siteId })
     }
 
     /*
@@ -2269,6 +2291,81 @@ class Users {
       { skipTFA: true, skipChangePwd: true },
       req
     )
+  }
+
+  /**
+   * Take away every way into an account but the identity provider now linking into it for the first
+   * time, when `auth.clearCredentialsOnProviderLink` is on.
+   *
+   * An account is matched to a provider by address alone, and an address can be given an account
+   * before its owner ever signs in: by an administrator holding `write:users`, who chooses its
+   * password, or by anybody at all where the local strategy takes registrations without confirming
+   * the address. When the directory's user then signs in, the provider links into that account and
+   * maps their groups onto it, and whoever set it up is still holding a way in. The password is
+   * the obvious one but not the only one: in the meantime they could have registered a passkey,
+   * minted a personal access token (which resolves its owner's groups on every request, so gains the
+   * mapped ones by itself) or simply stayed signed in. So all of them go, along with 2FA under every
+   * strategy and any login still waiting to be finished, and the account is left as a provider would
+   * have created it: no local login entry at all, which is how the local strategy tells an account
+   * that signs in elsewhere.
+   *
+   * Links to other providers are kept. Nobody can link one without passing that provider's own
+   * sign-in for this address, so they are the person's, not a planted way in.
+   *
+   * Recorded in the audit log, as a login is and with the account as the actor, only when something
+   * was actually there to remove.
+   *
+   * @returns The account as it now stands
+   */
+  private async clearCredentialsOnLink(
+    user: NonNullable<Awaited<ReturnType<Users['getById']>>>,
+    strategy: AuthStrategy,
+    context: { ip?: string; siteId: string }
+  ): Promise<NonNullable<Awaited<ReturnType<Users['getById']>>>> {
+    const localStrategyId = WIKI.data.systemIds.localAuthId
+    const auth = { ...((user.auth ?? {}) as Record<string, any>) }
+    const hadLocalLogin = Boolean(auth[localStrategyId]?.password)
+    delete auth[localStrategyId]
+    const tfaDisabled = clearTfa(auth)
+    const passkeysRemoved = (((user.passkeys ?? {}) as Record<string, any>).authenticators ?? [])
+      .length
+    const sessionsEnded = (await WIKI.models.sessions.getByUser(user.id)).length
+
+    await WIKI.db
+      .update(usersTable)
+      .set({ auth, passkeys: { authenticators: [] }, updatedAt: sql`now()` })
+      .where(eq(usersTable.id, user.id))
+    await this.revokeLoginTokens(user.id)
+    await WIKI.models.sessions.clearSessionsFromUser(user.id)
+    const patsRevoked = await WIKI.models.personalTokens.removeAllForUser(user.id)
+
+    const cleared = [
+      ...(hadLocalLogin ? ['localPassword'] : []),
+      ...(tfaDisabled ? ['twoFactor'] : []),
+      ...(passkeysRemoved > 0 ? ['passkeys'] : []),
+      ...(patsRevoked > 0 ? ['personalAccessTokens'] : []),
+      ...(sessionsEnded > 0 ? ['sessions'] : [])
+    ]
+    if (cleared.length > 0) {
+      WIKI.models.flags.authDebug(
+        `First sign-in of user ${user.id} <${user.email}> through strategy ${strategy.id} cleared: ${cleared.join(', ')}`
+      )
+      await WIKI.models.auditLog.record({
+        kind: 'auth',
+        action: 'providerLinkClearedAccess',
+        actor: { id: user.id, name: user.name, email: user.email, ip: context.ip ?? '' },
+        meta: {
+          strategyId: strategy.id,
+          siteId: context.siteId,
+          cleared,
+          passkeysRemoved,
+          patsRevoked,
+          sessionsEnded
+        }
+      })
+    }
+
+    return { ...user, auth, passkeys: { authenticators: [] } }
   }
 
   /**

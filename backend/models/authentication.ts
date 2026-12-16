@@ -208,7 +208,10 @@ class Authentication {
   getConfig(): Record<string, any> {
     return {
       ...this.getPublicConfig(),
-      passkeyRpId: WIKI.config.auth?.passkeyRpId ?? ''
+      passkeyRpId: WIKI.config.auth?.passkeyRpId ?? '',
+      // -> Not one of the public switches: it says nothing about what a visitor is offered, only
+      //    what happens to an account behind the scenes
+      clearCredentialsOnProviderLink: this.clearsCredentialsOnProviderLink()
     }
   }
 
@@ -224,6 +227,9 @@ class Authentication {
       if (body[field] !== undefined) {
         patch[field] = Boolean(body[field])
       }
+    }
+    if (body.clearCredentialsOnProviderLink !== undefined) {
+      patch.clearCredentialsOnProviderLink = Boolean(body.clearCredentialsOnProviderLink)
     }
     if (typeof body.passkeyRpId === 'string') {
       // -> Normalised before storing, so the stored value is exactly what `validate` checked and
@@ -291,6 +297,17 @@ class Authentication {
    */
   arePersonalTokensAllowed(): boolean {
     return WIKI.config.auth?.allowPersonalTokens !== false
+  }
+
+  /**
+   * Whether an identity provider's first sign-in into an account that already existed takes every
+   * other way into it away. See `users.clearCredentialsOnLink`.
+   *
+   * Opt-in, because on an instance where administrators are trusted to create accounts it costs
+   * people the local password and the tokens they had, the first time they use single sign-on.
+   */
+  clearsCredentialsOnProviderLink(): boolean {
+    return WIKI.config.auth?.clearCredentialsOnProviderLink === true
   }
 
   async getStrategy(module: string) {

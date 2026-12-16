@@ -74,7 +74,8 @@ class Settings {
           allowPasskeys: true,
           passkeyRpId: '',
           allowProfileEditing: true,
-          allowPersonalTokens: true
+          allowPersonalTokens: true,
+          clearCredentialsOnProviderLink: false
         }
       },
       {
