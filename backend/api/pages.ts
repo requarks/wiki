@@ -2294,6 +2294,11 @@ async function routes(app: FastifyInstance) {
         req.params.siteId,
         req.params.pageId
       )
+      /*
+        No password check, and none is missing. `delete:pages` is edit-level access to a page, like
+        `write:pages` and `manage:pages`: its holder may see the body and the password regardless of
+        what the page is protected with, so the restored page is answered whole, unlocked.
+      */
       if (
         !deletion ||
         !mayRecoverPage(req, req.params.siteId, {

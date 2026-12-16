@@ -647,7 +647,9 @@ const BLOG_CRAWLER_POSTS = 20
  *
  * Nothing is rendered: a post contributes its title, its description and its URL, which are three
  * columns. The public's own view of the blog, built from `actorForPublic()` like everything else that
- * is cached and handed on, so a post the guests group may not read is not named here.
+ * is cached and handed on, so a post the guests group may not read is not named here — each post's
+ * tags included — and neither is one that is not live (`postsFor` lists live posts only unless told
+ * otherwise).
  */
 async function bodyForBlog(siteId: string, page: PageDescription): Promise<string> {
   const blog = await WIKI.models.blogs.blogAt(siteId, page.locale, page.path)
@@ -773,16 +775,19 @@ async function fragmentsForCrawler(
   return {
     head: headForPage(originOf(req), siteId, siteConfig, page),
     // -> A blog and a feedback board keep their bodies somewhere else: in the pages under them,
-    //    rather than in a column
+    //    rather than in a column. A password covers that body as well, intro and listing alike, so a
+    //    protected front page gets none -- as a protected article does, its `render` being null
     body: await prerenderFor(
       siteId,
       siteConfig,
       page,
-      page.editor === 'blog'
-        ? await bodyForBlog(siteId, page)
-        : page.editor === 'feedback'
-          ? await bodyForBoard(siteId, page)
-          : await bodyForPage(siteId, page)
+      page.isProtected
+        ? ''
+        : page.editor === 'blog'
+          ? await bodyForBlog(siteId, page)
+          : page.editor === 'feedback'
+            ? await bodyForBoard(siteId, page)
+            : await bodyForPage(siteId, page)
     ),
     status: 200,
     robots: robotsTagFor(siteId, page.isIndexable)

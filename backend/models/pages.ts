@@ -576,6 +576,12 @@ export interface PageDescription {
    * about to boot the SPA is served the head alone.
    */
   render: string | null
+  /**
+   * Whether the page is password protected. A blog's or a feedback board's front page keeps its body
+   * outside `render` — its introduction and its listing — and the password covers that too, as the
+   * app's lock screen does.
+   */
+  isProtected: boolean
   updatedAt: Date
   /**
    * Whether a search engine should list it — `isSearchable`, and off as well for the two cases with
@@ -2119,6 +2125,7 @@ class Pages {
       description: row.description,
       editor: row.editor,
       render: isProtected || isRedirect ? null : row.render,
+      isProtected,
       updatedAt: row.updatedAt,
       isIndexable: row.isSearchable && !isProtected && !isRedirect,
       alternates: await this.readableAlternates(siteId, row.localeGroupId, actor)
@@ -3756,6 +3763,8 @@ class Pages {
     // -> A board's front page is what page access is resolved against: see `models/feedback.ts`
     await WIKI.models.feedback.pageChanged(editor)
 
+    // -> Whole and unlocked, password included: only a caller holding `delete:pages` gets here, which
+    //    is edit-level access to the page (see the restore route)
     return { page: (await this.getPage({ siteId, id: page.id })) as Page, versionId }
   }
 

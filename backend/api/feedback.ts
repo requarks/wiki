@@ -108,6 +108,10 @@ function loadBoard(
     locale,
     normalizePagePath(query.path)
   )
+  // -> No live or password check here, and none is missing: every idea is ruled as the board, tags
+  //    included (`feedback.ruleRefFor`); a listing holds ideas that are not live back
+  //    (`seesUnpublished`); it carries titles and descriptions only, which a password does not cover;
+  //    and its text search matches a protected idea on those alone (`#ideaConditions`)
   if (!board || !mayOnPage(req, 'read:pages', board)) {
     reply.notFound('There is no feedback board at this path.')
     return null

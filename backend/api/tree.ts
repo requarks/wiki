@@ -268,8 +268,11 @@ async function mayOnBranch(
             return may('manage:pages', here) && may('manage:pages', there)
           case 'duplicate':
             // -> The copy is a new page made from this one's source, as creating it by hand would be
+            //    -- and it carries the password, so a protected page is copied only by somebody already
+            //    past it, as opening its source in the editor would ask
             return (
               SOURCE_PERMISSIONS.some((permission) => may(permission, here)) &&
+              (!entry.hasPassword || unlockedFor(req, { ...here, id: entry.id })) &&
               may('write:pages', there) &&
               (entry.tags.length === 0 || may('write:tags', there))
             )

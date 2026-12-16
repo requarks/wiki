@@ -182,6 +182,12 @@ async function routes(app: FastifyInstance) {
         not-found rather than forbidden, which is the same answer the page itself gives: whether a
         blog exists at a path the reader may not read is not something to tell them.
       */
+      /*
+        Not a bypass of tag rules, publication or passwords. This gate only decides whether there is a
+        listing here at all; every post in it is checked on its own path, tags and liveness
+        (`blogs.postsFor`), and a post is listed by title and description only, which a password does
+        not cover — a body is never part of the answer.
+      */
       if (!mayOnPage(req, 'read:pages', { siteId: req.params.siteId, path, locale, tags: [] })) {
         return reply.notFound('There is no blog at this path.')
       }

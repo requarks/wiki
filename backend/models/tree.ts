@@ -151,6 +151,8 @@ export interface DeletedEntry {
 
 /** An entry under a folder, as `getBranch` describes it for a permission check. */
 export interface BranchEntry {
+  /** The tree row's id, which for a page is the page's own. */
+  id: string
   type: TreeItemType
   /** Slash-separated path of the entry itself, from the site root. */
   path: string
@@ -159,6 +161,8 @@ export interface BranchEntry {
   tags: string[]
   /** Whether a page is live. Always false for a folder or an asset. */
   isLive: boolean
+  /** Whether a page is password protected. Always false for a folder or an asset. */
+  hasPassword: boolean
 }
 
 /** A raw `tree` row, as the model passes it around internally. */
@@ -821,13 +825,15 @@ class Tree {
   }): Promise<BranchEntry[]> {
     const rows = await WIKI.db
       .select({
+        id: treeTable.id,
         type: treeTable.type,
         folderPath: treeTable.folderPath,
         fileName: treeTable.fileName,
         locale: treeTable.locale,
         tags: treeTable.tags,
         // -> Null for anything but a page, which has no `pages` row to join
-        isLive: sql<boolean>`coalesce(${liveCondition(pagesTable)}, false)`.mapWith(Boolean)
+        isLive: sql<boolean>`coalesce(${liveCondition(pagesTable)}, false)`.mapWith(Boolean),
+        hasPassword: sql<boolean>`coalesce(${pagesTable.password} <> '', false)`.mapWith(Boolean)
       })
       .from(treeTable)
       .leftJoin(pagesTable, eq(pagesTable.id, treeTable.id))
@@ -841,11 +847,13 @@ class Tree {
     return rows.map((row) => {
       const parent = decodeTreePath(row.folderPath)
       return {
+        id: row.id,
         type: row.type,
         path: parent ? `${parent}/${row.fileName}` : row.fileName,
         locale: row.locale,
         tags: row.tags ?? [],
-        isLive: row.type === 'page' && row.isLive
+        isLive: row.type === 'page' && row.isLive,
+        hasPassword: row.type === 'page' && row.hasPassword
       }
     })
   }
