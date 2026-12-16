@@ -2776,6 +2776,21 @@ class Pages {
       values.toc = toc
       values.searchContent = text
       renderHrefs = links
+    } else if (
+      values.content !== undefined &&
+      values.content !== existing.content &&
+      existing.render
+    ) {
+      /*
+        New source and no HTML for it: the old render stays until a render of the new source lands,
+        but cut down to what this author may embed. Left whole, it would go on claiming the previous
+        author's `<iframe>` and `<style>` rights for this author's source, and Rerender All Pages and
+        Check and Fix Content take a page's rights from its render (`rendering.inheritedPermissions`).
+      */
+      const narrowed = WIKI.models.rendering.narrowRender(existing.render, allowed)
+      if (narrowed !== existing.render) {
+        values.render = narrowed
+      }
     }
 
     if (CONFIG_FIELDS.some((field) => patch[field] !== undefined)) {
@@ -4189,7 +4204,8 @@ class Pages {
           existing[0].id,
           // -> No `render`: the page keeps the HTML it has until the queued render replaces it. Stale
           //    for a moment is better than blank — and blank for good if that render never lands,
-          //    which is every pull on an instance without the Puppeteer extension.
+          //    which is every pull on an instance without the Puppeteer extension. Less its embeds and
+          //    styles, which this permissionless actor could not have saved (`updatePage`).
           {
             title,
             description,

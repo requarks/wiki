@@ -40,7 +40,9 @@ fix has to be deterministic, and has to skip anything inside a fenced code block
 **Rendering is the browser's**, as for Rerender All Pages, because the markdown renderer is in the
 frontend. The render is sanitized against `rendering.inheritedPermissions(page.render)`, passed to
 `updatePage` as `renderPermissions` — never the administrator's own permissions, which would bring
-back every embed the sanitizer once stripped from the page.
+back every embed the sanitizer once stripped from the page. That trusts the render to speak for the
+source beside it, which `updatePage` keeps true: a save of source without HTML narrows the old render
+to what its author may embed (`rendering.narrowRender`).
 
 **A save is an ordinary `updatePage`**: a version attributed to whoever ran it, with a reason for
 change in the site's PRIMARY language listing what was done to that page, under the `bulk`

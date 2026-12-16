@@ -1001,6 +1001,10 @@ class Rendering {
    * written, and refusing it again is right either way. A blank render — an import, or one whose
    * render failed — therefore grants nothing, which is what an import is rendered with.
    *
+   * That holds only while the render never carries more than the author of the CURRENT content may:
+   * a save of source without HTML leaves the old render standing, which is why `updatePage` runs it
+   * through `narrowRender` against that author's permissions.
+   *
    * A `<style>` inside an `<svg>` is not counted: `inlineIcons` runs after the sanitizer, and an
    * animated icon carries one of its own.
    */
@@ -1014,6 +1018,33 @@ class Rendering {
       .toArray()
       .some((el) => $(el).closest('svg').length < 1)
     return { scripts, styles }
+  }
+
+  /**
+   * A stored render with whatever `permissions` would not have let through taken out: the `<iframe>`
+   * elements without `scripts`, the `<style>` elements outside an `<svg>` without `styles`.
+   *
+   * For a render left standing beside content it was not made from — a save that sends source and
+   * no HTML. `inheritedPermissions` takes the render as the record of what the page's author may
+   * embed, so a render that keeps an embed its new source's author could not have saved would hand
+   * that permission to the source at the next re-render. Narrowed, the render claims no more than the
+   * author of the content beside it holds. The same string back when there is nothing to take out.
+   */
+  narrowRender(render: string, permissions: RenderPermissions): string {
+    const carried = this.inheritedPermissions(render)
+    if ((!carried.scripts || permissions.scripts) && (!carried.styles || permissions.styles)) {
+      return render
+    }
+    const $ = cheerio.load(render, null, false)
+    if (!permissions.scripts) {
+      $('iframe').remove()
+    }
+    if (!permissions.styles) {
+      $('style')
+        .filter((_, el) => $(el).closest('svg').length < 1)
+        .remove()
+    }
+    return $.html()
   }
 
   /**

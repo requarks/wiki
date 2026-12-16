@@ -1550,7 +1550,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Update a page',
         description:
-          'Accepts any subset of the fields. Sending `render` replaces the stored HTML, its table of contents and its search text; sending `content` without it leaves the previous render in place, which is what a source-only edit means.',
+          'Accepts any subset of the fields. Sending `render` replaces the stored HTML, its table of contents and its search text; sending `content` without it leaves the previous render in place, which is what a source-only edit means — less any `<iframe>` or `<style>` the caller may not embed in this page.',
         tags: ['Pages'],
         params: pageIdParam,
         body: { $ref: 'PageInput#' },
