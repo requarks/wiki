@@ -372,6 +372,25 @@ export function attachmentDisposition(fileName: string): string {
 export const MAX_PATH_SEGMENT_BYTES = 240
 
 /**
+ * Longest a whole page path may be, in characters, counted as `pathLength` counts them.
+ *
+ * `pages.path` is `varchar(255)`, and so is every column a page path is copied into (`pageHistory`,
+ * `pageLinks.targetPath`). A segment's own limit says nothing about the path, which is several of them
+ * joined, so a deep enough folder could otherwise reach a path the database refuses with a bare query
+ * error. Checked wherever a page's path is decided: `pagePathToWrite`, and a folder rename, move or
+ * copy, which decides the path of every page under it (`tree.assertPagePathsFit`).
+ */
+export const MAX_PAGE_PATH_LENGTH = 255
+
+/**
+ * The length of a path as Postgres counts a `varchar`: in characters, so an emoji or another
+ * character outside the BMP is one, not the two UTF-16 code units `.length` would count.
+ */
+export function pathLength(path: string): number {
+  return [...path].length
+}
+
+/**
  * What one segment of a page or folder path may be made of: letters and digits of any script, the
  * combining marks some scripts cannot be written without, and the hyphen — between them, never at
  * either end.
@@ -509,6 +528,12 @@ export function pagePathToWrite(input: string, current?: string): string {
     throw new CustomError(
       'pageInvalidPath',
       `A page path may only contain letters, numbers, hyphens and slashes, and each part of it be at most ${MAX_PATH_SEGMENT_BYTES} bytes long.`
+    )
+  }
+  if (pathLength(path) > MAX_PAGE_PATH_LENGTH) {
+    throw new CustomError(
+      'pagePathTooLong',
+      `A page path may be at most ${MAX_PAGE_PATH_LENGTH} characters long, and this one is ${pathLength(path)}.`
     )
   }
   return path

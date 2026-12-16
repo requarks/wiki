@@ -5,7 +5,9 @@ import { load as loadYaml } from 'js-yaml'
 import {
   decodeUrlPath,
   isPageUrl,
+  MAX_PAGE_PATH_LENGTH,
   normalizePagePath,
+  pathLength,
   splitLocalePath,
   stripPageExtension
 } from './common.ts'
@@ -223,10 +225,21 @@ function staysOnSite(hostname: string, sourceSiteId: string): boolean {
  * the wiki serves for itself — `/_admin`, `/login`, `/_api` — none of which is content this can be
  * asked a question about. Links leaving the site are not recorded at all; see the `kind` column.
  *
+ * So is a target longer than `MAX_PAGE_PATH_LENGTH`, which is what `targetPath` and `targetRef` hold:
+ * no page can be at such a path, and a file that is (the file tree has no such limit) goes untracked
+ * rather than failing the save of every page that links to it, as `MAX_HREF_LENGTH` does for the href.
+ *
  * @param source The page the link is written on. A relative href resolves against the URL that page
  *               is served at, locale prefix and all, which is what the browser following it does.
  */
 export function resolveLink(href: string, source: LinkSource): ResolvedLink | null {
+  const link = resolveAnyLink(href, source)
+  const target = link?.targetPath ?? link?.targetRef
+  return target && pathLength(target) > MAX_PAGE_PATH_LENGTH ? null : link
+}
+
+/** `resolveLink`, before the target is held to what the columns can store. */
+function resolveAnyLink(href: string, source: LinkSource): ResolvedLink | null {
   const raw = (href ?? '').trim()
   /*
     A bare query is the page it is written on, asked something -- `?glossary=REST` opens a term over

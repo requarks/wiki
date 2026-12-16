@@ -271,6 +271,20 @@ const ANCHOR_CONTEXT = 32
 /** The longest passage an annotation may hold — `QUOTE_MAX_LENGTH` there. */
 const ANCHOR_MAX_LENGTH = 1000
 
+/**
+ * Whether `at` falls between the two halves of a surrogate pair — an emoji, or anything else outside
+ * the BMP. A passage or its context cut there would hold half a character, which no text it is later
+ * matched against contains, and which Postgres refuses outright in a json value.
+ */
+function splitsPair(text: string, at: number): boolean {
+  if (at <= 0 || at >= text.length) {
+    return false
+  }
+  const before = text.charCodeAt(at - 1)
+  const after = text.charCodeAt(at)
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff
+}
+
 /** The attribute a marker is held under between the conversion and the passage being described. */
 const MARKER_ATTR = 'data-confluence-marker'
 
@@ -840,6 +854,9 @@ function emoticonOf(el: cheerio.Cheerio<AnyNode>): string {
  * it later searches, with heading ids worked out the way the renderer assigns them. The two texts are
  * not identical, since a block draws something of its own, but the match only needs the passage
  * itself to still be there: the text either side and the heading only break ties.
+ *
+ * Counted in UTF-16 code units, as `indexText` there counts them, so that `offset` means the same on
+ * both sides; and no cut is made inside a surrogate pair (`splitsPair`).
  */
 function describeMarkers($: cheerio.CheerioAPI): Map<string, CommentAnchor> {
   const anchors = new Map<string, CommentAnchor>()
@@ -854,7 +871,8 @@ function describeMarkers($: cheerio.CheerioAPI): Map<string, CommentAnchor> {
 
   const walk = (node: AnyNode) => {
     if (node.type === 'text') {
-      for (const char of node.data) {
+      for (let i = 0; i < node.data.length; i++) {
+        const char = node.data[i]
         const isSpace = /\s/.test(char)
         if (isSpace && lastWasSpace) {
           continue
@@ -912,9 +930,21 @@ function describeMarkers($: cheerio.CheerioAPI): Map<string, CommentAnchor> {
     while (end > start && text[end - 1] === ' ') {
       end--
     }
-    const exact = text.slice(start, Math.min(end, start + ANCHOR_MAX_LENGTH))
+    let until = Math.min(end, start + ANCHOR_MAX_LENGTH)
+    if (splitsPair(text, until)) {
+      until--
+    }
+    const exact = text.slice(start, until)
     if (!exact) {
       continue
+    }
+    let prefixFrom = Math.max(0, start - ANCHOR_CONTEXT)
+    if (splitsPair(text, prefixFrom)) {
+      prefixFrom++
+    }
+    let suffixUntil = Math.min(text.length, until + ANCHOR_CONTEXT)
+    if (splitsPair(text, suffixUntil)) {
+      suffixUntil--
     }
     let heading: { id: string; start: number } | null = null
     for (const candidate of headings) {
@@ -925,8 +955,8 @@ function describeMarkers($: cheerio.CheerioAPI): Map<string, CommentAnchor> {
     }
     anchors.set(ref, {
       exact,
-      prefix: text.slice(Math.max(0, start - ANCHOR_CONTEXT), start),
-      suffix: text.slice(start + exact.length, start + exact.length + ANCHOR_CONTEXT),
+      prefix: text.slice(prefixFrom, start),
+      suffix: text.slice(until, suffixUntil),
       heading: heading?.id ?? null,
       offset: start - (heading?.start ?? 0)
     })

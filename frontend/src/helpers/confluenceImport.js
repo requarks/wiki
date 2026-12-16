@@ -1,7 +1,15 @@
 import { inBatches } from './wkbackup'
 import { LONG_REQUEST, importWrite, postBatch } from './wkbackupImport'
 import { attachmentEntry, readAttachment, readBodies } from './confluenceBackup'
-import { isPagePath, normalizeNewPagePath, pathSegmentFromTitle, prefixError } from './pagePaths'
+import {
+  MAX_PAGE_PATH_LENGTH,
+  fitPathSegment,
+  isPagePath,
+  normalizeNewPagePath,
+  pathLength,
+  pathSegmentFromTitle,
+  prefixError
+} from './pagePaths'
 
 /**
  * Driving an Import from Confluence, once `helpers/confluenceBackup.js` has read the backup.
@@ -25,6 +33,17 @@ const ROW_BATCH_SIZE = 500
 
 /** What a batch aims to weigh — the same budget, for the same reason, as the `.wkbackup` import's. */
 const BATCH_BYTES = 4 * 1024 * 1024
+
+/**
+ * How much of `MAX_PAGE_PATH_LENGTH` a page or folder with something under it leaves below its own
+ * path, when its title is too long to fit and has to be cut anyway — so that it is cut far enough for
+ * its children, or its attachments' names, to still have somewhere to go. An attachment asks for its
+ * name's length, up to this.
+ */
+const ROOM_BELOW = 64
+
+/** The fewest characters a segment is cut to in order to leave that room. */
+const MIN_SEGMENT_LENGTH = 32
 
 /*
   Attachments' metadata is posted this many at a time once their bytes are staged, and no more than
@@ -162,6 +181,9 @@ export function describeAuthors(index, spaceIds) {
  * - A page or a folder's own segment is its title as a path segment (`pathSegmentFromTitle`), told
  *   apart from a sibling's with `-2`, `-3`… in Confluence's own order. A title with no letter or digit
  *   in it is `page-<id>`. At the site root, a name the app itself owns (`isPagePath`) counts as taken.
+ * - A **path** is at most `MAX_PAGE_PATH_LENGTH` characters, so a segment whose title would not fit is
+ *   cut short, leaving `ROOM_BELOW` for what goes under it; the title itself is kept whole. A page or
+ *   folder with no room left at all is left out, with everything under it, and counted.
  * - A **folder** is created, with a title, for every Confluence folder, every page with children or
  *   attachments (the folder they are in is named after it) and every prefix.
  * - **Attachments** go in the folder of the page they are on, the latest version of each.
@@ -238,13 +260,49 @@ export function buildPlan(index, spaces, hasFile = () => true) {
     parts.forEach((part, i) => take(parts.slice(0, i).join('/'), part))
   }
 
+  // -> The longest name among each page's attachments, for the room its path leaves below itself
+  const longestAttachment = new Map()
+  for (const content of index.contents.values()) {
+    if (content.type === 'attachment' && isCurrent(content) && nodes.has(content.containerId)) {
+      longestAttachment.set(
+        content.containerId,
+        Math.max(longestAttachment.get(content.containerId) ?? 0, pathLength(content.title ?? ''))
+      )
+    }
+  }
+  const leaveOut = (node) => {
+    skip('pathTooLong')
+    for (const child of children.get(node.id) ?? []) {
+      leaveOut(child)
+    }
+  }
+
   const paths = new Map()
   const place = (key, folder) => {
+    // -> What is left of the limit once the folder and the slash after it are spoken for
+    const budget = MAX_PAGE_PATH_LENGTH - (folder ? pathLength(folder) + 1 : 0)
     for (const node of (children.get(key) ?? []).sort(bySiblingOrder)) {
+      const below = Math.max(
+        children.has(node.id) ? ROOM_BELOW : 0,
+        longestAttachment.has(node.id)
+          ? Math.min(ROOM_BELOW, longestAttachment.get(node.id) + 1)
+          : 0
+      )
       const base = pathSegmentFromTitle(node.title) || `${node.type}-${node.id}`
-      let segment = base
-      for (let n = 2; isTaken(folder, segment); n++) {
-        segment = `${base}-${n}`
+      // -> A segment that fits is kept whole, as an import before this limit wrote it: a re-run finds
+      //    the pages it already made by their paths. Only one that would not fit is cut, and then far
+      //    enough to leave room below it
+      const room =
+        pathLength(base) <= budget
+          ? budget
+          : Math.min(budget, Math.max(budget - below, MIN_SEGMENT_LENGTH))
+      let segment = fitPathSegment(base, room)
+      for (let n = 2; segment && isTaken(folder, segment); n++) {
+        segment = fitPathSegment(base, room, `-${n}`)
+      }
+      if (!segment) {
+        leaveOut(node)
+        continue
       }
       take(folder, segment)
       const path = folder ? `${folder}/${segment}` : segment
@@ -449,7 +507,8 @@ const SKIPPED_LABELS = {
   database: 'databases',
   blogpost: 'blog posts',
   missingFiles:
-    'attachments whose files are not in the backup (it was probably made with "Backup attachments" off); links to them were kept as text'
+    'attachments whose files are not in the backup (it was probably made with "Backup attachments" off); links to them were kept as text',
+  pathTooLong: `pages and folders nested too deep to fit in a page path (${MAX_PAGE_PATH_LENGTH} characters)`
 }
 
 /**
@@ -696,7 +755,9 @@ async function importAttachments({ backup, plan, session, url, log, advance }) {
   }
   for (const file of plan.files) {
     const bytes = await readAttachment(backup, file.content)
-    if (!bytes) {
+    // -> An empty file is left out with the unreadable ones: the server refuses an empty upload, and
+    //    that refusal would end the import here
+    if (!bytes || bytes.length < 1) {
       missing++
       advance(1)
       continue
@@ -720,7 +781,7 @@ async function importAttachments({ backup, plan, session, url, log, advance }) {
   }
   await flush()
   if (missing > 0) {
-    log('warn', `Attachments: ${missing} files could not be read from the backup.`)
+    log('warn', `Attachments: ${missing} files were empty or could not be read from the backup.`)
   }
   log('info', `Attachments: ${totals.imported} imported, ${totals.skipped + missing} skipped.`)
 }

@@ -1084,7 +1084,17 @@ class Comments {
             commentId: comment!.id,
             position,
             note: annotation.note.trim(),
-            anchor: annotation.anchor
+            /*
+              Half a surrogate pair is refused by Postgres in a json value, and the whole comment with
+              it. Both describers cut around pairs, but an API caller's own need not, and a replacement
+              character costs a tie-breaker at most -- only `exact` has to be found in the page.
+            */
+            anchor: {
+              ...annotation.anchor,
+              exact: annotation.anchor.exact.toWellFormed(),
+              prefix: annotation.anchor.prefix.toWellFormed(),
+              suffix: annotation.anchor.suffix.toWellFormed()
+            }
           }))
         )
       }

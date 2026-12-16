@@ -40,6 +40,20 @@ export function normalizeNewPagePath(input) {
  */
 const MAX_PATH_SEGMENT_BYTES = 240
 
+/**
+ * Longest a whole page path may be, in characters as `pathLength` counts them. Mirrors
+ * `MAX_PAGE_PATH_LENGTH` in the backend's `helpers/common.ts`, which says where the number comes from.
+ */
+export const MAX_PAGE_PATH_LENGTH = 255
+
+/**
+ * A path's length as the server holds it to `MAX_PAGE_PATH_LENGTH`: in characters, so an emoji is
+ * one rather than the two `.length` counts. Mirrors `pathLength` in the backend's `helpers/common.ts`.
+ */
+export function pathLength(path) {
+  return [...path].length
+}
+
 /** Letters and digits of any script, combining marks, and the hyphen -- never at either end. */
 const PATH_SEGMENT = /^[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?$/u
 
@@ -80,16 +94,35 @@ export function pathSegmentFromTitle(title) {
     .normalize('NFC')
     .replaceAll(/[^\p{L}\p{M}\p{N}]+/gu, '-')
     .replaceAll(/^-+|-+$/g, '')
+  return fitPathSegment(slug, Infinity)
+}
+
+/**
+ * A segment cut to fit at most `maxLength` characters (as `pathLength` counts them) and the byte limit
+ * of a segment, `suffix` included, on a whole character and with no hyphen left before the suffix:
+ * for a segment that has to leave room for the rest of its path, or tell itself from a sibling's with
+ * a `-2`. Empty when not one character of `segment` fits beside the suffix.
+ *
+ * @param {string} segment
+ * @param {number} maxLength
+ * @param {string} [suffix] Put after what is kept, as long as something is
+ */
+export function fitPathSegment(segment, maxLength, suffix = '') {
+  const maxChars = maxLength - pathLength(suffix)
+  const maxBytes = MAX_PATH_SEGMENT_BYTES - utf8.encode(suffix).length
   let kept = ''
+  let length = 0
   let used = 0
-  for (const char of slug) {
+  for (const char of segment) {
     used += utf8.encode(char).length
-    if (used > MAX_PATH_SEGMENT_BYTES) {
+    if (length >= maxChars || used > maxBytes) {
       break
     }
     kept += char
+    length++
   }
-  return kept.replace(/-+$/, '')
+  kept = kept.replace(/-+$/, '')
+  return kept ? `${kept}${suffix}` : ''
 }
 
 /**
@@ -189,7 +222,8 @@ export function isPagePath(urlPath) {
 
 /**
  * Whether a path an import puts content under is one it may, as an error key or null: `invalid` for
- * a segment no path may hold, `reserved` for one the app owns. Blank is the site root, and fine.
+ * a segment no path may hold, `long` for a path already past `MAX_PAGE_PATH_LENGTH`, `reserved` for
+ * one the app owns. Blank is the site root, and fine.
  * Shared by the imports that ask for one (Confluence's per space, DokuWiki's for the whole wiki).
  */
 export function prefixError(prefix) {
@@ -200,6 +234,9 @@ export function prefixError(prefix) {
   const segments = normalized.split('/')
   if (!segments.every(isValidPathSegment)) {
     return 'invalid'
+  }
+  if (pathLength(normalized) > MAX_PAGE_PATH_LENGTH) {
+    return 'long'
   }
   if (!isPagePath(`/${normalized}`)) {
     return 'reserved'

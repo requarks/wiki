@@ -12,10 +12,12 @@ import {
   generateHash,
   generatePathHash,
   isValidPathSegment,
+  MAX_PAGE_PATH_LENGTH,
   MAX_PATH_SEGMENT_BYTES,
   normalizeFolderPath,
   normalizeNewPagePath,
   normalizePagePath,
+  pathLength,
   refuseNoteImagesPath,
   treeLabelSql
 } from '../helpers/common.ts'
@@ -1312,6 +1314,41 @@ class Tree {
   }
 
   /**
+   * Refuse to put a folder somewhere its pages would not fit: a page path is at most
+   * `MAX_PAGE_PATH_LENGTH` characters, and renaming, moving or copying a folder rewrites the path of
+   * every page under it. Asked of the longest of those pages, before anything is written — the rows
+   * are rewritten in steps, and one refused by the column halfway through would leave the tree and the
+   * pages disagreeing about where the folder is.
+   *
+   * @param folderPath Where the folder would be, as a slash-separated path ending in its own name.
+   */
+  async assertPagePathsFit(folder: TreeRow, folderPath: string): Promise<void> {
+    const [row] = await WIKI.db
+      .select({ longest: sql<number | null>`max(char_length(${pagesTable.path}))`.mapWith(Number) })
+      .from(treeTable)
+      .innerJoin(pagesTable, eq(pagesTable.id, treeTable.id))
+      .where(
+        and(
+          eq(treeTable.siteId, folder.siteId),
+          eq(treeTable.locale, folder.locale),
+          eq(treeTable.type, 'page'),
+          sql`${treeTable.folderPath} <@ ${childPathOf(folder)}::ltree`
+        )
+      )
+    if (!row?.longest) {
+      return
+    }
+    const longest =
+      row.longest - pathLength(decodeTreePath(childPathOf(folder))) + pathLength(folderPath)
+    if (longest > MAX_PAGE_PATH_LENGTH) {
+      throw new CustomError(
+        'pagePathTooLong',
+        `A page in this folder would have a path ${longest} characters long there, and a page path may be at most ${MAX_PAGE_PATH_LENGTH}. Choose a shorter name, or a folder higher up.`
+      )
+    }
+  }
+
+  /**
    * Change a folder's title alone. Nothing moves, so nothing is checked here: the caller has already
    * validated the title and decided the folder may be retitled.
    *
@@ -1386,6 +1423,10 @@ class Tree {
 
     // -> Only now: a change of title alone moves nothing, and is allowed over a locked page
     await this.assertNoLockedPages(folder)
+    await this.assertPagePathsFit(
+      folder,
+      [decodeTreePath(folder.folderPath), name].filter(Boolean).join('/')
+    )
 
     // -> As on the way in: a page may share the name, an asset may not
     const existing = await WIKI.db
@@ -1644,11 +1685,10 @@ class Tree {
       )
     }
     // -> Into a board is `createFolder`'s refusal below; this is the copy arriving AS a board's folder
-    WIKI.models.feedback.refuseAsBoardFolder(
-      siteId,
-      destinationLocale,
-      [requested, folderNameFrom(pathName)].filter(Boolean).join('/')
-    )
+    const copyFolderPath = [requested, folderNameFrom(pathName)].filter(Boolean).join('/')
+    WIKI.models.feedback.refuseAsBoardFolder(siteId, destinationLocale, copyFolderPath)
+    // -> Here rather than at the first page that does not fit: half a copy is worse than none
+    await this.assertPagePathsFit(source, copyFolderPath)
 
     /*
       Read before the copy starts, and in one go: the walk below creates folders as it goes, and a
@@ -1899,6 +1939,8 @@ class Tree {
 
     // -> Before the destination is resolved as well, which may create folders on the way
     await this.assertNoLockedPages(folder)
+    // -> Before the destination's folders are created below, which a refusal would leave behind
+    await this.assertPagePathsFit(folder, [requested, folder.fileName].filter(Boolean).join('/'))
 
     const parent = requested
       ? await this.getFolder({

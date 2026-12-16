@@ -36,6 +36,20 @@ export const QUOTE_MAX_LENGTH = 1000
 /** How many occurrences of a passage are weighed before giving up on telling them apart. */
 const MAX_CANDIDATES = 200
 
+/**
+ * Whether `at` falls between the two halves of a surrogate pair — an emoji, or anything else outside
+ * the BMP. Text cut there holds half a character, which the server refuses in a json value; the
+ * backend's `describeMarkers` (`helpers/confluenceStorage.ts`) cuts around pairs the same way.
+ */
+function splitsPair(text, at) {
+  if (at <= 0 || at >= text.length) {
+    return false
+  }
+  const before = text.charCodeAt(at - 1)
+  const after = text.charCodeAt(at)
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff
+}
+
 /** What a shared heading is worth against characters of matching context. */
 const HEADING_WEIGHT = 16
 
@@ -211,12 +225,28 @@ export function describeRange(index, range) {
   if (end <= start) {
     return null
   }
+  // -> The passage takes a character it starts or ends inside whole; its context drops one it would
+  //    only hold half of
+  if (splitsPair(index.text, start)) {
+    start--
+  }
+  if (splitsPair(index.text, end)) {
+    end++
+  }
+  let prefixFrom = Math.max(0, start - CONTEXT_LENGTH)
+  if (splitsPair(index.text, prefixFrom)) {
+    prefixFrom++
+  }
+  let suffixUntil = Math.min(index.text.length, end + CONTEXT_LENGTH)
+  if (splitsPair(index.text, suffixUntil)) {
+    suffixUntil--
+  }
   const heading = headingAt(index, start)
   return {
     anchor: {
       exact: index.text.slice(start, end),
-      prefix: index.text.slice(Math.max(0, start - CONTEXT_LENGTH), start),
-      suffix: index.text.slice(end, end + CONTEXT_LENGTH),
+      prefix: index.text.slice(prefixFrom, start),
+      suffix: index.text.slice(end, suffixUntil),
       heading: heading?.id ?? null,
       offset: start - (heading?.start ?? 0)
     },

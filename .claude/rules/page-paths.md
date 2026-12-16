@@ -22,6 +22,14 @@ frontend's `helpers/pagePaths.js`), at most
 something in a URL, a file system or a git pathspec is allowed, which is why a path can be
 concatenated into a link or a file path without escaping.
 
+- **A whole page path is at most `MAX_PAGE_PATH_LENGTH` (255) characters**, counted as Postgres
+  counts a `varchar` (`pathLength`: an emoji is one), because `pages.path` and every column it is
+  copied into are `varchar(255)`. `pagePathToWrite` refuses a longer one (`pagePathTooLong`), and a
+  folder rename, move or copy asks `tree.assertPagePathsFit` before writing anything, since it decides
+  the path of every page under it. `resolveLink` records no link whose target is longer — no page can
+  be there, and an asset that is (the file tree has no such limit) goes untracked rather than failing
+  the save. An import that builds paths itself fits them in the browser (Confluence's `buildPlan`).
+
 - **Written and looked up are two different normalizations.** `normalizeNewPagePath` is for a path
   being written (create, move, folder create or rename): it turns every run of spaces, underscores
   and hyphens into a single hyphen, then drops any hyphen left at either end of a segment.
