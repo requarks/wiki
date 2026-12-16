@@ -740,6 +740,7 @@ export interface ModulePropDefinition {
   enumDisplay?: string
   multiline?: boolean
   sensitive?: boolean
+  credentialScope?: boolean
   readOnly?: boolean
   localPath?: ModuleLocalPathScope
   git?: ModuleGitValue
@@ -760,6 +761,13 @@ export interface ModuleProp {
   enumDisplay: string
   multiline: boolean
   sensitive: boolean
+  /**
+   * This prop says what the module's credentials are presented to: the host, or the repository on it. A stored secret is kept only for the destination it was entered for, so a patch
+   * changing one of these drops every sensitive prop it does not set again — otherwise whoever may
+   * edit the target but was never shown its password could point the target at a server of their
+   * own and have the next sync deliver the password there. See `storage.buildConfig`.
+   */
+  credentialScope: boolean
   /** Shown but not editable — the module declares something this server cannot currently change. */
   readOnly: boolean
   /** Null unless this prop holds a path on this server. See `ModuleLocalPathScope`. */
@@ -807,6 +815,15 @@ export const SENSITIVE_MASK = '••••••••'
  */
 export function isSensitiveMask(prop: ModuleProp, value: unknown): boolean {
   return prop.sensitive && value === SENSITIVE_MASK
+}
+
+/**
+ * Whether a prop is in use under a given config, i.e. whether every one of its `if` conditions holds.
+ * The server-side half of the admin area's `configIfCheck`, which hides a prop whose conditions do
+ * not hold.
+ */
+export function modulePropApplies(prop: ModuleProp, config: Record<string, any>): boolean {
+  return (prop.if as Array<{ key: string; eq: unknown }>).every((c) => config[c?.key] === c?.eq)
 }
 
 /**
@@ -906,6 +923,7 @@ export function parseModuleProps(
       enumDisplay: def.enumDisplay || 'select',
       multiline: def.multiline || false,
       sensitive: def.sensitive || false,
+      credentialScope: def.credentialScope || false,
       readOnly: def.readOnly || false,
       localPath: def.localPath ?? null,
       git: def.git ?? null,

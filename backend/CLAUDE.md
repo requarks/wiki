@@ -186,6 +186,13 @@ Conventions established during the conversion, worth following in new code:
   skip this: the secret still ends up in a browser, a cache and a screen share. Both module-prop
   surfaces do it — storage targets (`api/storage.ts`) and authentication strategies
   (`withoutSecrets` in `api/authentication.ts`) — so a new one is expected to as well.
+- **The mask keeps a secret only for the destination it was entered for.** A prop that decides
+  where a credential is sent declares `credentialScope: true`, and changing it drops the stored
+  secrets rather than keeping them — otherwise a delegated administrator who was never shown a
+  password re-points the module at their own server and is sent it. Storage enforces it (see
+  [Storage targets](../.claude/rules/storage.md)); authentication strategies take `manage:system`,
+  which can already grant itself everything, so they do not. A new module-prop surface open to a
+  delegable permission has to.
 - **Dates use the native `Temporal` API.** `Temporal` is a global in Node 26 and is typed by the TS 7
   lib, so it needs no import. Four things to know:
   - `Temporal.Instant` accepts **exact time units only** — `add({ days: 1 })` throws. Since these are

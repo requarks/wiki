@@ -683,7 +683,7 @@ const route = useRoute()
 
 // I18N
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 // META
 
@@ -983,13 +983,14 @@ function buildConfigEditor(props, values) {
       ...prop,
       value: values?.[key] ?? prop.default,
       /*
-        What the server sent, kept only for a sensitive prop.
+        What the server sent, kept only for a sensitive prop and a `credentialScope` one.
 
         The server never sends a stored secret back — the field arrives holding a mask instead — so
         this is how the form tells a value that is still the server's from one somebody has typed.
-        See `selectStoredSecret`.
+        See `selectStoredSecret`. For a prop saying where the credentials go, it is how the form
+        tells that the target is being pointed somewhere else. See `secretsLeftBehind`.
       */
-      ...(prop.sensitive && { stored: values?.[key] ?? prop.default }),
+      ...((prop.sensitive || prop.credentialScope) && { stored: values?.[key] ?? prop.default }),
       ...(prop.enum && {
         enum: prop.enum.map((entry) => {
           const [value, label] = entry.split('|')
@@ -1118,6 +1119,102 @@ function configIfCheck(ifs) {
 }
 
 /**
+ * Whether a prop is shown on a given target — `configIfCheck` for any target, not only the one open.
+ */
+function propApplies(tgt, cfg) {
+  return (cfg.if ?? []).every((s) => tgt.config[s.key]?.value === s.eq)
+}
+
+/**
+ * Whether a field still holds what the server sent. Compared as `payloadFor` will send it, so a port
+ * typed back as the same number is not a change.
+ */
+function isAsLoaded(cfg) {
+  return cfg.type === 'number' ? Number(cfg.value) === Number(cfg.stored) : cfg.value === cfg.stored
+}
+
+/**
+ * The targets this save points somewhere else while leaving a stored secret as the mask.
+ *
+ * The server keeps a stored secret only for the destination it was entered for: once a
+ * `credentialScope` prop changes (git's Repository URI, an SFTP host or port, an S3 endpoint), a
+ * secret in use has to be typed again or emptied, and a save sending the mask for one is refused.
+ * Asking first turns that refusal into a choice made before anything is sent.
+ *
+ * `hidden` are the secrets the target's other settings no longer show — a password left on a target
+ * switched to SSH keys. The server drops those without asking, since nobody can see the field to
+ * empty it, and so does the form once the save has gone through.
+ */
+function secretsLeftBehind() {
+  const found = []
+  for (const tgt of state.targets) {
+    const props = Object.values(tgt.config ?? {})
+    const moved = props.filter((cfg) => cfg.credentialScope && !cfg.readOnly && !isAsLoaded(cfg))
+    if (moved.length < 1) {
+      continue
+    }
+    const masked = props.filter(
+      (cfg) => cfg.sensitive && !cfg.readOnly && cfg.stored && cfg.value === cfg.stored
+    )
+    found.push({
+      target: tgt,
+      moved,
+      shown: masked.filter((cfg) => propApplies(tgt, cfg)),
+      hidden: masked.filter((cfg) => !propApplies(tgt, cfg))
+    })
+  }
+  return found
+}
+
+/**
+ * Ask whether to save without the secrets a re-pointed target would lose, or go back and enter them.
+ *
+ * Resolves true to go on, having emptied those fields so that the save removes them rather than
+ * being refused. Going back opens the first such target, where the fields are.
+ */
+function confirmSecretsLeftBehind(found) {
+  const asking = found.filter((item) => item.shown.length > 0)
+  if (asking.length < 1) {
+    return Promise.resolve(true)
+  }
+  const list = new Intl.ListFormat(locale.value, { type: 'conjunction' })
+  return new Promise((resolve) => {
+    confirm({
+      title: t('admin.storage.credentialScopeTitle'),
+      icon: 'la:key',
+      message: [
+        ...asking.map((item) =>
+          t('admin.storage.credentialScopeChanged', {
+            target: item.target.title,
+            fields: list.format(item.moved.map((cfg) => cfg.title)),
+            secrets: list.format(item.shown.map((cfg) => cfg.title))
+          })
+        ),
+        t('admin.storage.credentialScopeExplain')
+      ],
+      cancel: true,
+      persistent: true,
+      color: 'negative',
+      okLabel: t('admin.storage.credentialScopeContinue'),
+      cancelLabel: t('admin.storage.credentialScopeBack')
+    })
+      .onOk(() => {
+        for (const item of asking) {
+          for (const cfg of item.shown) {
+            cfg.value = ''
+          }
+        }
+        resolve(true)
+      })
+      .onCancel(() => {
+        state.displayMode = 'targets'
+        router.push(`/_admin/${adminStore.currentSiteId}/storage/${asking[0].target.id}`)
+        resolve(false)
+      })
+  })
+}
+
+/**
  * A target as the API expects it. Read-only props are left out: the server keeps whatever is stored
  * for them, so sending them back would be pretending they can be set.
  */
@@ -1158,6 +1255,10 @@ function payloadFor(tgt) {
  * enabled by a write that never landed.
  */
 async function save() {
+  const leftBehind = secretsLeftBehind()
+  if (!(await confirmSecretsLeftBehind(leftBehind))) {
+    return false
+  }
   let saved = false
   state.loading++
   loading.show()
@@ -1180,6 +1281,21 @@ async function save() {
     // -> The form is now what the server has, so the status and actions cards may report it
     for (const tgt of state.targets) {
       tgt.saved = savedSnapshot(tgt)
+    }
+    // -> Where the credentials go is now what the server has, and so is the loss of whatever secret
+    //    was not entered again for it: those emptied on the way out, and the hidden ones the server
+    //    dropped, which are emptied here too or a field brought back into view would show dots over
+    //    nothing
+    for (const { target, shown, hidden } of leftBehind) {
+      for (const cfg of [...shown, ...hidden]) {
+        cfg.value = ''
+        cfg.stored = ''
+      }
+      for (const cfg of Object.values(target.config)) {
+        if (cfg.credentialScope) {
+          cfg.stored = cfg.value
+        }
+      }
     }
     notify({
       type: 'positive',

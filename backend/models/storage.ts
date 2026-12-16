@@ -10,6 +10,7 @@ import {
   dataPathSegments,
   INTERNAL_DATA_DIRS,
   isSensitiveMask,
+  modulePropApplies,
   parseModuleProps,
   resolveLocalPath
 } from '../helpers/common.ts'
@@ -894,6 +895,17 @@ class Storage {
    * value the client was handed in place of the secret, so sending it back says "unchanged" and
    * storing it would overwrite the credential with a row of dots. An empty string is not the mask
    * and does clear it.
+   *
+   * **Except where the target is being pointed somewhere else.** A stored secret is kept only for the
+   * destination it was entered for: when the patch changes a `credentialScope` prop (git's
+   * Repository URI, an SFTP host or port, an S3 endpoint), every sensitive prop it does not
+   * set again — sent back as the mask or left out — is dropped rather than kept. Otherwise whoever
+   * holds `manage:storage` could re-point a target an administrator set up at a server of their own,
+   * leave the password as the mask, and have the next sync hand it over: a git remote asks for basic
+   * auth and is sent the token, an SSH server is sent the password. `validateConfig` refuses such a
+   * patch while the secret is in use, so in practice what is dropped here is a secret the target's
+   * other settings no longer show (a password left behind on a target switched to SSH keys), which
+   * would otherwise be carried to the new destination and switched back on there.
    */
   buildConfig(
     moduleKey: string,
@@ -901,14 +913,41 @@ class Storage {
     existing: Record<string, any> = {}
   ): Record<string, any> {
     const props = this.getDefinition(moduleKey)?.props ?? {}
+    const rescoped = this.changedCredentialScope(props, incoming, existing).length > 0
     const config: Record<string, any> = {}
     for (const [key, prop] of Object.entries(props)) {
       const current = existing[key] !== undefined ? existing[key] : prop.default
-      const keep =
-        prop.readOnly || incoming[key] === undefined || isSensitiveMask(prop, incoming[key])
-      config[key] = keep ? current : incoming[key]
+      if (prop.readOnly) {
+        config[key] = current
+      } else if (incoming[key] === undefined || isSensitiveMask(prop, incoming[key])) {
+        config[key] = prop.sensitive && rescoped ? prop.default : current
+      } else {
+        config[key] = incoming[key]
+      }
     }
     return config
+  }
+
+  /**
+   * The `credentialScope` props a patch changes: those that say what the target's credentials are
+   * presented to. Compared with the stored value as written, so a URL respelled counts as changed —
+   * the cost of that is a password typed again, and the cost of a lenient comparison would be
+   * deciding which two spellings reach the same server.
+   */
+  changedCredentialScope(
+    props: Record<string, ModuleProp>,
+    incoming: Record<string, any>,
+    existing: Record<string, any>
+  ): ModuleProp[] {
+    return Object.entries(props)
+      .filter(([key, prop]) => {
+        if (!prop.credentialScope || prop.readOnly || incoming[key] === undefined) {
+          return false
+        }
+        const current = existing[key] !== undefined ? existing[key] : prop.default
+        return incoming[key] !== current
+      })
+      .map(([, prop]) => prop)
   }
 
   /**
@@ -1179,6 +1218,30 @@ class Storage {
           if (prop.pattern && !new RegExp(`^(?:${prop.pattern})$`).test(value)) {
             return `"${value}" is not a valid ${prop.title}. ${prop.hint}`.trim()
           }
+      }
+    }
+    // -> A secret in use on a target being pointed elsewhere has to be entered again, or emptied:
+    //    `buildConfig` would drop it, and a save that answers OK and then fails every sync is no way
+    //    to find that out. One the target's settings no longer show is dropped without asking, since
+    //    nobody could see the field to empty it
+    const stored = options.stored
+    const moved = stored ? this.changedCredentialScope(props, incoming, stored) : []
+    if (stored && moved.length > 0) {
+      const config = this.buildConfig(moduleKey, incoming, stored)
+      for (const [key, prop] of Object.entries(props)) {
+        const value = incoming[key]
+        const kept = value === undefined || isSensitiveMask(prop, value)
+        if (
+          prop.sensitive &&
+          !prop.readOnly &&
+          kept &&
+          typeof stored[key] === 'string' &&
+          stored[key].length > 0 &&
+          modulePropApplies(prop, config)
+        ) {
+          const titles = moved.map((p) => p.title).join(' and ')
+          return `${prop.title} has to be entered again, because the ${titles} changed: a stored credential is only kept for the destination it was entered for. Enter it again, or empty the field to remove it.`
+        }
       }
     }
     return null

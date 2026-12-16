@@ -16,6 +16,7 @@ props:
     icon: 3d-touch
     pattern: '(?:[a-z0-9]{3,24})?'
     order: 1
+    credentialScope: true
   accountKey:
     type: String
     title: Account Access Key

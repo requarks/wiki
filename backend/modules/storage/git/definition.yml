@@ -26,6 +26,7 @@ props:
     icon: dns
     order: 2
     git: remote
+    credentialScope: true
   branch:
     type: String
     default: 'main'

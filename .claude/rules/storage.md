@@ -429,6 +429,35 @@ and read per operation (`security.storagePolicy()`):
   Anything new the wiki writes under the data directory is built with `internalDataPath` into one of
   `INTERNAL_DATA_DIRS`, or goes on that list.
 
+**A stored secret is kept only for the destination it was entered for.** The mask a `sensitive`
+prop reads as means "unchanged" on a save, and on its own it would mean that whatever else changed —
+so `manage:storage`, which is never shown a password, could point a target an administrator set up
+at a server of its own, leave the password as the mask, and be sent it by the next sync (a git
+remote answering 401 gets the token as basic auth; an SSH server gets the password). A prop that
+says what the credentials are presented to declares `credentialScope: true` — git's `repoUrl`,
+SFTP's `host` and `port`, S3's `endpoint`, Azure's `accountName` (GCS has none: it only ever talks
+to Google) — and a patch changing one (`storage.changedCredentialScope`, compared as written):
+
+- **is refused** by `validateConfig` while a sensitive prop that is in use under the new config
+  (its `if` conditions hold, `modulePropApplies`) and has a stored value comes as the mask or not at
+  all. Enter it again, or empty it.
+- **drops** in `buildConfig` every sensitive prop it does not set again, which after the check above
+  is only a secret the form no longer shows — a password left on a target switched to SSH keys.
+  Kept, it would travel to the new destination and be switched back on there.
+
+The admin area asks before it gets that refusal: on Apply (and on the enable toggle, which saves the
+same way), `secretsLeftBehind` in `AdminStorage.vue` finds every target whose scope fields differ
+from what was loaded while a secret it shows still holds the mask, and offers **Go Back**, which opens
+that target, or **Save Anyway**, which empties those secrets so the save removes them.
+
+Git's whole `repoUrl` is scope, the repository as well as the host, because a token usually reaches
+more than the one repository it was entered for and Import Everything would read another one in.
+A bucket or container is NOT scope, as an accepted risk: the object stores' keys sign requests
+rather than being sent, so another bucket the same keys reach is the most a re-pointed target gets
+— written to by Export Everything, read for files at the wiki's own paths — and re-entering a key
+to move a bucket was judged the larger cost. A new prop that decides where a credential is SENT
+declares the flag.
+
 **A git remote is always on another machine**, for every caller: `storage.checkGitRemote` refuses
 anything but an `https://`, `http://`, `ssh://` or `git://` URL, or `user@host:path` — never a path, a
 `file://` URL, a remote helper (`ext::`, `fd::`) or another scheme — and checks a stored value too

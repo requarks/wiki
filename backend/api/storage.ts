@@ -23,7 +23,9 @@ async function routes(app: FastifyInstance) {
           modules are installed with the wiki and this only says which of them this site uses.
 
           Credentials are not what makes it `manage:system` either, because they never come back:
-          every `sensitive` prop is masked on the way out, here and in `PUT` below.
+          every `sensitive` prop is masked on the way out, here and in `PUT` below. Nor can they be
+          sent somewhere else: a stored secret is kept only while the target's `credentialScope`
+          props (its host, or the repository on it) stay as they were — see `storage.buildConfig`.
         */
         permissions: ['manage:storage']
       },

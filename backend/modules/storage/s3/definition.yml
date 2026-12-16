@@ -15,6 +15,7 @@ props:
     hint: Leave empty for AWS S3. Otherwise the full URL of the service, e.g. https://<account>.r2.cloudflarestorage.com for Cloudflare R2, https://nyc3.digitaloceanspaces.com for DigitalOcean Spaces. A server on a private network or on this machine (e.g. MinIO) is reachable only while "Allow Private IPs as Targets" and "Allow Loopback IPs as Targets" under Admin → Security → Storage allow it; a cloud metadata address never is. Must stay empty while this target uses local credentials.
     icon: dns
     order: 1
+    credentialScope: true
   region:
     type: String
     title: Region
