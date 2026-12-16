@@ -12,7 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      changelog: ${{ steps.changelog.outputs.changes }}
+      meta: ${{ steps.meta.outputs.json }}
+      labels: ${{ steps.meta.outputs.labels }}
 
     steps:
       - uses: actions/checkout@v7
@@ -50,10 +54,11 @@ jobs:
           echo "REL_VERSION=${LATEST_TAG}-dev.${GITHUB_SHA::7}" >> $GITHUB_ENV
 
       - name: Set Version
+        id: version
         run: |
           yq -iP '.version = strenv(REL_VERSION)' backend/package.json -o json
           yq -iP '.version = strenv(REL_VERSION)' frontend/package.json -o json
-          yq -i '.version = strenv(REL_VERSION) | .appVersion = strenv(REL_VERSION)' dev/chart/Chart.yaml
+          echo "version=${REL_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Create Draft Release
         if: github.event_name == 'workflow_dispatch'
@@ -105,11 +110,36 @@ jobs:
           npm run build
 
       # ---------------------------------------------------
-      # BUILD CONTAINER IMAGES
+      # PACKAGE BUILD TARBALL
       # ---------------------------------------------------
+      # Also the input of the image builds below: it holds the built assets and blocks and the
+      # version-stamped backend, so each architecture builds the same files without redoing the work.
+      - name: Prepare build archive
+        run: |
+          mkdir -p _dist/blocks
+          cp -R assets _dist/assets
+          cp -R blocks/compiled _dist/blocks/compiled
+          cp -R backend _dist/backend
+          cp LICENSE _dist/LICENSE
+          cp config.sample.yml _dist/config.sample.yml
+          find ./_dist/ -printf "%P\n" | tar -czf wiki-js.tar.gz --no-recursion -C ./_dist/ -T -
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build
+          path: wiki-js.tar.gz
+
+      # ---------------------------------------------------
+      # CONTAINER IMAGE METADATA
+      # ---------------------------------------------------
+      # Computed once here and handed to both image jobs: the per-architecture builds take the labels
+      # and the manifest annotations, the merge takes the tags and the index annotations.
       - name: Generate Docker Meta
         id: meta
         uses: docker/metadata-action@v6
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
           flavor: |
             latest=false
@@ -129,6 +159,54 @@ jobs:
             org.opencontainers.image.description=Wiki.js - Next Generation Open Source Wiki
             org.opencontainers.image.documentation=https://docs.js.wiki
 
+  # ---------------------------------------------------
+  # BUILD CONTAINER IMAGES
+  # ---------------------------------------------------
+  # Each architecture is built on a runner of its own architecture. Building arm64 under QEMU on an
+  # x64 runner failed intermittently: node, emulated, died of SIGILL (exit code 132) part-way
+  # through `npm ci`, and the emulated build could only check the browser's binary format instead of
+  # launching it. Natively, both builds run the Dockerfile's real render check.
+  #
+  # Each pushes its image by digest only; the merge job below puts the tags on the pair.
+  docker:
+    name: Docker (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download Build Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: build
+
+      - name: Extract Build Artifact
+        run: |
+          tar -xzf wiki-js.tar.gz
+          rm wiki-js.tar.gz
+
+      - name: Select Manifest Annotations
+        id: annotations
+        env:
+          META: ${{ needs.build.outputs.meta }}
+        run: |
+          {
+            echo 'list<<EOF'
+            jq -r '.annotations[] | select(startswith("manifest:"))' <<< "$META"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v4
         with:
@@ -145,26 +223,119 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build and push Docker images
+      - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
           file: dev/build/Dockerfile
-          push: true
-          platforms: linux/amd64,linux/arm64
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          annotations: ${{ steps.meta.outputs.annotations }}
+          platforms: linux/${{ matrix.arch }}
+          tags: |
+            requarks/wiki
+            ghcr.io/requarks/wiki
+          labels: ${{ needs.build.outputs.labels }}
+          annotations: ${{ steps.annotations.outputs.list }}
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  docker-merge:
+    name: Docker (multi-platform)
+    needs: [build, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to DockerHub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Create and push multi-platform images
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          META: ${{ needs.build.outputs.meta }}
+        run: |
+          mapfile -t DIGESTS < <(ls)
+          test "${#DIGESTS[@]}" -eq 2
+          mapfile -t ANNOTATIONS < <(jq -r '.annotations[] | select(startswith("index:"))' <<< "$META")
+          for IMAGE in requarks/wiki ghcr.io/requarks/wiki; do
+            ARGS=()
+            for ANNOTATION in "${ANNOTATIONS[@]}"; do ARGS+=(--annotation "$ANNOTATION"); done
+            mapfile -t TAGS < <(jq -r --arg image "$IMAGE" '.tags[] | select(startswith($image + ":"))' <<< "$META")
+            test "${#TAGS[@]}" -gt 0
+            for TAG in "${TAGS[@]}"; do ARGS+=(--tag "$TAG"); done
+            for DIGEST in "${DIGESTS[@]}"; do ARGS+=("${IMAGE}@sha256:${DIGEST}"); done
+            docker buildx imagetools create "${ARGS[@]}"
+            docker buildx imagetools inspect "${TAGS[0]}"
+          done
+
+  # ---------------------------------------------------
+  # RELEASE (manual runs only)
+  # ---------------------------------------------------
+  release:
+    name: Release
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build, docker-merge]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      REL_VERSION: ${{ needs.build.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js environment
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
 
       # ---------------------------------------------------
       # BUILD HELM/OCI CHARTS
       # ---------------------------------------------------
+      - name: Set Chart Version
+        run: |
+          yq -i '.version = strenv(REL_VERSION) | .appVersion = strenv(REL_VERSION)' dev/chart/Chart.yaml
+
       - name: Set up Helm
-        if: github.event_name == 'workflow_dispatch'
         uses: azure/setup-helm@v5
 
       - name: Package and push Helm chart
-        if: github.event_name == 'workflow_dispatch'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -174,29 +345,14 @@ jobs:
           helm push "_chart/wiki-${REL_VERSION}.tgz" oci://ghcr.io/requarks/charts
 
       # ---------------------------------------------------
-      # PACKAGE BUILD TARBALL
-      # ---------------------------------------------------
-      - name: Prepare build archive
-        run: |
-          mkdir -p _dist/blocks
-          cp -R assets _dist/assets
-          cp -R blocks/compiled _dist/blocks/compiled
-          cp -R backend _dist/backend
-          cp LICENSE _dist/LICENSE
-          cp config.sample.yml _dist/config.sample.yml
-          find ./_dist/ -printf "%P\n" | tar -czf wiki-js.tar.gz --no-recursion -C ./_dist/ -T -
-
-      - name: Upload Build Artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: build
-          path: wiki-js.tar.gz
-
-      # ---------------------------------------------------
       # FINALIZE RELEASE
       # ---------------------------------------------------
+      - name: Download Build Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: build
+
       - name: Finalize Release
-        if: github.event_name == 'workflow_dispatch'
         uses: ncipollo/release-action@v1.21.0
         with:
           allowUpdates: true
@@ -204,7 +360,7 @@ jobs:
           draft: false
           tag: ${{ env.REL_VERSION }}
           name: ${{ env.REL_VERSION }}
-          body: ${{ steps.changelog.outputs.changes }}
+          body: ${{ needs.build.outputs.changelog }}
           artifacts: "wiki-js.tar.gz"
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -212,22 +368,18 @@ jobs:
       # NOTIFY
       # ---------------------------------------------------
       - name: Notify Telegram Channel
-        if: github.event_name == 'workflow_dispatch'
         env:
           TELEGRAM_TO: ${{ secrets.TELEGRAM_TO }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         run: node dev/ci/notify-telegram.js
 
       - name: Notify Discord Channel
-        if: github.event_name == 'workflow_dispatch'
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: node dev/ci/notify-discord.js
 
       - name: Notify Bluesky
-        if: github.event_name == 'workflow_dispatch'
         env:
           BSKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
           BSKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
         run: node dev/ci/notify-bluesky.js
-
