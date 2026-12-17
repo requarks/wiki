@@ -1006,6 +1006,18 @@
     vertical-align: -0.1em;
 
     /*
+      Enabled only in an editor's preview, where clicking one ticks the source (see
+      `composables/previewTaskLists.js`). A page's boxes stay disabled, so none of this reaches one.
+    */
+    &:enabled {
+      cursor: pointer;
+
+      &:not(:checked):hover {
+        border-color: var(--content-tick);
+      }
+    }
+
+    /*
       A done item: a filled box with the tick laid over it. White in both themes -- the dark theme
       lightens the box rather than the tick, so this one mark works on either.
     */

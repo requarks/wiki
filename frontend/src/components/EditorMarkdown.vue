@@ -416,6 +416,7 @@ import {
 import { dialog } from '@/composables/dialog'
 import { useEditorPanes } from '@/composables/editorPanes'
 import { usePreviewScrollSync } from '@/composables/previewScrollSync'
+import { usePreviewTaskLists } from '@/composables/previewTaskLists'
 import { useFenceCompletions } from '@/composables/fenceCompletions'
 import { useLinkCompletions } from '@/composables/linkCompletions'
 import { useBlockFolding } from '@/composables/blockFolding'
@@ -702,6 +703,13 @@ const previewScrollSync = usePreviewScrollSync({
   isEnabled: () => panes.previewScrollSync && panes.previewShown,
   // -> The panel the caret is written in has to be open before there is anything of it to show
   beforeReveal: () => syncPreviewTabs()
+})
+
+/** Task list boxes in the preview that tick the source. See `usePreviewTaskLists`. */
+const previewTaskLists = usePreviewTaskLists({
+  getEditor: () => editor,
+  previewRef: editorPreviewContainerRef,
+  syntax: 'markdown'
 })
 
 const state = reactive({
@@ -1898,8 +1906,9 @@ function processContent(newContent) {
       */
       commonStore.loadBlocks([...pendingTags]).then(syncPreviewTabs)
     }
-    // -> The render was just replaced, so the copy buttons went with it
+    // -> The render was just replaced, so the copy buttons and the enabled task boxes went with it
     enhanceRenderedContent(container)
+    previewTaskLists.rendered()
   })
 }
 
