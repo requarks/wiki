@@ -46,8 +46,9 @@
           and `@new-page` closes this menu once the submenu has acted: the editor opens behind it
           otherwise, with the menu still floating over it.
         -->
-        <!-- -> To whoever may write pages or create live notes, as the wide header's button is -->
-        <w-item v-if="userStore.can(`write:pages`) || liveNoteStore.canCreate" clickable>
+        <!-- -> To whoever may write pages or create live notes, as the wide header's button is, and
+                like it never while an editor is open -->
+        <w-item v-if="canCreate" clickable>
           <w-item-section avatar>
             <w-icon name="la:plus-circle" class="text-blue-4" />
           </w-item-section>
@@ -129,12 +130,13 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
 import { useAppearanceCycle } from '@/composables/appearance'
 import { loginLocationFrom } from '@/helpers/loginRedirect'
+import { useEditorStore } from '@/stores/editor'
 import { useLiveNoteStore } from '@/stores/liveNote'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useUserStore } from '@/stores/user'
@@ -152,6 +154,7 @@ import PageNewMenu from '@/components/PageNewMenu.vue'
 
 // STORES
 
+const editorStore = useEditorStore()
 const liveNoteStore = useLiveNoteStore()
 const userStore = useUserStore()
 const notificationsStore = useNotificationsStore()
@@ -171,6 +174,13 @@ const {
   label: appearanceLabel,
   cycle: cycleAppearance
 } = useAppearanceCycle()
+
+// COMPUTED
+
+/** The Create row, on the same answer as the wide header's New button -- see `canCreate` in `HeaderNav`. */
+const canCreate = computed(
+  () => !editorStore.isActive && (userStore.can('write:pages') || liveNoteStore.canCreate)
+)
 
 // REFS
 

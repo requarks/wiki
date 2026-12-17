@@ -156,9 +156,16 @@ const { createLiveNote } = useNewLiveNote()
  */
 const notesOnly = computed(() => props.offerLiveNote && !userStore.can('write:pages'))
 
-/** What this menu actually offers: the site's editors, narrowed by `only` where one was given. */
+/**
+ * What this menu actually offers: the site's editors, narrowed by `only` where one was given.
+ *
+ * None while an editor is open. Starting a page from inside one reused the open editor, which kept
+ * the page it was holding -- its text, its collaborative room -- so a new page is started from a
+ * page instead. The header hides its New button then; this covers the file manager's, opened from
+ * the editor to insert an asset, which is left with New Folder.
+ */
 const offeredEditors = computed(() => {
-  if (notesOnly.value) {
+  if (notesOnly.value || editorStore.isActive) {
     return []
   }
   return props.only.length > 0
@@ -172,7 +179,9 @@ const offeredEditors = computed(() => {
  * (and collaborative editing with them), and never for a guest. The answer is fetched by the header
  * that opens this menu (`HeaderNav`), which shows its button on it.
  */
-const offersLiveNote = computed(() => props.offerLiveNote && liveNoteStore.canCreate)
+const offersLiveNote = computed(
+  () => props.offerLiveNote && liveNoteStore.canCreate && !editorStore.isActive
+)
 
 /**
  * Everything the menu lists, in order: the editors on offer, with New Live Note after New Blog and New

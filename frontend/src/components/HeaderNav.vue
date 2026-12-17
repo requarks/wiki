@@ -270,8 +270,13 @@ const isActionsCollapsed = computed(() => !isAtLeast900.value)
 /**
  * Whether the New button is shown: to somebody who may write pages somewhere, or create live notes
  * here. A notes-only user gets a menu holding New Live Note and nothing else -- see `PageNewMenu`.
+ *
+ * Never while an editor is open: one page is written at a time, so a new one is started from a page
+ * and not from inside another one's editor -- see `PageNewMenu`.
  */
-const canCreate = computed(() => userStore.can('write:pages') || liveNoteStore.canCreate)
+const canCreate = computed(
+  () => !editorStore.isActive && (userStore.can('write:pages') || liveNoteStore.canCreate)
+)
 
 // WATCHERS
 
