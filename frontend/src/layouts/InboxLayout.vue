@@ -292,6 +292,9 @@ $nav-shrink-max: 1199.98px;
 
   .w-page {
     flex: 1 1;
+    // -> A flex item is never narrower than its content by default, so a line that does not wrap (an
+    //    inbox excerpt, a long path) would widen the page past the card and push its header off it
+    min-width: 0;
 
     @at-root .body--light & {
       border-left: 1px solid #fff;
