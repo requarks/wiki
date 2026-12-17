@@ -120,6 +120,17 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  /**
+   * Places the panel as a field's dropdown: below the trigger, or above it where there is more room
+   * there, capped in height and never taller than the room on that side -- so it never covers the
+   * trigger, which a field being typed into cannot afford. The side is kept for as long as the panel
+   * stays open, so a list that grows or shrinks under it does not jump across the trigger.
+   * `anchor` / `self` are ignored; `offset[1]` is the gap between the two.
+   */
+  dropdown: {
+    type: Boolean,
+    default: false
+  },
   /** Caps the panel width, so a long option does not stretch the menu across the screen. */
   maxWidth: {
     type: String,
@@ -164,6 +175,13 @@ let triggerEl = null
 let pointerRect = null
 /** `anchor` / `self` for this opening only, from `showFrom`; the props otherwise. */
 let placement = null
+/** With `dropdown`, the side the panel opened on: `below` or `above`, kept until it closes. */
+let dropdownSide = null
+
+/** The most a `dropdown` panel grows to: room for about eight options, so it reads as a list. */
+const DROPDOWN_MAX_HEIGHT = 320
+/** Kept clear between a panel and the viewport's edge. */
+const VIEWPORT_MARGIN = 8
 
 // -> `modelValue` is opt-in: null means uncontrolled, so only mirror it when actually provided
 const isControlled = () => props.modelValue !== null
@@ -178,11 +196,15 @@ async function reposition() {
   if (props.fit) {
     floatEl.value.style.minWidth = `${triggerEl.offsetWidth}px`
   }
-  // -> Never let a long menu run off the bottom; it scrolls internally instead
-  floatEl.value.style.maxHeight = `${window.innerHeight - 32}px`
   if (props.maxWidth) {
     floatEl.value.style.maxWidth = props.maxWidth
   }
+  if (props.dropdown) {
+    placeAsDropdown(rect)
+    return
+  }
+  // -> Never let a long menu run off the bottom; it scrolls internally instead
+  floatEl.value.style.maxHeight = `${window.innerHeight - 32}px`
 
   const { left, top } = anchoredPosition(
     rect,
@@ -193,6 +215,32 @@ async function reposition() {
       offset: props.offset
     }
   )
+  floatStyle.value = { left: `${left}px`, top: `${top}px` }
+}
+
+/** `reposition` for a `dropdown` panel: beside the trigger, never over it. */
+function placeAsDropdown(rect) {
+  const el = floatEl.value
+  const gap = props.offset[1] ?? 0
+  const roomBelow = window.innerHeight - rect.bottom - gap - VIEWPORT_MARGIN
+  const roomAbove = rect.top - gap - VIEWPORT_MARGIN
+
+  // -> Measured at the cap first: the height it WANTS decides which side it opens on
+  el.style.maxHeight = `${DROPDOWN_MAX_HEIGHT}px`
+  if (!dropdownSide) {
+    dropdownSide = el.offsetHeight <= roomBelow || roomBelow >= roomAbove ? 'below' : 'above'
+  }
+  const room = dropdownSide === 'below' ? roomBelow : roomAbove
+  el.style.maxHeight = `${Math.max(0, Math.min(DROPDOWN_MAX_HEIGHT, room))}px`
+
+  const height = el.offsetHeight
+  const width = el.offsetWidth
+  const maxLeft = window.innerWidth - width - VIEWPORT_MARGIN
+  const left = Math.min(
+    Math.max(VIEWPORT_MARGIN, rect.left + (props.offset[0] ?? 0)),
+    Math.max(VIEWPORT_MARGIN, maxLeft)
+  )
+  const top = dropdownSide === 'below' ? rect.bottom + gap : rect.top - gap - height
   floatStyle.value = { left: `${left}px`, top: `${top}px` }
 }
 
@@ -212,6 +260,7 @@ function hide() {
   shown.value = false
   pointerRect = null
   placement = null
+  dropdownSide = null
   if (isControlled()) {
     emit('update:modelValue', false)
   }
@@ -293,7 +342,9 @@ onMounted(() => {
     span -- and clicking the button's padding, which is outside it, would do nothing.
   */
   const host = placeholderEl.value?.parentElement ?? null
-  triggerEl = host?.closest('button, a, .w-btn, .w-item') ?? host
+  // -> `.w-menu-anchor` for a control that is none of these: a filtering select is a plain <div>, and
+  //    climbing past it reached the whole row it sits in
+  triggerEl = host?.closest('button, a, .w-btn, .w-item, .w-menu-anchor') ?? host
   if (!triggerEl) {
     return
   }

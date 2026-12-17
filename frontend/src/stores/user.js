@@ -92,16 +92,29 @@ function toUserZone(date, timezone) {
 }
 
 /**
- * Render the time part. `hourCycle` rather than `hour12: false`, which some locales render as 24:00
- * where they mean 00:00.
+ * The `toLocaleString` options that write a time the way a 12h/24h preference asks. An empty
+ * preference means "whatever this locale does", so the clock is left to the locale.
+ *
+ * `hourCycle` rather than `hour12: false`, which some locales render as 24:00 where they mean 00:00.
+ *
+ * @param timeFormat `12h`, `24h`, or an empty string for the locale's own clock.
+ */
+export function timeFormatOptions(timeFormat) {
+  switch (timeFormat) {
+    case '24h':
+      return { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+    case '12h':
+      return { hour: 'numeric', minute: '2-digit', hour12: true }
+    default:
+      return { hour: 'numeric', minute: '2-digit' }
+  }
+}
+
+/**
+ * Render the time part.
  */
 function formatTimePart(zoned, timeFormat) {
-  return zoned.toLocaleString(
-    undefined,
-    timeFormat === '24h'
-      ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
-      : { hour: 'numeric', minute: '2-digit', hour12: true }
-  )
+  return zoned.toLocaleString(undefined, timeFormatOptions(timeFormat))
 }
 
 export const useUserStore = defineStore('user', {
@@ -119,9 +132,11 @@ export const useUserStore = defineStore('user', {
      * browser. See the locale block in `App.vue`.
      */
     locale: '',
+    // -> Empty for each: this browser's zone and this locale's own formats, which is all a guest ever
+    //    gets (`setToGuest`) and what an account that never chose falls back to
     timezone: '',
-    dateFormat: 'YYYY-MM-DD',
-    timeFormat: '12h',
+    dateFormat: '',
+    timeFormat: '',
     // -> A guest's until `bootstrap` says otherwise, so a signed-out reader's theme is right from the start
     appearance: storedGuestAppearance(),
     cvd: 'none',
@@ -176,9 +191,9 @@ export const useUserStore = defineStore('user', {
         jobTitle: resp.jobTitle || '',
         pronouns: resp.pronouns || '',
         locale: resp.locale || '',
-        timezone: resp.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+        timezone: resp.timezone || '',
         dateFormat: resp.dateFormat || '',
-        timeFormat: resp.timeFormat || '12h',
+        timeFormat: resp.timeFormat || '',
         appearance: resp.appearance || 'site',
         cvd: resp.cvd || 'none',
         reduceMotion: resp.reduceMotion ?? false,
@@ -217,9 +232,11 @@ export const useUserStore = defineStore('user', {
         name: '',
         hasAvatar: false,
         locale: '',
+        // -> Never an account's preferences: a guest reads dates in this browser's zone and this
+        //    locale's own formats
         timezone: '',
-        dateFormat: 'YYYY-MM-DD',
-        timeFormat: '12h',
+        dateFormat: '',
+        timeFormat: '',
         // -> What this browser chose while signed out, which the session it is leaving never touched
         appearance: storedGuestAppearance(),
         cvd: 'none',
@@ -308,7 +325,7 @@ export const useUserStore = defineStore('user', {
     },
     /**
      * Format a moment as this user asked to see it: their date pattern, their 12h/24h choice, and their
-     * time zone. Word order comes from the locale, which is why `t` is passed in.
+     * time zone, each falling back to the locale's or the browser's where they chose none. Word order comes from the locale, which is why `t` is passed in.
      *
      * @param date A `Temporal.Instant`, a `Date`, or a string one can be parsed from — what the API
      *             returns. Nullable columns like `lastLoginAt` are common, so nothing at all formats as

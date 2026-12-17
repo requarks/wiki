@@ -274,10 +274,11 @@ defaults:
       experimental: false
       authDebug: false
       sqlLog: false
+    # Empty for each: the reader's browser zone and their locale's own date and time formats
     userDefaults:
-      timezone: 'America/New_York'
-      dateFormat: 'YYYY-MM-DD'
-      timeFormat: '12h'
+      timezone: ''
+      dateFormat: ''
+      timeFormat: ''
     # System defaults
     channel: NEXT
     cors:

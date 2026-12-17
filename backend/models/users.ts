@@ -763,9 +763,9 @@ class Users {
         prefs: {
           locale,
           // -> Seeded from the instance-wide user defaults, which an administrator can change
-          timezone: WIKI.config.userDefaults?.timezone ?? 'America/New_York',
-          dateFormat: WIKI.config.userDefaults?.dateFormat ?? 'YYYY-MM-DD',
-          timeFormat: WIKI.config.userDefaults?.timeFormat ?? '12h',
+          timezone: WIKI.config.userDefaults?.timezone ?? '',
+          dateFormat: WIKI.config.userDefaults?.dateFormat ?? '',
+          timeFormat: WIKI.config.userDefaults?.timeFormat ?? '',
           appearance: 'site',
           cvd: 'none',
           reduceMotion: false,
@@ -866,11 +866,11 @@ class Users {
       // -> An empty locale means "whatever the site is written in", which is what the mails fall
       //    back to and what the profile page offers as the first choice
       locale: prefs.locale ?? '',
-      // -> An empty time zone / date format means "whatever the client resolves", which is what the
-      //    profile page falls back to
+      // -> An empty time zone / date format / time format means "whatever the client resolves": the
+      //    browser's zone and the locale's own formats, which is what the profile page falls back to
       timezone: prefs.timezone ?? '',
       dateFormat: prefs.dateFormat ?? '',
-      timeFormat: prefs.timeFormat ?? '12h',
+      timeFormat: prefs.timeFormat ?? '',
       appearance: prefs.appearance ?? 'site',
       cvd: prefs.cvd ?? 'none',
       reduceMotion: prefs.reduceMotion ?? false,
@@ -1996,9 +1996,9 @@ class Users {
           pronouns: ''
         },
         prefs: {
-          timezone: 'America/New_York',
-          dateFormat: 'YYYY-MM-DD',
-          timeFormat: '12h',
+          timezone: '',
+          dateFormat: '',
+          timeFormat: '',
           appearance: 'site',
           cvd: 'none',
           reduceMotion: false,
@@ -2017,9 +2017,9 @@ class Users {
         isVerified: true,
         meta: {},
         prefs: {
-          timezone: 'America/New_York',
-          dateFormat: 'YYYY-MM-DD',
-          timeFormat: '12h',
+          timezone: '',
+          dateFormat: '',
+          timeFormat: '',
           appearance: 'site',
           cvd: 'none',
           reduceMotion: false,

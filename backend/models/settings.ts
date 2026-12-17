@@ -193,9 +193,9 @@ class Settings {
       {
         key: 'userDefaults',
         value: {
-          timezone: 'America/New_York',
-          dateFormat: 'YYYY-MM-DD',
-          timeFormat: '12h'
+          timezone: '',
+          dateFormat: '',
+          timeFormat: ''
         }
       }
     ])

@@ -1402,7 +1402,7 @@ async function routes(app: FastifyInstance) {
     async (req, reply) => {
       // -> A bad time zone would break every date the affected users see, and the list of valid
       //    zones is only known at runtime, so it cannot be expressed as a schema enum
-      if (req.body.timezone !== undefined) {
+      if (req.body.timezone !== undefined && req.body.timezone !== '') {
         if (!Intl.supportedValuesOf('timeZone').includes(req.body.timezone)) {
           throw new CustomError(
             'userDefaultsInvalidTimezone',

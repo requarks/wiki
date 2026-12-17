@@ -119,16 +119,30 @@
       <w-item-section>
         <w-item-label>{{ t(`profile.timezone`) }}</w-item-label>
         <w-item-label caption>{{ t(`profile.timezoneHint`) }}</w-item-label>
+        <w-item-label v-if="currentTime" caption class="mt-1 flex items-center">
+          <w-icon class="me-1" name="la:clock" size="xs" />
+          <!-- One span: loose text in a flex row would lose the space before the <strong> -->
+          <i18n-t keypath="profile.timezoneCurrentTime" tag="span">
+            <template #time>
+              <strong>{{ currentTime }}</strong>
+            </template>
+          </i18n-t>
+        </w-item-label>
       </w-item-section>
       <w-item-section>
         <!--
           The virtual-scroll props the previous control took are gone: WSelect renders its options
           directly. The timezone list is the longest in the app and the dropdown scrolls internally,
-          so this trades a few hundred DOM nodes for a much simpler component.
+          so this trades a few hundred DOM nodes for a much simpler component -- and `use-input`
+          lets a city or a continent be typed rather than scrolled to.
         -->
         <w-select
           v-model="state.config.timezone"
           :options="timezones"
+          :no-options-label="t(`profile.timezoneNoResults`)"
+          emit-value
+          map-options
+          use-input
           dense
           options-dense
           hide-bottom-space
@@ -329,12 +343,13 @@ import { notify } from '@/composables/notify'
 
 import { apiErrorMessage } from '@/helpers/apiError'
 import { isValidHandle } from '@/helpers/handles'
+import { timezoneOptions } from '@/helpers/timezones'
 import { loading } from '@/composables/loading'
-import { computed, onMounted, reactive } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 
 import { useAuthConfigStore } from '@/stores/authConfig'
 import { useSiteStore } from '@/stores/site'
-import { useUserStore } from '@/stores/user'
+import { timeFormatOptions, useUserStore } from '@/stores/user'
 
 // STORES
 
@@ -365,7 +380,7 @@ const state = reactive({
     locale: '',
     timezone: '',
     dateFormat: '',
-    timeFormat: '12h',
+    timeFormat: '',
     appearance: 'site',
     cvd: 'none',
     reduceMotion: false,
@@ -403,6 +418,7 @@ const dateFormats = computed(() => [
   { value: 'YYYY/MM/DD', label: 'YYYY/MM/DD' }
 ])
 const timeFormats = computed(() => [
+  { value: '', label: t('profile.localeDefault') },
   { value: '12h', label: t('admin.general.defaultTimeFormat12h') },
   { value: '24h', label: t('admin.general.defaultTimeFormat24h') }
 ])
@@ -422,9 +438,35 @@ const contentTextSizes = computed(() => [
   { value: 'large', label: t('profile.contentTextSizeLarge') },
   { value: 'larger', label: t('profile.contentTextSizeLarger') }
 ])
-const timezones = Intl.supportedValuesOf('timeZone')
+const timezones = computed(() => timezoneOptions(t))
 
 const canEdit = computed(() => authConfigStore.allowProfileEditing)
+
+/** The moment the timezone row's clock is drawn from, ticked by `tickClock`. */
+const now = ref(Temporal.Now.instant())
+let clockTimer = null
+
+/**
+ * The time now in the zone and the 12h/24h format picked above -- not the saved ones, so that the
+ * line previews a choice before it is saved. An empty zone is this browser's, as everywhere else. A
+ * stored zone that no longer exists leaves the line out rather than throwing mid-render.
+ *
+ * Followed by the zone's short name, which is the locale's to give: a letter code where it has one
+ * (EST or EDT for New York in en-US, CET for Paris in en-GB), the UTC offset where it does not
+ * (GMT+9 for Tokyo). No table of codes of our own, which would be right in one language only.
+ */
+const currentTime = computed(() => {
+  try {
+    return now.value
+      .toZonedDateTimeISO(state.config.timezone || Temporal.Now.timeZoneId())
+      .toLocaleString(undefined, {
+        ...timeFormatOptions(state.config.timeFormat),
+        timeZoneName: 'short'
+      })
+  } catch {
+    return ''
+  }
+})
 
 // METHODS
 
@@ -456,10 +498,10 @@ function applyProfile(profile) {
   state.config.jobTitle = profile.jobTitle || ''
   state.config.pronouns = profile.pronouns || ''
   state.config.locale = profile.locale || ''
-  // -> No stored time zone means "whatever the browser resolves"
-  state.config.timezone = profile.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+  // -> Empty means this browser's zone and this locale's formats, and stays empty until one is picked
+  state.config.timezone = profile.timezone || ''
   state.config.dateFormat = profile.dateFormat || ''
-  state.config.timeFormat = profile.timeFormat || '12h'
+  state.config.timeFormat = profile.timeFormat || ''
   state.config.appearance = profile.appearance || 'site'
   state.config.cvd = profile.cvd || 'none'
   state.config.reduceMotion = profile.reduceMotion ?? false
@@ -548,9 +590,23 @@ async function save() {
   loading.hide()
 }
 
+/**
+ * Moves the clock on at each minute boundary, which is the same instant in every zone (none is offset
+ * by part of a minute), so the line turns over when the system clock beside it does.
+ */
+function tickClock() {
+  now.value = Temporal.Now.instant()
+  clockTimer = setTimeout(tickClock, 60000 - (now.value.epochMilliseconds % 60000))
+}
+
 // MOUNTED
 
 onMounted(() => {
   fetchProfile()
+  tickClock()
+})
+
+onUnmounted(() => {
+  clearTimeout(clockTimer)
 })
 </script>

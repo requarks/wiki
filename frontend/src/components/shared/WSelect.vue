@@ -35,7 +35,7 @@
         !useInput && isOpen && activeIndex >= 0 ? optionId(activeIndex) : undefined
       "
       :disabled="useInput ? undefined : isDisabled"
-      class="flex w-full flex-nowrap items-center text-start"
+      class="w-menu-anchor flex w-full flex-nowrap items-center text-start"
       :class="controlClasses"
       @click="onControlClick"
       @keydown="useInput || onKeydown($event)">
@@ -64,7 +64,7 @@
         v-if="useInput"
         :id="selectId"
         ref="input"
-        v-model="query"
+        :value="inputText"
         type="text"
         role="combobox"
         autocomplete="off"
@@ -76,9 +76,10 @@
         :aria-activedescendant="isOpen && activeIndex >= 0 ? optionId(activeIndex) : undefined"
         :disabled="isDisabled"
         :readonly="readonly"
-        :placeholder="showsChips ? '' : placeholder"
+        :placeholder="inputPlaceholder"
         class="w-unstyled w-field-input min-w-8 flex-1 bg-transparent pt-0.5 outline-none"
         @focus="readonly || open(0)"
+        @input="onInput"
         @keydown="onKeydown" />
       <span
         v-else
@@ -124,8 +125,10 @@
         global rule: a scoped one only reaches elements this component renders itself.
       -->
       <w-menu
+        ref="menu"
         v-model="isOpen"
         :dark="dark"
+        :dropdown="useInput"
         fit
         anchor="bottom left"
         self="top left"
@@ -425,6 +428,7 @@ const errorMessage = ref(null)
 /** What has been typed into the filter, when `useInput`. */
 const query = ref('')
 const input = ref(null)
+const menu = ref(null)
 
 // -> A stale filter would otherwise still be narrowing the list the next time the popup opens
 watch(isOpen, (open) => {
@@ -479,6 +483,27 @@ watch(filteredOptions, (options) => {
   if (activeIndex.value >= options.length) {
     activeIndex.value = options.length > 0 ? 0 : -1
   }
+  /*
+    And keep the popup beside the field. It is placed once, as it opens, pushed up as far as a long
+    list needs to stay on screen -- so a list typed down to one option was left hanging where the
+    whole one had put it, a screen away from the field.
+  */
+  if (isOpen.value) {
+    menu.value?.updatePosition()
+  }
+})
+
+/*
+  On a single select, Enter takes the best match for what is typed: the cursor goes to the top of the
+  narrowed list rather than staying wherever the selection was in the whole one.
+*/
+watch(query, (value) => {
+  if (props.create || props.multiple || !props.useInput || !value.trim()) {
+    return
+  }
+  activeIndex.value = filteredOptions.value.length > 0 ? 0 : -1
+  cursorByKeyboard.value = false
+  revealActive()
 })
 
 /*
@@ -531,6 +556,40 @@ const placeholderText = computed(() => props.placeholder || t('common.field.choo
 
 /** Whether the selection is being drawn as chips, which is a different thing from being able to. */
 const showsChips = computed(() => props.useChips && hasSelection.value)
+
+/*
+  A filtering single select with no chips has nowhere else to show what is chosen, so the input
+  does: the selection's label while the list is closed, and as the placeholder once it opens and the
+  box is cleared for typing -- the current value stays in sight while a new one is searched for.
+*/
+const showsSelectionInInput = computed(() => props.useInput && !props.multiple && !props.useChips)
+
+const inputText = computed(() =>
+  showsSelectionInInput.value && !isOpen.value
+    ? hasSelection.value
+      ? displayText.value
+      : ''
+    : query.value
+)
+
+/*
+  The list closing with focus still in the box -- a pick, or Escape -- leaves the selection's label in
+  it. Selected, so that typing replaces it and searches afresh rather than appending to the label.
+*/
+watch(isOpen, async (open) => {
+  if (open || !showsSelectionInInput.value || document.activeElement !== input.value) {
+    return
+  }
+  await nextTick()
+  input.value?.select()
+})
+
+const inputPlaceholder = computed(() => {
+  if (showsChips.value) {
+    return ''
+  }
+  return showsSelectionInInput.value && hasSelection.value ? displayText.value : props.placeholder
+})
 
 const displayText = computed(() => {
   if (props.displayValue !== null) {
@@ -614,10 +673,22 @@ function onControlClick() {
     return
   }
   if (props.useInput) {
+    // -> Already focused after Escape or a pick, where focusing again would not reopen the list
+    if (document.activeElement === input.value && !isOpen.value) {
+      open(0)
+    }
     input.value?.focus()
     return
   }
   toggle()
+}
+
+/** Typing filters, and reopens a list that Escape or a pick closed while the input kept focus. */
+function onInput(ev) {
+  query.value = ev.target.value
+  if (!isOpen.value && !props.readonly) {
+    open(0)
+  }
 }
 
 function optionId(idx) {

@@ -98,7 +98,8 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
     properties: {
       timezone: {
         type: 'string',
-        description: 'IANA time zone name, e.g. `America/New_York`.',
+        description:
+          'IANA time zone name, e.g. `America/New_York`, or an empty string to use the client time zone.',
         maxLength: 255
       },
       dateFormat: {
@@ -108,7 +109,8 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       },
       timeFormat: {
         type: 'string',
-        enum: ['12h', '24h']
+        description: 'Empty string means the locale default.',
+        enum: ['', '12h', '24h']
       }
     }
   })
@@ -166,7 +168,8 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description: 'Empty string means the locale default.'
       },
       timeFormat: {
-        type: 'string'
+        type: 'string',
+        description: 'Empty string means the locale default.'
       },
       appearance: {
         type: 'string'
@@ -286,7 +289,8 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       },
       timezone: {
         type: 'string',
-        description: 'IANA time zone name, e.g. `America/New_York`.',
+        description:
+          'IANA time zone name, e.g. `America/New_York`, or an empty string to use the client time zone.',
         maxLength: 255
       },
       dateFormat: {
@@ -296,7 +300,8 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       },
       timeFormat: {
         type: 'string',
-        enum: ['12h', '24h']
+        description: 'Empty string means the locale default.',
+        enum: ['', '12h', '24h']
       },
       appearance: {
         type: 'string',

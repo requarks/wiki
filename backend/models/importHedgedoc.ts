@@ -606,9 +606,9 @@ class HedgedocImport {
             meta: { location: '', jobTitle: '', pronouns: '' },
             prefs: {
               locale: '',
-              timezone: WIKI.config.userDefaults?.timezone ?? 'America/New_York',
-              dateFormat: WIKI.config.userDefaults?.dateFormat ?? 'YYYY-MM-DD',
-              timeFormat: WIKI.config.userDefaults?.timeFormat ?? '12h',
+              timezone: WIKI.config.userDefaults?.timezone ?? '',
+              dateFormat: WIKI.config.userDefaults?.dateFormat ?? '',
+              timeFormat: WIKI.config.userDefaults?.timeFormat ?? '',
               appearance: 'site',
               cvd: 'none',
               reduceMotion: false,

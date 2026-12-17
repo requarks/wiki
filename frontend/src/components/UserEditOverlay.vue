@@ -198,8 +198,8 @@
                       v-model="state.user.prefs.timezone"
                       :disable="!canManage"
                       :options="timezones"
-                      option-value="value"
-                      option-label="text"
+                      :no-options-label="t(`profile.timezoneNoResults`)"
+                      use-input
                       emit-value
                       map-options
                       dense
@@ -247,6 +247,7 @@
                       no-caps
                       toggle-color="primary"
                       :options="[
+                        { label: t('profile.localeDefault'), value: '' },
                         { label: t('profile.timeFormat12h'), value: '12h' },
                         { label: t('profile.timeFormat24h'), value: '24h' }
                       ]" />
@@ -836,6 +837,7 @@ import { useUserStore } from '@/stores/user'
 
 import { apiErrorMessage, apiFailureMessage } from '@/helpers/apiError'
 import { isValidHandle } from '@/helpers/handles'
+import { timezoneOptions } from '@/helpers/timezones'
 
 import PersonalTokenList from './PersonalTokenList.vue'
 import UserChangePwdDialog from './UserChangePwdDialog.vue'
@@ -895,7 +897,7 @@ const sections = computed(() => [
   { key: 'operations', text: t('admin.users.operations'), icon: 'la:tools' }
 ])
 
-const timezones = Intl.supportedValuesOf('timeZone')
+const timezones = computed(() => timezoneOptions(t))
 
 // COMPUTED
 

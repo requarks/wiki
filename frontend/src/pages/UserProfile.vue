@@ -199,7 +199,7 @@ import { useMeta } from '@/composables/meta'
 import { notify } from '@/composables/notify'
 
 import { useSiteStore } from '@/stores/site'
-import { useUserStore } from '@/stores/user'
+import { timeFormatOptions, useUserStore } from '@/stores/user'
 import { DEFAULT_PAGE_ICON } from '@/stores/page'
 
 import HeaderNav from '@/components/HeaderNav.vue'
@@ -325,12 +325,7 @@ const localTime = computed(() => {
   try {
     return now.value
       .toZonedDateTimeISO(state.profile.timezone)
-      .toLocaleString(
-        undefined,
-        userStore.timeFormat === '24h'
-          ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
-          : { hour: 'numeric', minute: '2-digit', hour12: true }
-      )
+      .toLocaleString(undefined, timeFormatOptions(userStore.timeFormat))
   } catch {
     return null
   }

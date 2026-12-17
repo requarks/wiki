@@ -21,8 +21,8 @@
             <w-select
               v-model="state.timezone"
               :options="timezones"
-              option-value="value"
-              option-label="text"
+              :no-options-label="t(`profile.timezoneNoResults`)"
+              use-input
               emit-value
               map-options
               dense
@@ -88,6 +88,7 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { apiFailureMessage } from '@/helpers/apiError'
+import { timezoneOptions } from '@/helpers/timezones'
 import { computed, onMounted, reactive, ref } from 'vue'
 
 import { notify } from '@/composables/notify'
@@ -110,7 +111,7 @@ const menuRef = ref(null)
 /*
   Computed, not plain arrays: the locale strings are fetched after the app mounts
   (`App.vue` -> `applyLocale`), so a `t()` called once during `setup()` can resolve before they
-  land and leave both selects showing raw keys for the life of the page — which is what a
+  land and leave every select showing raw keys for the life of the page — which is what a
   direct load of this screen does, as opposed to a navigation to it. Inside a computed
   they re-evaluate when `setLocaleMessage` fills the strings in.
 */
@@ -123,10 +124,12 @@ const dateFormats = computed(() => [
   { value: 'YYYY/MM/DD', label: 'YYYY/MM/DD' }
 ])
 const timeFormats = computed(() => [
+  { value: '', label: t('profile.localeDefault') },
   { value: '12h', label: t('admin.general.defaultTimeFormat12h') },
   { value: '24h', label: t('admin.general.defaultTimeFormat24h') }
 ])
-const timezones = Intl.supportedValuesOf('timeZone')
+// -> Empty first: a new account follows the browser it is read in until its holder picks a zone
+const timezones = computed(() => timezoneOptions(t))
 
 // METHODS
 
@@ -171,9 +174,9 @@ onMounted(async () => {
   state.loading++
   try {
     const resp = await API_CLIENT.get('users/defaults').json()
-    state.timezone = resp?.timezone ?? 'America/New_York'
-    state.dateFormat = resp?.dateFormat ?? 'YYYY-MM-DD'
-    state.timeFormat = resp?.timeFormat ?? '12h'
+    state.timezone = resp?.timezone ?? ''
+    state.dateFormat = resp?.dateFormat ?? ''
+    state.timeFormat = resp?.timeFormat ?? ''
   } catch (err) {
     notify({
       type: 'negative',
