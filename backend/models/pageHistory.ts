@@ -111,7 +111,6 @@ const NOT_REPORTED_AS_CHANGED = new Set([
 export type PageHistoryAuthor = {
   id: string | null
   name: string
-  email: string
 }
 
 /** A version as a timeline shows it: what happened, when, and to whom — but not the source. */
@@ -188,8 +187,7 @@ async function selectVersionRow(where: SQL | undefined): Promise<any> {
       content: pageHistoryTable.content,
       meta: pageHistoryTable.meta,
       authorId: usersTable.id,
-      authorName: usersTable.name,
-      authorEmail: usersTable.email
+      authorName: usersTable.name
     })
     .from(pageHistoryTable)
     .leftJoin(usersTable, eq(usersTable.id, pageHistoryTable.authorId))
@@ -215,8 +213,7 @@ function toVersion(row: any): PageHistoryVersion {
     author: {
       // -> Null once the account is gone: the version outlives it, see the column's own note
       id: row.authorId ?? null,
-      name: row.authorName ?? '',
-      email: row.authorEmail ?? ''
+      name: row.authorName ?? ''
     }
   }
 }
@@ -324,8 +321,7 @@ class PageHistory {
         path: pageHistoryTable.path,
         title: pageHistoryTable.title,
         authorId: usersTable.id,
-        authorName: usersTable.name,
-        authorEmail: usersTable.email
+        authorName: usersTable.name
       })
       .from(pageHistoryTable)
       .leftJoin(usersTable, eq(usersTable.id, pageHistoryTable.authorId))
@@ -344,8 +340,7 @@ class PageHistory {
       author: {
         // -> Null once the account is gone: the version outlives it, see the column's own note
         id: row.authorId ?? null,
-        name: row.authorName ?? '',
-        email: row.authorEmail ?? ''
+        name: row.authorName ?? ''
       }
     }))
   }
@@ -534,8 +529,7 @@ class PageHistory {
         tags: latest.tags,
         versionDate: latest.versionDate,
         authorId: usersTable.id,
-        authorName: usersTable.name,
-        authorEmail: usersTable.email
+        authorName: usersTable.name
       })
       .from(latest)
       .leftJoin(usersTable, eq(usersTable.id, latest.authorId))
@@ -558,8 +552,7 @@ class PageHistory {
       deletedAt: row.versionDate,
       deletedBy: {
         id: row.authorId ?? null,
-        name: row.authorName ?? '',
-        email: row.authorEmail ?? ''
+        name: row.authorName ?? ''
       }
     }))
   }

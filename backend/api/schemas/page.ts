@@ -593,9 +593,6 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
           },
           name: {
             type: 'string'
-          },
-          email: {
-            type: 'string'
           }
         }
       }
