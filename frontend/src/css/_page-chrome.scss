@@ -656,6 +656,14 @@ $toc-overlay-max: 749.98px;
   @at-root .body--dark & {
     border-top: 1px solid $dark-6;
   }
+
+  /*
+    The contents column, folded away, slides out past the row's edge where the actions rail is not on
+    that side (`.page-sidebar.is-collapsed`). `clip` and not `hidden`, which would make the row a scroll
+    container that focus or `scrollIntoView` could scroll sideways. Fixed descendants -- the contents
+    panel below 750px -- are not clipped by it.
+  */
+  overflow-x: clip;
 }
 
 /*
@@ -742,7 +750,9 @@ $toc-overlay-max: 749.98px;
 }
 
 .page-sidebar {
-  flex: 0 0 300px;
+  /* -> One variable, because the fold below has to move the column by exactly its own width */
+  --page-sidebar-width: 300px;
+  flex: 0 0 var(--page-sidebar-width);
 
   /*
     Where the contents rail comes in from the article column's edge (`joined` on `PageToc`), as a
@@ -764,7 +774,39 @@ $toc-overlay-max: 749.98px;
     column starts crowding the article, which depends on its own width and the nav's.
   */
   @media (max-width: $toc-narrow-max) {
-    flex: 0 0 200px;
+    --page-sidebar-width: 200px;
+  }
+
+  /*
+    Folded into the actions rail by the reader (`is-collapsed`, from the rail's button). A negative margin
+    as wide as the column on its outer side takes it out of the row's count, so the article grows into the
+    room, while the column itself keeps its width and slides out towards the page's edge -- under the rail
+    where that is the side the rail is on (`.page-actions` stacks above it), out past the row's edge where
+    it is not, which `.page-container` clips. Keeping the width is what keeps the slide a slide: shrinking
+    the column instead re-wraps every heading in it on every frame.
+
+    Hidden once it has gone, and not before: `visibility` changes at the END of the slide out and at the
+    start of the slide back. Clipped is not hidden -- a link left focusable out there would let the
+    keyboard tab into a column that is not on screen.
+
+    Never applied below 750px, where the column is the panel below (`pages/Index.vue`).
+  */
+  transition:
+    margin 0.25s var(--ease-standard),
+    visibility 0s;
+
+  &.is-collapsed {
+    margin-right: calc(-1 * var(--page-sidebar-width));
+    visibility: hidden;
+    transition:
+      margin 0.25s var(--ease-standard),
+      visibility 0s 0.25s;
+
+    // -> A column on the left of the article slides out to the left
+    &.is-left {
+      margin-right: 0;
+      margin-left: calc(-1 * var(--page-sidebar-width));
+    }
   }
 
   /*
@@ -869,11 +911,15 @@ $toc-overlay-max: 749.98px;
 
 @media (prefers-reduced-motion: reduce) {
   .page-sidebar,
+  .page-sidebar.is-collapsed,
   .page-sidebar-scrim-enter-active,
   .page-sidebar-scrim-leave-active,
   .toc-open-btn-enter-active,
   .toc-open-btn-leave-active {
     transition-duration: 0.01ms;
+  }
+  .page-sidebar.is-collapsed {
+    transition-delay: 0s;
   }
 }
 

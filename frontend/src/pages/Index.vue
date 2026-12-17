@@ -455,13 +455,20 @@
         written in it. Which side of the article the column sits on, and where the panel slides in from,
         is the layout's business and is set in physical terms, so neither moves with `dir` -- only with
         the theme's own swap for a right-to-left locale (`invertPositionsForRtl`), which `tocSide` answers.
+
+        While it is a column the reader can fold it away from the actions rail (`is-collapsed`), and it
+        slides out towards the edge of the page it sits nearer to -- which `is-left` says.
       -->
       <div
         class="page-sidebar"
         v-if="showSidebar"
         :lang="pageStore.locale"
         :dir="siteStore.localeDir(pageStore.locale)"
-        :class="{ 'is-open': tocPanelIsOpen }"
+        :class="{
+          'is-open': tocPanelIsOpen,
+          'is-collapsed': sidebarIsCollapsed,
+          'is-left': tocSide === `left`
+        }"
         :style="tocSide === `left` ? `order: 1;` : `order: 2;`"
         @click="onSidebarClick">
         <!--
@@ -677,7 +684,10 @@
         </template>
       </div>
       <!-- -> Every action on it acts on a page: there is none here to edit, share, rate or delete -->
-      <page-actions-col v-if="!pageStore.notFound" :side="railSide" />
+      <page-actions-col
+        v-if="!pageStore.notFound"
+        :side="railSide"
+        :sidebar="sidebarCanCollapse ? tocSide : null" />
     </div>
     <!--
       What opens that panel, in the bottom-right corner -- the corner `MainLayout` gives to scroll-to-top,
@@ -729,6 +739,7 @@ import {
 } from '@/composables/collapsingChrome'
 import { useMeta } from '@/composables/meta'
 import { useMinWidth } from '@/composables/screen'
+import { usePageSidebar } from '@/composables/pageSidebar'
 import { usePageScripts } from '@/composables/pageScripts'
 import { notify } from '@/composables/notify'
 import { templateErrorMessage } from '@/helpers/pageTemplates'
@@ -986,6 +997,7 @@ const annotator = ref(null)
  * scroll-to-top gives up this corner — and so does `$toc-overlay-max` in the stylesheet below.
  */
 const isAtLeast750 = useMinWidth(750)
+const { collapsed: sidebarCollapsed } = usePageSidebar()
 const tocIsPanel = computed(() => !isAtLeast750.value)
 
 /*
@@ -1004,6 +1016,14 @@ const tocPanelIsOpen = computed(() => tocIsPanel.value && showSidebar.value && s
 const showTocPanelBtn = computed(() => tocIsPanel.value && showSidebar.value && !state.tocPanelOpen)
 
 /*
+  Whether the sidebar is a column the reader may fold into the actions rail: only while it is a column.
+  Below 750px it is already out of the way until asked for, and the choice made on a wide window is
+  kept for when it is one again rather than applied to the panel.
+*/
+const sidebarCanCollapse = computed(() => showSidebar.value && !tocIsPanel.value)
+const sidebarIsCollapsed = computed(() => sidebarCanCollapse.value && sidebarCollapsed.value)
+
+/*
   The side of the page the actions rail is on (`PageActionsCol`): the far end from where the interface's
   text starts, so the right read left to right and the left read right to left. It is chrome, so it is
   the INTERFACE's direction that decides, as it is for the breadcrumbs and the header.
@@ -1018,11 +1038,14 @@ const railSide = computed(() =>
 /*
   Whether the article column's edge (`.page-article-col`) is down its LEFT side. The edge is drawn
   against the contents while they are a column beside the article, and against the actions rail
-  otherwise -- with nothing to show in the contents, or below 750px where they are a panel over the
-  article instead, it is the rail that closes the article's far side.
+  otherwise -- with nothing to show in the contents, with the contents folded into the rail, or below
+  750px where they are a panel over the article instead, it is the rail that closes the article's far
+  side.
 */
 const articleEdgeIsLeft = computed(() =>
-  showSidebar.value && !tocIsPanel.value ? tocSide.value === 'left' : railSide.value === 'left'
+  sidebarCanCollapse.value && !sidebarIsCollapsed.value
+    ? tocSide.value === 'left'
+    : railSide.value === 'left'
 )
 
 /*
