@@ -31,6 +31,7 @@ import {
   isCategoryKey
 } from '../notifications/index.ts'
 import type { NotificationCategoryKey } from '../notifications/index.ts'
+import { clearReviewEntries } from '../notifications/categories/reviewRequested.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
 import { enqueueOnce } from '../notifications/queue.ts'
 import { readUnsubscribeToken } from '../notifications/unsubscribe.ts'
@@ -643,6 +644,17 @@ class Notifications {
         )
       )
     return (result.rowCount ?? 0) > 0
+  }
+
+  /**
+   * Take the review requests for some suggestions out of every reviewer's inbox, once there is
+   * nothing left to review: the suggestion was approved, declined, or is going with its page. Called
+   * after the work succeeded, like `emit`; see `clearReviewEntries` for what it matches.
+   *
+   * @returns How many entries were removed
+   */
+  async clearReviews(submissionIds: string[]): Promise<number> {
+    return clearReviewEntries(submissionIds)
   }
 
   /**

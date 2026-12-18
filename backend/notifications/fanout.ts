@@ -3,6 +3,7 @@ import {
   groups as groupsTable,
   notificationEvents as eventsTable,
   notifications as notificationsTable,
+  pageEditSubmissions as submissionsTable,
   pages as pagesTable,
   userGroups as userGroupsTable,
   userNotificationPrefs as prefsTable,
@@ -13,6 +14,7 @@ import { rulesAllow } from '../helpers/pageRules.ts'
 import { UNPUBLISHED_PERMISSIONS } from '../helpers/publishing.ts'
 import { mail } from '../models/mail.ts'
 import type { GroupRule } from '../models/groups.ts'
+import { clearReviewEntries } from './categories/reviewRequested.ts'
 import { categoriesFor, deliveryFor } from './index.ts'
 import { enqueueOnce } from './queue.ts'
 import { rulePageOf } from './types.ts'
@@ -386,8 +388,14 @@ async function deliverBatch(
  * there, the delete failed after the event was written, and nobody is told about a deletion that did
  * not happen. (A page deleted and restored before this ran is indistinguishable, and is not told
  * about either — the page is there.)
+ *
+ * A suggestion approved, declined or gone with its page before this ran has nothing left to review,
+ * and its reviewers are not asked to.
  */
 async function stillHappened(event: NotificationEvent): Promise<boolean> {
+  if (event.kind === 'submission:new') {
+    return !event.data.submissionId || (await submissionExists(event.data.submissionId))
+  }
   if (event.kind !== 'page:delete' || !event.data.page?.id) {
     return true
   }
@@ -397,6 +405,35 @@ async function stillHappened(event: NotificationEvent): Promise<boolean> {
     .where(eq(pagesTable.id, event.data.page.id))
     .limit(1)
   return rows.length < 1
+}
+
+async function submissionExists(id: string): Promise<boolean> {
+  const rows = await WIKI.db
+    .select({ id: submissionsTable.id })
+    .from(submissionsTable)
+    .where(eq(submissionsTable.id, id))
+    .limit(1)
+  return rows.length > 0
+}
+
+/**
+ * Take back the review requests just written for a suggestion that was decided while they were being
+ * written.
+ *
+ * `stillHappened` only covers a decision made before the fan-out started. One made during it clears
+ * the entries that existed at that moment, and the batches written after would stay. So the
+ * suggestion is looked for again once every entry is in: if it is there, any decision still to come
+ * deletes the suggestion and then clears every entry written here; if it is gone, the clear is done
+ * from here. Either way none is left behind.
+ */
+async function withdrawIfDecided(event: NotificationEvent): Promise<void> {
+  const submissionId = event.data.submissionId
+  if (event.kind !== 'submission:new' || !submissionId) {
+    return
+  }
+  if (!(await submissionExists(submissionId))) {
+    await clearReviewEntries([submissionId])
+  }
 }
 
 /**
@@ -459,6 +496,7 @@ async function processEvent(
       }
     }
   }
+  await withdrawIfDecided(event)
   return null
 }
 

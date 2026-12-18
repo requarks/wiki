@@ -190,6 +190,15 @@ like any actor. A guest's suggestion notifies just as a signed-in user's does.
 `submission:update` is the author revising a suggestion that is still open (there is one per author
 per page, by the unique index). It bumps the existing unread entry rather than adding a second one.
 
+**A review request lasts only as long as its suggestion.** It is work to do, not news, so approving
+or declining a suggestion, or deleting the page it waits on, deletes its entries from every
+reviewer's inbox, read or unread (`notifications.clearReviews`, by `groupKey`, which
+`notifications_groupKey_idx` indexes). Matched by the suggestion, never the page, so the others
+waiting on the same page stay. An email not yet sent goes with its row. The fan-out skips a
+suggestion that is already gone, and looks again after writing the entries, clearing them itself if
+it was decided in the meantime — otherwise a decision made mid-fan-out would leave the later batches
+behind.
+
 `approvals.matchesPage` has to be callable from a worker thread, so if it reads anything off `this`
 beyond its arguments, it moves to a pure helper beside `helpers/pageRules.ts`.
 
@@ -541,8 +550,9 @@ language the interface is drawn in. Each entry links to its target:
 
 - a page, or the page's Talk tab with the comment anchored;
 - `/_inbox/review/:submissionId?pageId=…` for a review. Approving or declining deletes the
-  suggestion, so once it has been decided the review screen opens `/i/<pageId>` instead of the
-  queue. The email links the same way;
+  suggestion and its entries ([§4.3](#43-reviewers)), but an email already sent still holds the
+  link, so once it has been decided the review screen opens `/i/<pageId>` instead of the queue. The
+  email links the same way;
 - for a deleted page, the snapshot's path, which leads to the page-not-found screen and its restore
   offer where the reader may restore.
 

@@ -2,6 +2,7 @@
 paths:
   - "backend/notifications/**"
   - "backend/models/notifications.ts"
+  - "backend/models/approvals.ts"
   - "backend/api/notifications.ts"
   - "backend/tasks/workers/dispatch-notifications.ts"
   - "backend/tasks/workers/send-notification-mail.ts"
@@ -41,6 +42,11 @@ it is; what follows is what is easy to get wrong.
   fires: `watchedPage` fires for all of them, `pageCreated` / `pageDeleted` only for `user`.
 - **A deletion captures its watchers in the event**, before the page row goes and the watch rows with
   it (`watchersOf` on `emit`). Any new path that deletes page rows has to emit the same way first.
+- **A review request is withdrawn when its suggestion ends.** Approving or declining one, or deleting
+  its page, deletes the `review:<submissionId>` entries from every inbox (`notifications.clearReviews`,
+  after the work succeeded); a page deletion reads the ids with `approvals.submissionIdsOn` before the
+  rows cascade. A new path that deletes `pageEditSubmissions` rows has to do the same. The fan-out
+  checks the suggestion before and after writing entries, so a decision racing it leaves none behind.
 - **One unread entry per person per `groupKey`** (a partial unique index), so forty saves are one entry
   counting to forty, and a replayed event changes nothing (`lastEventId`).
 - **Email is a window, then quiet until read.** `emailAfter` is the only thing the drain looks at, and

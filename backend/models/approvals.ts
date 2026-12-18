@@ -851,6 +851,7 @@ class Approvals {
     }
 
     await WIKI.db.delete(submissionsTable).where(eq(submissionsTable.id, submissionId))
+    await WIKI.models.notifications.clearReviews([submissionId])
     WIKI.logger.debug(`Approved edit suggestion ${submissionId} onto page ${page.id}`)
     return true
   }
@@ -864,7 +865,26 @@ class Approvals {
     const result = await WIKI.db
       .delete(submissionsTable)
       .where(and(eq(submissionsTable.id, submissionId), eq(submissionsTable.siteId, siteId)))
-    return (result.rowCount ?? 0) > 0
+    if ((result.rowCount ?? 0) < 1) {
+      return false
+    }
+    await WIKI.models.notifications.clearReviews([submissionId])
+    return true
+  }
+
+  /**
+   * The suggestions waiting on some pages. What a page deletion reads BEFORE the rows go, since the
+   * suggestions cascade with them, so that it can clear their review requests once they have.
+   */
+  async submissionIdsOn(pageIds: string[]): Promise<string[]> {
+    if (pageIds.length < 1) {
+      return []
+    }
+    const rows = await WIKI.db
+      .select({ id: submissionsTable.id })
+      .from(submissionsTable)
+      .where(inArray(submissionsTable.pageId, pageIds))
+    return rows.map((row) => row.id)
   }
 
   /** One joined row, as the review queue presents it. */

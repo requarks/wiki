@@ -1,0 +1,1 @@
+CREATE INDEX "notifications_groupKey_idx" ON "notifications" ("groupKey");

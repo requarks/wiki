@@ -1238,6 +1238,8 @@ export const notifications = pgTable(
     uniqueIndex('notifications_user_group_unread_idx')
       .on(table.userId, table.groupKey)
       .where(sql`"readAt" IS NULL`),
+    // -> Withdrawing an entry from every inbox it reached, read or not: a decided review request
+    index('notifications_groupKey_idx').on(table.groupKey),
     index('notifications_pageId_idx').on(table.pageId),
     index('notifications_commentId_idx').on(table.commentId),
     // -> The purge, which goes by age alone

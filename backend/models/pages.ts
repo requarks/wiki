@@ -3497,7 +3497,10 @@ class Pages {
     // -> Out of its set of translations first, which dissolves the set if this leaves one page in
     //    it: a group of one is no group, and the survivor's locale picker would offer nothing
     await this.detachFromLocaleGroup(siteId, id)
+    // -> Read before the row goes, since its suggestions go with it, and cleared once it has
+    const submissionIds = await WIKI.models.approvals.submissionIdsOn([id])
     await WIKI.db.delete(pagesTable).where(eq(pagesTable.id, id))
+    await WIKI.models.notifications.clearReviews(submissionIds)
     await WIKI.models.tree.deleteEntry(id)
     // -> Every link to it, by any of the three ways a link can name it, now points at nothing
     await WIKI.models.pageLinks.refreshLinksTo(siteId, {
@@ -3870,12 +3873,17 @@ class Pages {
       siteId,
       entries.map((entry) => entry.id)
     )
+    // -> As in `deletePage`: read before the rows go, cleared once they have
+    const submissionIds = await WIKI.models.approvals.submissionIdsOn(
+      entries.map((entry) => entry.id)
+    )
     await WIKI.db.delete(pagesTable).where(
       inArray(
         pagesTable.id,
         entries.map((entry) => entry.id)
       )
     )
+    await WIKI.models.notifications.clearReviews(submissionIds)
     // -> As for a single page: whatever linked to any of them is now a red link
     await WIKI.models.pageLinks.refreshLinksTo(siteId, {
       paths: entries.map((entry) => ({
