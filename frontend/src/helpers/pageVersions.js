@@ -218,3 +218,49 @@ export function versionPageProps(version) {
     (v) => v === undefined || v === null
   )
 }
+
+/**
+ * What a restore can put back from a version, keyed as the live page's API answer keys them, so the
+ * two compare directly and `PageVersionRestoreDialog` can tell which parts a version would change.
+ *
+ * The source, the scripts and the CSS, and nothing else. The title, tags and other settings stay as
+ * the page has them now: restoring those would quietly undo everything done since, and a reader
+ * asking for an old version back is asking for what the page SAID and DID. The scripts and the CSS
+ * are part of that, since a script change that broke the page is exactly the kind of thing somebody
+ * reaches for the history to undo.
+ *
+ * The keys inside `meta.scripts` may be absent, since the page's column defaults to `{}`.
+ *
+ * @param {object} version A version WITH its `content` and `meta`.
+ */
+export function versionParts(version) {
+  const scripts = version.meta.scripts
+  return {
+    content: version.content ?? '',
+    scriptJsLoad: scripts.jsLoad ?? '',
+    scriptJsUnload: scripts.jsUnload ?? '',
+    scriptCss: scripts.css ?? ''
+  }
+}
+
+/**
+ * The PATCH body that puts the chosen parts of a version back on its page.
+ *
+ * The scripts and the CSS go up as the editor sends them. The server keeps the page's own value for
+ * either one the caller may not write (`buildScripts`), which is why the dialog does not offer them to
+ * such a caller in the first place: the save would answer success and change nothing.
+ *
+ * @param {object} version A version WITH its `content` and `meta`.
+ * @param {{ content?: boolean, scripts?: boolean, styles?: boolean }} parts What to restore.
+ * @param {() => Promise<string>} renderContent Produces the HTML for the version's source, for where
+ *   it is going. Only called when the content is being restored.
+ * @returns {Promise<object>} The fields to send, without `reasonForChange`.
+ */
+export async function versionRestorePatch(version, parts, renderContent) {
+  const was = versionParts(version)
+  return {
+    ...(parts.content && { content: was.content, render: await renderContent() }),
+    ...(parts.scripts && { scriptJsLoad: was.scriptJsLoad, scriptJsUnload: was.scriptJsUnload }),
+    ...(parts.styles && { scriptCss: was.scriptCss })
+  }
+}

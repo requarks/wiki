@@ -169,13 +169,18 @@ import { useI18n } from 'vue-i18n'
 import { useDeletedPages } from '@/composables/deletedPages'
 import { useMeta } from '@/composables/meta'
 import { useMinWidth } from '@/composables/screen'
-import { confirm, dialog } from '@/composables/dialog'
+import { dialog } from '@/composables/dialog'
 import { notify } from '@/composables/notify'
 import { loading } from '@/composables/loading'
 import { apiErrorMessage } from '@/helpers/apiError'
 import { scrollToAnchor } from '@/helpers/anchors'
 import { enhanceRenderedContent, resolveContentClick } from '@/helpers/renderedContent'
-import { renderVersionSource, saveVersionSource, versionPageProps } from '@/helpers/pageVersions'
+import {
+  renderVersionSource,
+  saveVersionSource,
+  versionPageProps,
+  versionRestorePatch
+} from '@/helpers/pageVersions'
 import { sanitizeRender } from '@/helpers/sanitizeRender'
 import { flattenToc } from '@/helpers/toc'
 
@@ -455,12 +460,11 @@ async function downloadVersion() {
 }
 
 /**
- * Put this version's source back on the page, as the history overlay's Restore does.
+ * Put this version's content, scripts or CSS back on the page, as the history overlay's Restore does.
  *
- * The source only: the page keeps the title, tags and settings it has now. Restoring those too would
- * quietly undo everything done since, and a reader asking for an old version back is asking for the
- * text. Nothing is lost either way -- this is an ordinary edit, so it becomes a version of its own
- * with the current state recorded in it.
+ * The page keeps the title, tags and settings it has now -- see `versionParts` for why. Nothing is
+ * lost either way: this is an ordinary edit, so it becomes a version of its own with the current
+ * state recorded in it.
  */
 async function restoreVersion() {
   const version = state.version
@@ -477,24 +481,25 @@ async function restoreVersion() {
     }
     return
   }
-  confirm({
-    title: t('history.restore'),
-    message: [
-      t('history.restoreConfirm', { date: snapshotFrom.value }),
-      t('history.restoreConfirmHint')
-    ],
-    caption: t('history.versionId', { id: version.id }),
-    cancel: true,
-    color: 'negative',
-    okLabel: t('history.restore')
-  }).onOk(async () => {
+  dialog({
+    component: defineAsyncComponent(() => import('@/components/PageVersionRestoreDialog.vue')),
+    componentProps: {
+      version,
+      pageId: version.pageId,
+      pagePath: version.pagePath,
+      pageLocale: version.pageLocale,
+      date: snapshotFrom.value
+    }
+  }).onOk(async (parts) => {
     loading.show()
     try {
       const resp = await API_CLIENT.patch(`sites/${siteStore.id}/pages/${version.pageId}`, {
         json: {
-          content: version.content ?? '',
-          // -> For where the content is going, which is the page's path NOW and not the version's
-          render: await renderFor(version, version.pagePath),
+          // -> Rendered for where the content is going, which is the page's path NOW and not the
+          //    version's
+          ...(await versionRestorePatch(version, parts, () =>
+            renderFor(version, version.pagePath)
+          )),
           reasonForChange: t('history.restoreReason', { date: snapshotFrom.value })
         }
       }).json()

@@ -276,10 +276,11 @@ import {
   renderVersionSource,
   saveVersionSource,
   versionContentType,
-  versionPageProps
+  versionPageProps,
+  versionRestorePatch
 } from '@/helpers/pageVersions'
 
-import { confirm, dialog } from '@/composables/dialog'
+import { dialog } from '@/composables/dialog'
 import { notify } from '@/composables/notify'
 
 import { useEditorStore } from '@/stores/editor'
@@ -560,36 +561,33 @@ async function downloadVersion(version) {
 }
 
 /**
- * Put this version's source back on the page.
+ * Put this version's content, scripts or CSS back on the page, whichever the reader picks.
  *
- * The source only: the page keeps the title, tags and settings it has now. Restoring those too would
- * quietly undo everything done since, and a reader asking for an old version back is asking for the
- * text. Nothing is lost either way — this is an ordinary edit, so it becomes a version of its own
- * with the current state recorded in it.
+ * The page keeps the title, tags and settings it has now -- see `versionParts` for why. Nothing is
+ * lost either way: this is an ordinary edit, so it becomes a version of its own with the current
+ * state recorded in it.
  */
-function restoreVersion(version) {
-  confirm({
-    title: t('history.restore'),
-    message: [
-      t('history.restoreConfirm', { date: humanizeDate(version.versionDate) }),
-      t('history.restoreConfirmHint')
-    ],
-    caption: t('history.versionId', { id: version.id }),
-    cancel: true,
-    color: 'negative',
-    okLabel: t('history.restore')
-  }).onOk(async () => {
-    const full = await withVersion(version)
-    if (!full) {
-      return
+async function restoreVersion(version) {
+  // -> First, since the dialog compares what the version holds with the live page
+  const full = await withVersion(version)
+  if (!full) {
+    return
+  }
+  dialog({
+    component: defineAsyncComponent(() => import('./PageVersionRestoreDialog.vue')),
+    componentProps: {
+      version: full,
+      pageId: pageStore.id,
+      pagePath: pageStore.path,
+      pageLocale: pageStore.locale,
+      date: humanizeDate(full.versionDate)
     }
+  }).onOk(async (parts) => {
     state.loading++
     try {
-      const content = full.content ?? ''
       const resp = await API_CLIENT.patch(`sites/${siteStore.id}/pages/${pageStore.id}`, {
         json: {
-          content,
-          render: await renderOf(full),
+          ...(await versionRestorePatch(full, parts, () => renderOf(full))),
           reasonForChange: t('history.restoreReason', { date: humanizeDate(full.versionDate) })
         }
       }).json()
