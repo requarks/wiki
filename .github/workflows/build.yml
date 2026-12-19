@@ -5,6 +5,12 @@ on:
     branches:
       - scarlett
   workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Commit to release (SHA or tag). Leave empty to release the head of the selected branch.'
+        required: false
+        type: string
+        default: ''
 
 jobs:
   build:
@@ -13,6 +19,7 @@ jobs:
     permissions:
       contents: write
     outputs:
+      sha: ${{ steps.commit.outputs.sha }}
       version: ${{ steps.version.outputs.version }}
       changelog: ${{ steps.changelog.outputs.changes }}
       meta: ${{ steps.meta.outputs.json }}
@@ -22,6 +29,38 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # ---------------------------------------------------
+      # RESOLVE COMMIT
+      # ---------------------------------------------------
+      # A manual run may release an earlier commit than the branch head (the `commit` input), e.g. to
+      # rebuild the image on a patched base image without shipping features that landed since. Every
+      # later step and job builds, versions and tags this commit, never `github.sha`. It has to be on
+      # the branch and come after the latest tag: the version and the changelog are both computed from
+      # the commits between the latest tag and it.
+      - name: Resolve Build Commit
+        id: commit
+        env:
+          INPUT_COMMIT: ${{ inputs.commit }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          SHA=$(git rev-parse --verify --quiet "${INPUT_COMMIT:-$GITHUB_SHA}^{commit}") || {
+            echo "::error::Cannot resolve '${INPUT_COMMIT}' to a commit."
+            exit 1
+          }
+          if ! git merge-base --is-ancestor "$SHA" "origin/${BRANCH}"; then
+            echo "::error::Commit ${SHA} is not on branch ${BRANCH}."
+            exit 1
+          fi
+          LATEST_TAG=$(git describe --tags --abbrev=0 "origin/${BRANCH}")
+          if ! git merge-base --is-ancestor "$LATEST_TAG" "$SHA" || [ "$(git rev-list --count "${LATEST_TAG}..${SHA}")" -eq 0 ]; then
+            echo "::error::Commit ${SHA} is not newer than the latest tag ${LATEST_TAG}."
+            exit 1
+          fi
+          git checkout --quiet --detach "$SHA"
+          echo "Building ${SHA} ($(git rev-list --count "${LATEST_TAG}..${SHA}") commits since ${LATEST_TAG}, $(git rev-list --count "${SHA}..origin/${BRANCH}") behind ${BRANCH})"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "BUILD_SHA=${SHA}" >> "$GITHUB_ENV"
 
       - name: Setup Node.js environment
         uses: actions/setup-node@v7
@@ -38,7 +77,7 @@ jobs:
         uses: ietf-tools/semver-action@v1
         with:
           token: ${{ github.token }}
-          branch: ${{ github.ref_name }}
+          branch: ${{ steps.commit.outputs.sha }}
           skipInvalidTags: true
           patchAll: true
 
@@ -51,7 +90,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         run: |
           LATEST_TAG=$(git describe --tags --abbrev=0)
-          echo "REL_VERSION=${LATEST_TAG}-dev.${GITHUB_SHA::7}" >> $GITHUB_ENV
+          echo "REL_VERSION=${LATEST_TAG}-dev.${BUILD_SHA::7}" >> $GITHUB_ENV
 
       - name: Set Version
         id: version
@@ -66,7 +105,7 @@ jobs:
         with:
           prerelease: true
           draft: false
-          commit: ${{ github.sha }}
+          commit: ${{ steps.commit.outputs.sha }}
           tag: ${{ env.REL_VERSION }}
           name: ${{ env.REL_VERSION }}
           body: '*pending*'
@@ -185,6 +224,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
 
       - name: Download Build Artifact
         uses: actions/download-artifact@v8
@@ -319,6 +360,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
 
       - name: Setup Node.js environment
         uses: actions/setup-node@v7
