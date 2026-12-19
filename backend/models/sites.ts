@@ -337,6 +337,15 @@ class Sites {
             }
           },
           /*
+            No config of its own: a base's tables, fields and views are set up in the base itself.
+            This flag is only whether the site offers `New Base` at all — turning it off leaves the
+            bases a site already has working and editable, as with every other editor.
+          */
+          base: {
+            isActive: true,
+            config: {}
+          },
+          /*
             No config of its own: how a blog behaves is set up per blog, on its own front page, which
             is where somebody who wants a blog is already standing. This flag is only whether the site
             offers `New Blog` at all.
@@ -793,6 +802,15 @@ class Sites {
               math: 'katex',
               minimap: false
             }
+          },
+          /*
+            No config of its own: a base's tables, fields and views are set up in the base itself.
+            This flag is only whether the site offers `New Base` at all — turning it off leaves the
+            bases a site already has working and editable, as with every other editor.
+          */
+          base: {
+            isActive: true,
+            config: {}
           },
           /*
             No config of its own: how a blog behaves is set up per blog, on its own front page, which

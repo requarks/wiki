@@ -24,6 +24,7 @@ export const EDITOR_ICONS = {
   channel: 'chat',
   blog: 'typewriter-with-paper',
   feedback: 'light-on',
+  base: 'data-sheet',
   api: 'api',
   redirect: 'advance'
 }

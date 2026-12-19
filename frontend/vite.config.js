@@ -26,6 +26,15 @@ const SANITIZE_RULES = fileURLToPath(
 const SANITIZE_ICON_RULES = fileURLToPath(new URL('../backend/helpers/iconRef.ts', import.meta.url))
 
 /**
+ * The record model bases are built on -- field types, views, positions -- read from the backend for
+ * the reason the sanitizer rules are: one copy, so that the grid and the server cannot disagree about
+ * what a value may be or what order records come in. Imported as `@backend/records`; the folder is in
+ * `server.fs.allow` for the dev server. See the top of `backend/helpers/records/index.ts` for why it
+ * imports nothing.
+ */
+const RECORDS_DIR = fileURLToPath(new URL('../backend/helpers/records', import.meta.url))
+
+/**
  * Where the Excalidraw editor's own assets are served from.
  *
  * Handed to it as `window.EXCALIDRAW_ASSET_PATH` (`src/editor/excalidraw/index.js`), which is what it
@@ -389,6 +398,7 @@ export default defineConfig(({ mode }) => {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
         '@backend/sanitizeRender': SANITIZE_RULES,
+        '@backend/records': `${RECORDS_DIR}/index.ts`,
         /*
           markdown-it 15 dropped its `markdown-it/lib/*` subpath exports and put the parser internals
           on the main export as static classes. `markdown-it-mdc` still imports the old path, so
@@ -415,7 +425,12 @@ export default defineConfig(({ mode }) => {
       port: userConfig.dev?.port,
       fs: {
         // -> Setting `allow` replaces the default, so the workspace has to be named again
-        allow: [searchForWorkspaceRoot(process.cwd()), SANITIZE_RULES, SANITIZE_ICON_RULES]
+        allow: [
+          searchForWorkspaceRoot(process.cwd()),
+          SANITIZE_RULES,
+          SANITIZE_ICON_RULES,
+          RECORDS_DIR
+        ]
       },
       proxy: [
         '/_api',

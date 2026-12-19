@@ -47,6 +47,8 @@ export const AUDIT_ACTIONS = {
     'unlockPage',
     'lockPageEdits',
     'unlockPageEdits',
+    'lockBaseStructure',
+    'unlockBaseStructure',
     'watchPage',
     'unwatchPage',
     'ratePage',

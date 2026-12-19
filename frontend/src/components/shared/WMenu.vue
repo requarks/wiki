@@ -399,4 +399,17 @@ defineExpose({ show, showFrom, hide, toggle, updatePosition: reposition })
     transition-duration: 0.01ms;
   }
 }
+
+/*
+  On a dark surface a dark menu all but dissolves into what is behind it -- the drop shadow is dark on
+  dark -- so it gets a thin translucent white ring. Light mode has none: a white menu is set off by its
+  shadow, and a dark ring around it looked heavy. An outline rather than a box-shadow ring, which would
+  replace `shadow-menu`; it follows the rounded corners and is not clipped by the menu's own overflow.
+  A `dark` menu carries `.w-dark-surface` on itself, hence the second selector. A select's dropdown
+  (`WSelect`, `.w-select-menu`) is left out by design: the ring is for menus, not a field's options.
+*/
+:global(body.body--dark .w-menu:not(.w-select-menu)),
+:global(.w-menu.w-dark-surface:not(.w-select-menu)) {
+  outline: 1px solid rgb(255 255 255 / 0.15);
+}
 </style>

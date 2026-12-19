@@ -99,10 +99,10 @@ export function closeDialog(id, okFired, payload) {
 /**
  * Open a confirmation (or a small radio prompt), without the caller writing a component for it.
  *
- * Same chainable handle as `dialog()`. `onOk` receives `true` for a plain confirmation, or the
- * chosen value when `options` is given.
+ * Same chainable handle as `dialog()`. `onOk` receives `true` for a plain confirmation, the chosen
+ * value when `options` is given, or `'alt'` when the second answer `altLabel` names was picked.
  *
- * @param {object} opts `{ title, icon, message, cancel, okLabel, cancelLabel, color, persistent, options }`
+ * @param {object} opts `{ title, icon, message, cancel, okLabel, cancelLabel, altLabel, altColor, color, persistent, options }`
  * @returns {{ onOk: Function, onCancel: Function, onDismiss: Function }}
  */
 export function confirm(opts = {}) {

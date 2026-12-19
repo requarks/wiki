@@ -1,0 +1,995 @@
+import { defineStore } from 'pinia'
+import * as awarenessProtocol from 'y-protocols/awareness'
+import * as Y from 'yjs'
+
+import { collabUserColor } from '@/composables/collab'
+import { notify } from '@/composables/notify'
+import { apiErrorMessage } from '@/helpers/apiError'
+import { applyOp, cellKeysOf, inverseOps } from '@/helpers/baseOps'
+
+import { useSiteStore } from './site'
+import { useUserStore } from './user'
+
+/*
+  The base open on the page view: its structure, the records of the tables opened so far, and the
+  live session that keeps them current. See `dev/specs/bases.md` §6 and `backend/models/bases.ts`.
+
+  How a change travels:
+
+  - **An edit here is applied at once**, then queued, and sent over REST one batch at a time
+    (`POST …/bases/:pageId/changes`) — one at a time so that the server commits them in the order they
+    were made. Each batch carries this browser's id and its own number for it (`client`), which the
+    server echoes, so that a batch is recognised as ours whether its answer or its broadcast arrives
+    first.
+  - **Everybody's committed changes arrive on the socket**, numbered (`seq`) without gaps. They are
+    applied strictly in order: one that arrives early is held until the ones before it are in, and a
+    gap that does not close is filled from `changes?since=`.
+  - **A cell this browser has an edit of in flight is ours until that edit is answered.** A change to it
+    arriving from somebody else meanwhile is kept aside (`shadow`) rather than drawn — our edit was made
+    after what we had seen, and is about to be committed after theirs. If ours is refused, or turns out
+    to have changed nothing, theirs is drawn then.
+  - **A refused batch reloads the base**, and whatever is still queued is put back on top of it.
+
+  Records are kept OUT of Vue's reactivity — a table can hold 20,000 of them, and a deep proxy over
+  every cell costs more than drawing them. Each table has a revision number instead
+  (`revisions[tableId]`), moved on whenever its records change, which is what a view's computed list
+  reads to know it is stale. The structure, which is small, is ordinary reactive state.
+*/
+
+/** Delays before reconnecting the socket, in turn; the last one repeats. */
+const RECONNECT_DELAYS = [500, 1000, 2000, 5000, 10000]
+
+/** How long a change that arrived too early waits for the ones before it before they are fetched. */
+const GAP_WAIT = 1500
+
+/** Frame types on the base socket: y-websocket's awareness, and ours. See `core/collab.ts`. */
+const MESSAGE_AWARENESS = 1
+const MESSAGE_BASE = 2
+
+/** The undo stack's depth. */
+const UNDO_LIMIT = 100
+
+/*
+  What is not reactive, held per open base. Reset by `close`.
+*/
+const internal = {
+  /** tableId -> Map(recordId -> record) */
+  records: new Map(),
+  /** What local deletes took away, for an undo that comes before the server's answer. */
+  graveyard: new Map(),
+  /** Batches waiting to be sent, then the one in flight. */
+  queue: [],
+  inflight: null,
+  /** `recordId:fieldId` -> the newest local batch writing it, while that batch is unanswered. */
+  pendingCells: new Map(),
+  /** `recordId:fieldId` -> `{ value }` from somebody else, held while our own edit is pending. */
+  shadow: new Map(),
+  /** Changes that arrived ahead of one still missing, by seq. */
+  buffer: new Map(),
+  gapTimer: null,
+  undo: [],
+  redo: [],
+  socket: null,
+  reconnectTimer: null,
+  reconnectAttempt: 0,
+  doc: null,
+  awareness: null,
+  clientId: crypto.randomUUID(),
+  clientSeq: 0,
+  /** References waiting to be named, and the timer that sends them. */
+  unresolved: { users: new Set(), pages: new Set() },
+  resolveTimer: null,
+  /** A reload in progress, so that two reasons for one do not make two. */
+  reloading: null,
+  closed: true,
+  /** The page view's translator, handed over by `PageBase.vue`: stores have none of their own. */
+  t: (key) => key
+}
+
+/** Encode an unsigned varint, as lib0 writes one. */
+function writeVarUint(bytes, value) {
+  while (value > 0x7f) {
+    bytes.push((value & 0x7f) | 0x80)
+    value = Math.floor(value / 128)
+  }
+  bytes.push(value & 0x7f)
+}
+
+/** Decode an unsigned varint at `offset`, as `[value, nextOffset]`. */
+function readVarUint(bytes, offset) {
+  let value = 0
+  let multiplier = 1
+  while (offset < bytes.length) {
+    const byte = bytes[offset++]
+    value += (byte & 0x7f) * multiplier
+    if (byte < 0x80) {
+      break
+    }
+    multiplier *= 128
+  }
+  return [value, offset]
+}
+
+export const useBaseStore = defineStore('base', {
+  state: () => ({
+    siteId: null,
+    pageId: null,
+    baseId: null,
+    /** `loading`, `connecting`, `live`, `offline`, `deleted`, `forbidden` or `error`. */
+    status: 'idle',
+    seq: 0,
+    tables: [],
+    rights: { canEdit: false, canEditStructure: false, canManage: false, canReadHistory: false },
+    structureLocked: false,
+    editLocked: false,
+    /** tableId -> revision, moved on whenever that table's records change. */
+    revisions: {},
+    loadedTables: [],
+    /** Batches queued or in flight, for the saving indicator. */
+    pendingCount: 0,
+    undoDepth: 0,
+    redoDepth: 0,
+    /** userId -> `{ name, hasAvatar, isActive }`, as far as resolved. */
+    users: {},
+    /** pageId -> `{ status, title, path, locale, icon }`, as far as resolved. */
+    pages: {},
+    /** Everybody else with the base open: `{ clientId, user, tableId, viewId, selection, editing }`. */
+    peers: []
+  }),
+  getters: {
+    tableById: (state) => (id) => state.tables.find((t) => t.id === id) ?? null,
+    isLoaded: (state) => (tableId) => state.loadedTables.includes(tableId)
+  },
+  actions: {
+    // ----------------------------------------
+    // Opening and closing
+    // ----------------------------------------
+
+    /** The translator for the few strings this store says itself. */
+    setTranslator(t) {
+      internal.t = t
+    },
+
+    /** Load a base and start following it. */
+    async open({ siteId, pageId, tableId = null }) {
+      this.close()
+      internal.closed = false
+      this.$patch({ siteId, pageId, status: 'loading' })
+      try {
+        const data = await API_CLIENT.get(`sites/${siteId}/bases/${pageId}`, {
+          searchParams: tableId ? { tables: tableId } : {},
+          timeout: 60000
+        }).json()
+        // -> Closed or reopened on another base while this was loading
+        if (internal.closed || this.pageId !== pageId) {
+          return
+        }
+        this.adoptSnapshot(data)
+        this.connect()
+      } catch (err) {
+        const status = err.response?.status
+        this.status = status === 404 ? 'deleted' : status === 403 ? 'forbidden' : 'error'
+        if (!status || status >= 500) {
+          console.warn(err)
+        }
+      }
+    },
+
+    /** Stop following the base and forget it. */
+    close() {
+      internal.closed = true
+      this.disconnect()
+      clearTimeout(internal.gapTimer)
+      clearTimeout(internal.resolveTimer)
+      Object.assign(internal, {
+        records: new Map(),
+        graveyard: new Map(),
+        queue: [],
+        inflight: null,
+        pendingCells: new Map(),
+        shadow: new Map(),
+        buffer: new Map(),
+        undo: [],
+        redo: [],
+        unresolved: { users: new Set(), pages: new Set() },
+        reloading: null
+      })
+      this.$reset()
+    },
+
+    /** Take a snapshot from the server as the state, and put any unsent local edits back on top. */
+    adoptSnapshot(data) {
+      const userStore = useUserStore()
+      for (const [tableId, list] of Object.entries(data.records ?? {})) {
+        internal.records.set(tableId, new Map(list.map((record) => [record.id, record])))
+      }
+      // -> A table no longer there is no longer loaded
+      const tableIds = new Set(data.tables.map((t) => t.id))
+      for (const id of internal.records.keys()) {
+        if (!tableIds.has(id)) {
+          internal.records.delete(id)
+        }
+      }
+      const revisions = { ...this.revisions }
+      for (const id of internal.records.keys()) {
+        revisions[id] = (revisions[id] ?? 0) + 1
+      }
+      this.$patch({
+        baseId: data.baseId,
+        seq: data.seq,
+        tables: data.tables,
+        rights: data.rights ?? this.rights,
+        structureLocked: data.structureLocked,
+        editLocked: data.editLocked ?? this.editLocked,
+        loadedTables: [...internal.records.keys()],
+        revisions,
+        status: this.status === 'live' ? 'live' : 'connecting'
+      })
+      // -> Changes the snapshot already holds are not applied again
+      for (const seq of internal.buffer.keys()) {
+        if (seq <= data.seq) {
+          internal.buffer.delete(seq)
+        }
+      }
+      // -> Local edits not yet answered are drawn over what the server sent
+      for (const batch of [internal.inflight, ...internal.queue].filter(Boolean)) {
+        for (const op of batch.ops) {
+          applyOp(this.localState(), op, { userId: userStore.id })
+        }
+      }
+      this.syncLoaded()
+      this.collectReferences([...internal.records.keys()])
+      this.drainBuffer()
+    },
+
+    /** The view of the state `applyOp` works on. */
+    localState() {
+      const store = this
+      return {
+        get tables() {
+          return store.tables
+        },
+        set tables(value) {
+          store.tables = value
+        },
+        records: internal.records,
+        graveyard: internal.graveyard
+      }
+    },
+
+    /**
+     * The records of a table, in the table's own order (by position). Reads the table's revision, so a
+     * computed built on it is recomputed when they change.
+     */
+    recordsOf(tableId) {
+      void this.revisions[tableId]
+      const records = internal.records.get(tableId)
+      if (!records) {
+        return []
+      }
+      return [...records.values()].sort((a, b) =>
+        a.position === b.position ? (a.id < b.id ? -1 : 1) : a.position < b.position ? -1 : 1
+      )
+    },
+
+    /** One record, as it stands. */
+    recordById(tableId, recordId) {
+      void this.revisions[tableId]
+      return internal.records.get(tableId)?.get(recordId) ?? null
+    },
+
+    /** Make sure a table's records are loaded, along with every table already loaded, as of one seq. */
+    async ensureTable(tableId) {
+      if (internal.records.has(tableId)) {
+        return
+      }
+      await this.reload([tableId])
+    },
+
+    /**
+     * Load the structure and the loaded tables again, plus any asked for, as of the server's latest
+     * change. What a refused batch, a bulk change, a long gap and a table being opened all come to.
+     */
+    async reload(extraTableIds = []) {
+      if (internal.reloading) {
+        await internal.reloading
+        if (extraTableIds.every((id) => internal.records.has(id))) {
+          return
+        }
+      }
+      const tableIds = [...new Set([...internal.records.keys(), ...extraTableIds])]
+      internal.reloading = (async () => {
+        try {
+          const data = await API_CLIENT.get(`sites/${this.siteId}/bases/${this.pageId}`, {
+            searchParams: { tables: tableIds.join(',') || 'none' },
+            timeout: 60000
+          }).json()
+          if (!internal.closed) {
+            this.adoptSnapshot(data)
+          }
+        } catch (err) {
+          const status = err.response?.status
+          if (status === 404) {
+            this.status = 'deleted'
+          } else {
+            notify({ type: 'negative', message: apiErrorMessage(err) })
+          }
+        } finally {
+          internal.reloading = null
+        }
+      })()
+      await internal.reloading
+    },
+
+    /**
+     * Tell the views that tables' records changed. Also where a table inserted by an operation, here
+     * or by somebody else, becomes loaded: it starts with no records, and nothing will load it.
+     */
+    bump(tableIds) {
+      const revisions = { ...this.revisions }
+      for (const id of tableIds) {
+        revisions[id] = (revisions[id] ?? 0) + 1
+      }
+      this.revisions = revisions
+      this.syncLoaded()
+    },
+
+    /** `loadedTables` as the records held say, which `applyOp` adds to when it inserts a table. */
+    syncLoaded() {
+      if (internal.records.size !== this.loadedTables.length) {
+        this.loadedTables = [...internal.records.keys()]
+      }
+    },
+
+    // ----------------------------------------
+    // Changing
+    // ----------------------------------------
+
+    /**
+     * Make a change: apply it here at once and send it. `kind` says whether it is an edit, an undo or a
+     * redo, which decides which stack its inverse goes on once the server has answered.
+     */
+    commit(ops, { kind = 'do' } = {}) {
+      if (!ops?.length || !this.rights.canEdit) {
+        return
+      }
+      const userStore = useUserStore()
+      const touched = new Set()
+      for (const op of ops) {
+        // -> What cannot be applied here (a conversion) is reloaded once the server has done it
+        for (const id of applyOp(this.localState(), op, {
+          userId: userStore.id,
+          at: new Date().toISOString()
+        })) {
+          if (!id.startsWith('*reload:')) {
+            touched.add(id)
+          }
+        }
+      }
+      this.bump([...touched])
+      const batch = { clientSeq: ++internal.clientSeq, ops, kind }
+      for (const key of cellKeysOf(ops)) {
+        internal.pendingCells.set(key, batch.clientSeq)
+      }
+      internal.queue.push(batch)
+      this.pendingCount = internal.queue.length + (internal.inflight ? 1 : 0)
+      if (kind === 'do') {
+        internal.redo = []
+        this.redoDepth = 0
+      }
+      this.collectReferences([...touched])
+      this.pump()
+    },
+
+    /** Send the next batch, if none is in flight. */
+    async pump() {
+      if (internal.inflight || internal.queue.length < 1 || internal.closed) {
+        return
+      }
+      const batch = internal.queue.shift()
+      internal.inflight = batch
+      try {
+        const change = await API_CLIENT.post(`sites/${this.siteId}/bases/${this.pageId}/changes`, {
+          json: { ops: batch.ops, client: { id: internal.clientId, seq: batch.clientSeq } },
+          timeout: false
+        }).json()
+        if (internal.closed) {
+          return
+        }
+        this.settleBatch(batch, change)
+        if (change.ops) {
+          this.receiveChange(change)
+        }
+        this.recordUndo(batch, change)
+      } catch (err) {
+        if (internal.closed) {
+          return
+        }
+        notify({ type: 'negative', message: apiErrorMessage(err) })
+        this.settleBatch(batch, null)
+        internal.inflight = null
+        await this.reload()
+      } finally {
+        if (internal.inflight === batch) {
+          internal.inflight = null
+        }
+        this.pendingCount = internal.queue.length + (internal.inflight ? 1 : 0)
+        this.pump()
+      }
+    },
+
+    /**
+     * A batch has been answered — committed, or refused (`change` null). Its cells stop being pending,
+     * and any that it did not end up changing show what somebody else wrote meanwhile.
+     */
+    settleBatch(batch, change) {
+      const applied = new Set(change?.ops ? cellKeysOf(change.ops) : [])
+      const redraw = new Map()
+      for (const key of cellKeysOf(batch.ops)) {
+        if (internal.pendingCells.get(key) !== batch.clientSeq) {
+          continue
+        }
+        internal.pendingCells.delete(key)
+        const held = internal.shadow.get(key)
+        internal.shadow.delete(key)
+        if (held && !applied.has(key)) {
+          redraw.set(key, held)
+        }
+      }
+      if (redraw.size < 1) {
+        return
+      }
+      const touched = new Set()
+      for (const [key, held] of redraw) {
+        const [recordId, fieldId] = key.split(':')
+        for (const [tableId, records] of internal.records) {
+          const record = records.get(recordId)
+          if (!record) {
+            continue
+          }
+          if (fieldId === '$position') {
+            records.set(recordId, { ...record, position: held.value })
+          } else {
+            const cells = { ...record.cells }
+            if (held.value === null || held.value === undefined) {
+              delete cells[fieldId]
+            } else {
+              cells[fieldId] = held.value
+            }
+            records.set(recordId, { ...record, cells })
+          }
+          touched.add(tableId)
+        }
+      }
+      this.bump([...touched])
+    },
+
+    /** The inverse of an answered batch onto the right stack. */
+    recordUndo(batch, change) {
+      if (!change?.ops?.length) {
+        return
+      }
+      const entry = { ops: inverseOps(change.ops), applied: change.ops }
+      if (batch.kind === 'undo') {
+        internal.redo.push(entry)
+      } else {
+        internal.undo.push(entry)
+        if (internal.undo.length > UNDO_LIMIT) {
+          internal.undo.shift()
+        }
+      }
+      this.undoDepth = internal.undo.length
+      this.redoDepth = internal.redo.length
+    },
+
+    /** Undo the last change made here, leaving alone any cell somebody else has changed since. */
+    undo() {
+      this.step(internal.undo, 'undo')
+    },
+
+    redo() {
+      this.step(internal.redo, 'redo')
+    },
+
+    /**
+     * Revert a change from the history — anybody's — with the same care as an undo: a cell changed by
+     * somebody since is left as they left it. A new change, like any other, and undoable itself.
+     */
+    revert(appliedOps) {
+      this.commitInverse({ ops: inverseOps(appliedOps), applied: appliedOps }, 'do')
+    },
+
+    step(stack, kind) {
+      const entry = stack.pop()
+      this.undoDepth = internal.undo.length
+      this.redoDepth = internal.redo.length
+      if (!entry) {
+        return
+      }
+      this.commitInverse(entry, kind)
+    },
+
+    commitInverse(entry, kind) {
+      // -> What each cell was left at by the change being undone; a cell no longer holding that was
+      //    changed by somebody since, and undoing it would undo their edit
+      const expected = new Map()
+      for (const op of entry.applied) {
+        if (op.op === 'record.update') {
+          for (const [fieldId, value] of Object.entries(op.cells)) {
+            expected.set(`${op.recordId}:${fieldId}`, { tableId: op.tableId, value })
+          }
+        }
+      }
+      let skipped = 0
+      const ops = []
+      for (const op of entry.ops) {
+        if (op.op !== 'record.update') {
+          ops.push(op)
+          continue
+        }
+        const cells = {}
+        for (const [fieldId, value] of Object.entries(op.cells)) {
+          const key = `${op.recordId}:${fieldId}`
+          const want = expected.get(key)
+          const current = internal.records.get(op.tableId)?.get(op.recordId)?.cells[fieldId] ?? null
+          if (want && JSON.stringify(current) !== JSON.stringify(want.value ?? null)) {
+            skipped++
+            continue
+          }
+          cells[fieldId] = value
+        }
+        if (Object.keys(cells).length > 0) {
+          ops.push({ ...op, cells })
+        }
+      }
+      if (skipped > 0) {
+        notify({
+          type: 'warning',
+          message: internal.t('bases.undoSkipped', { count: skipped }, skipped)
+        })
+      }
+      this.commit(ops, { kind })
+    },
+
+    // ----------------------------------------
+    // Receiving
+    // ----------------------------------------
+
+    /** A committed change, from the socket, from a commit's answer, or from a gap being filled. */
+    receiveChange(change) {
+      if (change.seq <= this.seq) {
+        return
+      }
+      if (change.seq > this.seq + 1) {
+        internal.buffer.set(change.seq, change)
+        this.scheduleGapFill()
+        return
+      }
+      this.applyChange(change)
+      this.drainBuffer()
+    },
+
+    applyChange(change) {
+      const own = change.client?.id === internal.clientId
+      const touched = new Set()
+      const reloads = new Set()
+      if (change.bulk && !change.ops) {
+        // -> Too big to be sent: what it touched is reloaded, which brings `seq` along
+        this.seq = change.seq
+        this.reload()
+        return
+      }
+      for (const op of change.ops ?? []) {
+        let effective = op
+        if (op.op === 'record.update' || op.op === 'record.move') {
+          effective = this.withoutPending(op, change, own)
+          if (!effective) {
+            continue
+          }
+        }
+        for (const id of applyOp(this.localState(), effective, {
+          userId: change.userId,
+          at: change.at
+        })) {
+          if (id.startsWith('*reload:')) {
+            reloads.add(id.slice(8))
+          } else {
+            touched.add(id)
+          }
+        }
+      }
+      this.seq = change.seq
+      this.bump([...touched])
+      this.collectReferences([...touched])
+      if (reloads.size > 0 || change.bulk) {
+        this.reload()
+      }
+    },
+
+    /**
+     * An incoming update with the cells this browser has an unanswered edit of taken out — kept aside,
+     * to be drawn if our edit comes to nothing. Our own committed change is never held back.
+     */
+    withoutPending(op, change, own) {
+      const batchSeq = own ? change.client.seq : null
+      if (op.op === 'record.move') {
+        const key = `${op.recordId}:$position`
+        const pending = internal.pendingCells.get(key)
+        if (pending !== undefined && pending !== batchSeq) {
+          internal.shadow.set(key, { value: op.position })
+          return null
+        }
+        return op
+      }
+      const cells = {}
+      for (const [fieldId, value] of Object.entries(op.cells)) {
+        const key = `${op.recordId}:${fieldId}`
+        const pending = internal.pendingCells.get(key)
+        if (pending !== undefined && pending !== batchSeq) {
+          internal.shadow.set(key, { value })
+          continue
+        }
+        cells[fieldId] = value
+      }
+      return Object.keys(cells).length > 0 ? { ...op, cells } : null
+    },
+
+    drainBuffer() {
+      while (internal.buffer.has(this.seq + 1)) {
+        const next = internal.buffer.get(this.seq + 1)
+        internal.buffer.delete(this.seq + 1)
+        this.applyChange(next)
+      }
+      if (internal.buffer.size === 0) {
+        clearTimeout(internal.gapTimer)
+        internal.gapTimer = null
+      }
+    },
+
+    scheduleGapFill() {
+      if (internal.gapTimer) {
+        return
+      }
+      internal.gapTimer = setTimeout(() => {
+        internal.gapTimer = null
+        this.fillGap()
+      }, GAP_WAIT)
+    },
+
+    /** Fetch the changes after the last one applied, or reload when there are too many. */
+    async fillGap() {
+      if (internal.closed || !this.pageId) {
+        return
+      }
+      try {
+        const data = await API_CLIENT.get(`sites/${this.siteId}/bases/${this.pageId}/changes`, {
+          searchParams: { since: this.seq }
+        }).json()
+        if (!data.complete) {
+          await this.reload()
+          return
+        }
+        for (const change of data.changes) {
+          this.receiveChange(change)
+        }
+      } catch (err) {
+        if (err.response?.status === 404) {
+          this.status = 'deleted'
+        }
+      }
+    },
+
+    // ----------------------------------------
+    // The socket
+    // ----------------------------------------
+
+    connect() {
+      if (internal.closed || internal.socket) {
+        return
+      }
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      const socket = new WebSocket(
+        `${protocol}//${window.location.host}/_collab/${this.siteId}/bases/${this.pageId}`
+      )
+      socket.binaryType = 'arraybuffer'
+      internal.socket = socket
+      this.ensureAwareness()
+
+      socket.addEventListener('message', (event) => this.onFrame(new Uint8Array(event.data)))
+      socket.addEventListener('close', (event) => {
+        if (internal.socket !== socket) {
+          return
+        }
+        internal.socket = null
+        this.peers = []
+        if (internal.closed) {
+          return
+        }
+        if (event.code === 4404) {
+          this.status = 'deleted'
+          return
+        }
+        if (event.code === 4403 || event.code === 4401) {
+          this.status = 'offline'
+          return
+        }
+        this.status = 'offline'
+        const delay =
+          RECONNECT_DELAYS[Math.min(internal.reconnectAttempt, RECONNECT_DELAYS.length - 1)]
+        internal.reconnectAttempt++
+        internal.reconnectTimer = setTimeout(() => this.connect(), delay)
+      })
+    },
+
+    disconnect() {
+      clearTimeout(internal.reconnectTimer)
+      if (internal.awareness) {
+        awarenessProtocol.removeAwarenessStates(
+          internal.awareness,
+          [internal.doc.clientID],
+          'local'
+        )
+        internal.awareness.destroy()
+        internal.doc.destroy()
+        internal.awareness = null
+        internal.doc = null
+      }
+      if (internal.socket) {
+        const socket = internal.socket
+        internal.socket = null
+        socket.close()
+      }
+    },
+
+    onFrame(bytes) {
+      const [type, offset] = readVarUint(bytes, 0)
+      if (type === MESSAGE_BASE) {
+        const [length, start] = readVarUint(bytes, offset)
+        let message
+        try {
+          message = JSON.parse(new TextDecoder().decode(bytes.subarray(start, start + length)))
+        } catch {
+          return
+        }
+        this.onMessage(message)
+      } else if (type === MESSAGE_AWARENESS && internal.awareness) {
+        const [length, start] = readVarUint(bytes, offset)
+        awarenessProtocol.applyAwarenessUpdate(
+          internal.awareness,
+          bytes.subarray(start, start + length),
+          'remote'
+        )
+      }
+    },
+
+    onMessage(message) {
+      switch (message.t) {
+        case 'joined':
+          this.status = 'live'
+          internal.reconnectAttempt = 0
+          // -> Whatever was committed between the load and the join, or while disconnected
+          this.fillGap()
+          this.sendAwareness()
+          break
+        case 'change':
+          this.receiveChange(message)
+          break
+        case 'settings': {
+          const patch = {}
+          if (message.structureLocked !== undefined) {
+            patch.structureLocked = message.structureLocked
+          }
+          if (message.editLocked !== undefined) {
+            patch.editLocked = message.editLocked
+          }
+          this.$patch(patch)
+          // -> What may be done follows from both locks, so the server says again
+          this.reload()
+          break
+        }
+      }
+    },
+
+    send(bytes) {
+      if (internal.socket?.readyState === WebSocket.OPEN) {
+        internal.socket.send(new Uint8Array(bytes))
+      }
+    },
+
+    // ----------------------------------------
+    // Presence
+    // ----------------------------------------
+
+    ensureAwareness() {
+      if (internal.awareness) {
+        return
+      }
+      const userStore = useUserStore()
+      internal.doc = new Y.Doc()
+      internal.awareness = new awarenessProtocol.Awareness(internal.doc)
+      /*
+        The whole state at once: `setLocalStateField` does nothing while the state is null, which is
+        what a guest's stays -- a guest shares no presence, and every field set later is dropped too.
+      */
+      internal.awareness.setLocalState(
+        userStore.authenticated
+          ? {
+              user: {
+                id: userStore.id,
+                name: userStore.name,
+                hasAvatar: userStore.hasAvatar,
+                color: collabUserColor(userStore.id)
+              }
+            }
+          : null
+      )
+      internal.awareness.on('update', ({ added, updated, removed }, origin) => {
+        if (origin === 'local') {
+          this.sendAwareness([...added, ...updated, ...removed])
+        }
+      })
+      internal.awareness.on('change', () => this.refreshPeers())
+    },
+
+    sendAwareness(clients = null) {
+      if (!internal.awareness) {
+        return
+      }
+      const ids = clients ?? [internal.doc.clientID]
+      const update = awarenessProtocol.encodeAwarenessUpdate(internal.awareness, ids)
+      const bytes = []
+      writeVarUint(bytes, MESSAGE_AWARENESS)
+      writeVarUint(bytes, update.length)
+      this.send([...bytes, ...update])
+    },
+
+    /** Where this person is in the base, for everybody else's screen. */
+    setPresence(fields) {
+      if (!internal.awareness || !useUserStore().authenticated) {
+        return
+      }
+      for (const [key, value] of Object.entries(fields)) {
+        internal.awareness.setLocalStateField(key, value)
+      }
+    },
+
+    refreshPeers() {
+      if (!internal.awareness) {
+        return
+      }
+      const own = internal.doc.clientID
+      const peers = []
+      for (const [clientId, state] of internal.awareness.getStates()) {
+        if (clientId === own || !state?.user) {
+          continue
+        }
+        peers.push({
+          clientId,
+          user: state.user,
+          tableId: state.tableId ?? null,
+          viewId: state.viewId ?? null,
+          selection: state.selection ?? null,
+          editing: state.editing ?? null
+        })
+      }
+      this.peers = peers
+    },
+
+    // ----------------------------------------
+    // Names of users and pages
+    // ----------------------------------------
+
+    /** Queue the users and pages the records of some tables mention, to be named. */
+    collectReferences(tableIds) {
+      for (const tableId of tableIds) {
+        const table = this.tableById(tableId)
+        const records = internal.records.get(tableId)
+        if (!table || !records) {
+          continue
+        }
+        const refFields = table.fields.filter((f) => f.type === 'user' || f.type === 'page')
+        for (const record of records.values()) {
+          for (const id of [record.createdBy, record.updatedBy]) {
+            if (id && !this.users[id]) {
+              internal.unresolved.users.add(id)
+            }
+          }
+          for (const field of refFields) {
+            const value = record.cells[field.id]
+            const target = field.type === 'user' ? 'users' : 'pages'
+            for (const id of Array.isArray(value) ? value : value ? [value] : []) {
+              if (!this[target][id]) {
+                internal.unresolved[target].add(id)
+              }
+            }
+          }
+        }
+      }
+      this.scheduleResolve()
+    },
+
+    /** Name these ids too, as a picker does once something is chosen. */
+    requestNames({ users = [], pages = [] }) {
+      users.forEach((id) => !this.users[id] && internal.unresolved.users.add(id))
+      pages.forEach((id) => !this.pages[id] && internal.unresolved.pages.add(id))
+      this.scheduleResolve()
+    },
+
+    scheduleResolve() {
+      if (
+        internal.resolveTimer ||
+        internal.unresolved.users.size + internal.unresolved.pages.size < 1
+      ) {
+        return
+      }
+      internal.resolveTimer = setTimeout(() => this.resolveReferences(), 50)
+    },
+
+    async resolveReferences() {
+      internal.resolveTimer = null
+      const users = [...internal.unresolved.users].slice(0, 5000)
+      const pages = [...internal.unresolved.pages].slice(0, 5000)
+      users.forEach((id) => internal.unresolved.users.delete(id))
+      pages.forEach((id) => internal.unresolved.pages.delete(id))
+      if (users.length + pages.length < 1 || !this.pageId) {
+        return
+      }
+      try {
+        const data = await API_CLIENT.post(`sites/${this.siteId}/bases/${this.pageId}/resolve`, {
+          json: { users, pages }
+        }).json()
+        this.users = { ...this.users, ...data.users }
+        // -> An id the server knows nothing of is a user who has gone
+        for (const id of users) {
+          if (!this.users[id]) {
+            this.users = {
+              ...this.users,
+              [id]: { name: '', hasAvatar: false, isActive: false, missing: true }
+            }
+          }
+        }
+        this.pages = { ...this.pages, ...data.pages }
+      } catch (err) {
+        console.warn(err)
+      }
+      this.scheduleResolve()
+    },
+
+    /** What a user or page id is shown as. */
+    nameOf(kind, id) {
+      const t = internal.t
+      if (kind === 'user') {
+        const user = this.users[id]
+        return user ? user.name || t('bases.unknownUser') : '…'
+      }
+      const page = this.pages[id]
+      if (!page) {
+        return '…'
+      }
+      if (page.status === 'ok') {
+        return page.title
+      }
+      return page.status === 'restricted' ? t('bases.restrictedPage') : t('bases.missingPage')
+    },
+
+    // ----------------------------------------
+    // Settings
+    // ----------------------------------------
+
+    async setStructureLock(locked) {
+      try {
+        await API_CLIENT.put(`sites/${this.siteId}/bases/${this.pageId}/structure-lock`, {
+          json: { locked }
+        })
+        this.structureLocked = locked
+      } catch (err) {
+        notify({ type: 'negative', message: apiErrorMessage(err) })
+      }
+    }
+  }
+})
+
+/** The site the base is on, for components that build URLs. */
+export function baseApiPath(store, suffix = '') {
+  return `sites/${store.siteId ?? useSiteStore().id}/bases/${store.pageId}${suffix}`
+}

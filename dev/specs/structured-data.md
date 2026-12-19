@@ -2,6 +2,10 @@
 
 **Status:** a proposal. Nothing here is implemented. Names, payload shapes and the query syntax are
 illustrative until [§19](#19-open-questions) is settled.
+**Built on bases:** [`bases.md`](bases.md) is built first, and its field types, view configuration and
+view components are written to be shared with this feature ([bases §19](bases.md#19-built-for-structured-data-later)).
+Where the two drafts disagree on a field type's shape, follow bases, and bring this file in line when it
+is picked up.
 **Covers:** what a data schema is, how a page carries data, how the data is stored, validated, versioned
 and written to storage targets, who may define and edit it, how it is queried and embedded in other
 pages, what changing a schema does to the data already written, and the order to build it in.
@@ -175,7 +179,7 @@ creation**. The label can be changed at any time.
 | `boolean` | `true` / `false` | A missing key means "not answered", not `false`. |
 | `date` | `"YYYY-MM-DD"` | A `Temporal.PlainDate`, with no time and no time zone. Never stored as an instant ([§16](#16-gotchas)). Sorts correctly as a string. |
 | `datetime` | ISO instant, millisecond precision, `Z` | Shown in the reader's time zone. |
-| `select` | option key | `options: [{ key, label, color? }]`. The key is stored, so renaming a label rewrites nothing. `multiple: true` stores an array of keys. |
+| `select` | choice id | `choices: [{ id, name, color? }]`. The id is stored, so renaming a choice rewrites nothing. `multiple: true` stores an array of ids. An administrator picks a readable id (`active`), since queries name it. The shape is the one bases use ([bases §19.1](bases.md#191-what-is-built-shared-from-the-start)). |
 | `url` | string | Scheme-checked (`http`, `https`, `mailto`) on save and again when drawn. |
 | `email` | string | |
 | `user` | user id | Chosen through `GET /users/lookup` (`list:users`). `multiple: true` stores an array. |
@@ -583,7 +587,7 @@ would use:
 | --- | --- | --- |
 | `page` | The page's path, locale-relative (`routing/area-overview`). A reference to another locale is written `fr/…`. | The page at that path, if one exists, at import time. |
 | `user` | `@handle` when the account has one, otherwise its id. **Never the email**: a git remote is often public, and the API never gives an email out either. | The account with that handle or id. |
-| `select` | The option key | |
+| `select` | The choice id | |
 | everything else | Its stored value | |
 
 Because a page reference is written as a path, **moving a page changes the files of the pages that

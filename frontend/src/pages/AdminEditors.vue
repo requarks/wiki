@@ -130,6 +130,7 @@ const state = reactive({
   config: {
     api: false,
     asciidoc: false,
+    base: false,
     blog: false,
     channel: false,
     excalidraw: false,
@@ -175,6 +176,15 @@ const editors = reactive([
       how long an account waits between two submitted ideas.
     */
     hasConfig: true,
+    useRendering: false
+  },
+  {
+    id: 'base',
+    icon: 'data-sheet',
+    /*
+      No rendering pipeline and no configuration: a base is tables of records edited in place, and
+      what it holds is set up in the base itself. See `models/bases.ts`.
+    */
     useRendering: false
   },
   {
@@ -233,6 +243,7 @@ async function load() {
     const resp = await API_CLIENT.get(`sites/${adminStore.currentSiteId}?strict=true`).json()
     const data = resp?.editors
     state.config.asciidoc = data?.asciidoc?.isActive ?? false
+    state.config.base = data?.base?.isActive ?? false
     state.config.blog = data?.blog?.isActive ?? false
     state.config.excalidraw = data?.excalidraw?.isActive ?? false
     state.config.feedback = data?.feedback?.isActive ?? false
@@ -257,6 +268,7 @@ async function save() {
       json: {
         editors: {
           asciidoc: { isActive: state.config.asciidoc },
+          base: { isActive: state.config.base },
           blog: { isActive: state.config.blog },
           excalidraw: { isActive: state.config.excalidraw },
           feedback: { isActive: state.config.feedback },

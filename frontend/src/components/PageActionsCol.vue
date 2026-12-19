@@ -275,7 +275,7 @@
         </w-btn>
         <w-btn
           class="h-12"
-          v-if="userStore.can(`manage:pages`)"
+          v-if="canRename"
           flat
           square
           icon="la:share"
@@ -288,7 +288,7 @@
         </w-btn>
         <w-btn
           class="h-12"
-          v-if="userStore.can(`delete:pages`)"
+          v-if="canDelete"
           flat
           square
           icon="la:trash"
@@ -310,13 +310,11 @@
 
 <script setup>
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
 import { dialog } from '@/composables/dialog'
-import { notify } from '@/composables/notify'
+import { usePageActions } from '@/composables/pageActions'
 import { usePageSidebar } from '@/composables/pageSidebar'
-import { notifyRelinked } from '@/helpers/pageRelink'
 
 import { useEditorStore } from '@/stores/editor'
 import { useFlagsStore } from '@/stores/flags'
@@ -348,11 +346,6 @@ const pageStore = usePageStore()
 const siteStore = useSiteStore()
 const userStore = useUserStore()
 
-// ROUTER
-
-const router = useRouter()
-const route = useRoute()
-
 // I18N
 
 const { t } = useI18n()
@@ -364,6 +357,8 @@ const menuPendingAssets = ref(null)
 // DATA
 
 const { collapsed: sidebarCollapsed, toggleCollapsed } = usePageSidebar()
+const { canViewSource, canDuplicate, canRename, canDelete, duplicatePage, renamePage, deletePage } =
+  usePageActions()
 
 // COMPUTED
 
@@ -410,11 +405,11 @@ const isRedirect = computed(() => pageStore.editor === 'redirect')
  * Whether the page on screen holds text somebody wrote.
  *
  * False for the editors that keep a settings document where a page keeps content: a redirection
- * holds where it points, a blog how it lists the posts under it and a feedback board how it lists its
- * ideas. None has a source worth showing a reader, and none can be re-rendered — the endpoint refuses
+ * holds where it points, a blog how it lists the posts under it, a feedback board how it lists its
+ * ideas, and a base nothing at all -- its tables are kept beside the page. None has a source worth showing a reader, and none can be re-rendered — the endpoint refuses
  * any editor but markdown.
  */
-const hasBody = computed(() => !['redirect', 'blog', 'feedback'].includes(pageStore.editor))
+const hasBody = computed(() => !['redirect', 'blog', 'feedback', 'base'].includes(pageStore.editor))
 
 /**
  * Whether the "..." menu has anything to show.
@@ -429,25 +424,6 @@ const hasPageActions = computed(
     (userStore.can('write:pages') && (canConvert.value || hasBody.value)) || flagsStore.experimental
 )
 
-/*
-  Whoever may write the page may read its source too — the editor is what opens it — so the button is
-  not hidden from an author whose rule grants the one and not the other. The API decides the same way.
-*/
-const canViewSource = computed(
-  () =>
-    userStore.can('read:source') || userStore.can('write:pages') || userStore.can('manage:pages')
-)
-
-/**
- * Whether Duplicate Page is offered.
- *
- * Not `write:pages` on THIS page: a copy is a new page, saved wherever the author picks, and the save
- * is checked there. What duplicating needs of the source is its source, which is how a page can serve
- * as a template for authors who may not edit the template itself. So: source access here, and
- * `write:pages` somewhere on the site, or there is nowhere the copy could go.
- */
-const canDuplicate = computed(() => canViewSource.value && userStore.canWriteOnSite)
-
 /**
  * Whether this page exists on the server yet.
  *
@@ -460,9 +436,19 @@ const canDuplicate = computed(() => canViewSource.value && userStore.canWriteOnS
  */
 const isSaved = computed(() => Boolean(pageStore.id))
 
-/** What a page's stored TEXT can be asked about, which needs a stored page and a page with text. */
+/**
+ * What a page's stored TEXT can be asked about, which needs a stored page and a page with text.
+ *
+ * Not for a base, whose history is its records' and is in the base's own History panel
+ * (`BaseHistoryPanel.vue`). The page versions of a base hold only its title and properties, which
+ * read as nothing happening to a page somebody edits all day.
+ */
 const showHistory = computed(
-  () => !isRedirect.value && isSaved.value && userStore.can('read:history')
+  () =>
+    !isRedirect.value &&
+    pageStore.editor !== 'base' &&
+    isSaved.value &&
+    userStore.can('read:history')
 )
 const showSource = computed(() => hasBody.value && isSaved.value && canViewSource.value)
 
@@ -523,82 +509,6 @@ function rerenderPage() {
     }
   }).onOk(() => {
     pageStore.pageLoad({ id: pageStore.id })
-  })
-}
-
-function duplicatePage() {
-  dialog({
-    component: defineAsyncComponent(() => import('../components/TreeBrowserDialog.vue')),
-    componentProps: {
-      mode: 'duplicatePage',
-      folderPath: '',
-      itemId: pageStore.id,
-      itemTitle: pageStore.title,
-      itemFileName: pageStore.path,
-      locale: pageStore.locale
-    }
-  }).onOk((newPageOpts) => {
-    pageStore.pageDuplicate({
-      sourcePageId: pageStore.id,
-      path: newPageOpts.path,
-      title: newPageOpts.title,
-      locale: newPageOpts.locale
-    })
-  })
-}
-
-function renamePage() {
-  dialog({
-    component: defineAsyncComponent(() => import('../components/TreeBrowserDialog.vue')),
-    componentProps: {
-      mode: 'renamePage',
-      folderPath: '',
-      itemId: pageStore.id,
-      itemTitle: pageStore.title,
-      itemFileName: pageStore.path,
-      locale: pageStore.locale
-    }
-  }).onOk(async (renamedPageOpts) => {
-    try {
-      // -> The destination is a locale as well as a path: the same path in another locale is a move
-      if (renamedPageOpts.path === pageStore.path && renamedPageOpts.locale === pageStore.locale) {
-        await pageStore.pageRename({ id: pageStore.id, title: renamedPageOpts.title })
-        notify({
-          type: 'positive',
-          message: t('pageActions.renameSuccess')
-        })
-      } else {
-        const relinked = await pageStore.pageMove({
-          id: pageStore.id,
-          path: renamedPageOpts.path,
-          title: renamedPageOpts.title,
-          locale: renamedPageOpts.locale,
-          updateLinks: renamedPageOpts.updateLinks
-        })
-        notify({
-          type: 'positive',
-          message: t('pageActions.moveSuccess')
-        })
-        notifyRelinked(relinked, t)
-      }
-    } catch (err) {
-      notify({
-        type: 'negative',
-        message: err.message
-      })
-    }
-  })
-}
-
-function deletePage() {
-  dialog({
-    component: defineAsyncComponent(() => import('../components/PageDeleteDialog.vue')),
-    componentProps: {
-      pageId: pageStore.id,
-      pageName: pageStore.title
-    }
-  }).onOk(() => {
-    router.replace('/')
   })
 }
 

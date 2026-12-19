@@ -281,6 +281,197 @@ export const authentication = pgTable('authentication', {
   autoEnrollGroups: uuid().array().default([])
 })
 
+// BASES -------------------------------
+/**
+ * A base: a page written with the `base` editor, whose content is tables of records edited together
+ * live, with no save. See `models/bases.ts` and `dev/specs/bases.md`.
+ *
+ * Everything a base holds hangs off this row, and this row off its page — by id, with no foreign key,
+ * for the reason `pageHistory.pageId` has none: a deleted page goes to the recycle bin and comes back
+ * under the same id, and the base has to be there when it does. `deletedAt` says it is in the bin;
+ * the history purge that empties the bin removes it (`bases.purgeOrphaned`).
+ */
+export const bases = pgTable(
+  'bases',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    pageId: uuid().notNull(),
+    /**
+     * The number of the last committed change: every commit takes this row's lock, writes change
+     * `seq + 1` and moves this on, so changes are numbered without gaps per base. What a client says it
+     * has seen, and asks for what came after.
+     */
+    seq: bigint({ mode: 'number' }).notNull().default(0),
+    /** The `seq` the storage export, the render and the search text were last brought up to. */
+    exportedSeq: bigint({ mode: 'number' }).notNull().default(0),
+    /**
+     * Whether changing tables, fields and views takes `manage:pages` as well as `write:pages`. Not
+     * part of the page, so not in its versions: a restore never flips it. Set and cleared with
+     * `manage:pages`, like the edit lock.
+     */
+    structureLocked: boolean().notNull().default(false),
+    deletedAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex('bases_pageId_key').on(table.pageId),
+    index('bases_siteId_idx').on(table.siteId),
+    // -> What the export sweep looks for: a base edited since it was last written out
+    index('bases_unexported_idx')
+      .on(table.updatedAt)
+      .where(sql`"seq" > "exportedSeq" AND "deletedAt" IS NULL`)
+  ]
+)
+
+/**
+ * One table of a base — a tab. Its fields, records and views hang off it.
+ *
+ * `position` is a fractional key (`helpers/records/positions.ts`), compared byte by byte, and so is
+ * every `position` below. Ids are made by the client that adds the thing, so that an optimistic
+ * insert can be referred to before the server has answered.
+ */
+export const baseTables = pgTable(
+  'baseTables',
+  {
+    id: uuid().primaryKey(),
+    baseId: uuid()
+      .notNull()
+      .references(() => bases.id, { onDelete: 'cascade' }),
+    name: varchar({ length: 255 }).notNull(),
+    color: varchar({ length: 16 }).notNull().default('grey'),
+    position: varchar({ length: 255 }).notNull(),
+    /** The field that names a record. Never deleted while it is this; always one of the table's. */
+    primaryFieldId: uuid().notNull(),
+    /** Set when the tab is deleted, which hides it and keeps everything for a restore. */
+    deletedAt: timestamp(),
+    deletedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [index('baseTables_baseId_idx').on(table.baseId)]
+)
+
+/**
+ * A field — a typed column — of a base table. What a type means and what its `options` hold is
+ * `helpers/records/fieldTypes.ts`. A deleted field keeps its cells in every record, so that restoring
+ * it brings its values back.
+ */
+export const baseFields = pgTable(
+  'baseFields',
+  {
+    id: uuid().primaryKey(),
+    tableId: uuid()
+      .notNull()
+      .references(() => baseTables.id, { onDelete: 'cascade' }),
+    name: varchar({ length: 255 }).notNull(),
+    type: varchar({ length: 32 }).notNull(),
+    description: text().notNull().default(''),
+    options: jsonb().notNull().default({}),
+    position: varchar({ length: 255 }).notNull(),
+    deletedAt: timestamp(),
+    deletedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    index('baseFields_tableId_idx').on(table.tableId),
+    // -> Names are unique per table, regardless of case, so that CSV and the API can address a field
+    //    by name. Among live fields only: a deleted field's name is free until it is restored
+    uniqueIndex('baseFields_tableId_name_key')
+      .on(table.tableId, sql`lower(${table.name})`)
+      .where(sql`"deletedAt" IS NULL`)
+  ]
+)
+
+/**
+ * A record — a row — of a base table. `cells` is keyed by field id, and a cell that is absent is
+ * empty: there is no stored null.
+ */
+export const baseRecords = pgTable(
+  'baseRecords',
+  {
+    id: uuid().primaryKey(),
+    tableId: uuid()
+      .notNull()
+      .references(() => baseTables.id, { onDelete: 'cascade' }),
+    position: varchar({ length: 255 }).notNull(),
+    cells: jsonb().notNull().default({}),
+    createdAt: timestamp().notNull().defaultNow(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: timestamp().notNull().defaultNow(),
+    updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /** Set when the record is deleted. Kept for a restore until the history retention removes it. */
+    deletedAt: timestamp(),
+    deletedBy: uuid().references(() => users.id, { onDelete: 'set null' })
+  },
+  (table) => [
+    index('baseRecords_tableId_live_idx')
+      .on(table.tableId)
+      .where(sql`"deletedAt" IS NULL`),
+    index('baseRecords_tableId_deleted_idx')
+      .on(table.tableId, table.deletedAt)
+      .where(sql`"deletedAt" IS NOT NULL`)
+  ]
+)
+
+/**
+ * A view of a base table: grid, board or gantt, and how it filters, sorts, groups and lays out the
+ * records (`helpers/records/views.ts`). Shared: changing one changes it for everybody.
+ */
+export const baseViews = pgTable(
+  'baseViews',
+  {
+    id: uuid().primaryKey(),
+    tableId: uuid()
+      .notNull()
+      .references(() => baseTables.id, { onDelete: 'cascade' }),
+    name: varchar({ length: 255 }).notNull(),
+    // -> A varchar rather than an enum, so that a calendar view needs no migration
+    type: varchar({ length: 16 }).notNull(),
+    position: varchar({ length: 255 }).notNull(),
+    config: jsonb().notNull().default({}),
+    deletedAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [index('baseViews_tableId_idx').on(table.tableId)]
+)
+
+/**
+ * The change log of a base, which is also its history: one row per committed batch, numbered without
+ * gaps, carrying every operation as it was applied — with what it replaced — so that any of it can be
+ * shown, undone, or walked back to restore a record or a table to a moment.
+ *
+ * Never rewritten. Undoing and restoring commit new changes.
+ */
+export const baseChanges = pgTable(
+  'baseChanges',
+  {
+    baseId: uuid()
+      .notNull()
+      .references(() => bases.id, { onDelete: 'cascade' }),
+    seq: bigint({ mode: 'number' }).notNull(),
+    /** The one table every operation in the batch touched, or null when it touched several. */
+    tableId: uuid(),
+    userId: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /** How the change was made when not by a person in the editor: `mcp`, `api`, `import`. */
+    via: varchar({ length: 16 }),
+    /**
+     * Too big to send to every client as it is — a field conversion, a duplicated table, a large
+     * paste — so they are told to reload what it touched instead.
+     */
+    bulk: boolean().notNull().default(false),
+    ops: jsonb().notNull(),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({ columns: [table.baseId, table.seq] }),
+    index('baseChanges_baseId_tableId_seq_idx').on(table.baseId, table.tableId, table.seq),
+    index('baseChanges_baseId_createdAt_idx').on(table.baseId, table.createdAt)
+  ]
+)
+
 // BLOCKS ------------------------------
 /**
  * One block available to one site — `<block-diagram>` on this wiki.

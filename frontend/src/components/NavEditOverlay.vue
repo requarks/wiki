@@ -207,7 +207,7 @@
               auto-close>
               <w-card class="p-2">
                 <w-list dense style="min-width: 150px">
-                  <w-item clickable @click="sortItems" :disable="state.items.length < 2">
+                  <w-item clickable @click="sortItems" :disabled="state.items.length < 2">
                     <w-item-section side>
                       <w-icon name="mdi:sort-alphabetical-ascending" />
                     </w-item-section>
@@ -216,7 +216,7 @@
                     </w-item-section>
                   </w-item>
                   <w-separator class="my-1" />
-                  <w-item clickable @click="exportItems" :disable="state.items.length < 1">
+                  <w-item clickable @click="exportItems" :disabled="state.items.length < 1">
                     <w-item-section side>
                       <w-icon name="mdi:export" color="indigo" />
                     </w-item-section>
@@ -233,7 +233,7 @@
                     </w-item-section>
                   </w-item>
                   <w-separator class="my-1" />
-                  <w-item clickable @click="clearItems" :disable="state.items.length < 1">
+                  <w-item clickable @click="clearItems" :disabled="state.items.length < 1">
                     <w-item-section side>
                       <w-icon name="la:trash-alt" color="negative" />
                     </w-item-section>

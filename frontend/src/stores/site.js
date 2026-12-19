@@ -80,7 +80,7 @@ function sideFor(state, position, locale) {
  * have an opinion about them yet. Both plainly belong here: a discussion and a set of API docs are
  * not somebody being put in front of a blank article, which is the whole of what this divides.
  */
-const BODYLESS_EDITORS = ['blog', 'feedback', 'channel', 'api', 'redirect']
+const BODYLESS_EDITORS = ['blog', 'feedback', 'base', 'channel', 'api', 'redirect']
 
 export const useSiteStore = defineStore('site', {
   state: () => ({
@@ -221,6 +221,7 @@ export const useSiteStore = defineStore('site', {
     },
     editors: {
       asciidoc: false,
+      base: false,
       blog: false,
       excalidraw: false,
       feedback: false,
@@ -440,12 +441,15 @@ export const useSiteStore = defineStore('site', {
         */
         ...(this.editors.excalidraw ? ['excalidraw'] : []),
         /*
-          After the two that write pages and before the one that writes none: a blog's front page is
-          a page somebody creates deliberately and rarely, so it does not belong at the top of the
-          menu, and it is not the afterthought a redirection is.
+          After the ones that write an article and before the one that writes nothing: a base, a
+          blog's front page and a feedback board are pages somebody creates deliberately and rarely,
+          so they do not belong at the top of the menu, and they are not the afterthought a
+          redirection is. A base first of the three -- tables of records, a page people work in,
+          where the other two are listings of the pages under them.
         */
+        ...(this.editors.base ? ['base'] : []),
         ...(this.editors.blog ? ['blog'] : []),
-        // -> A blog's sibling, for the same reasons, and beside it
+        // -> A blog's sibling, and beside it
         ...(this.editors.feedback ? ['feedback'] : []),
         ...(experimental ? ['channel', 'api'] : []),
         ...(this.editors.redirect ? ['redirect'] : [])
@@ -641,6 +645,7 @@ export const useSiteStore = defineStore('site', {
         */
         editors: {
           asciidoc: siteInfo.editors.asciidoc?.isActive ?? false,
+          base: siteInfo.editors.base?.isActive ?? false,
           blog: siteInfo.editors.blog?.isActive ?? false,
           excalidraw: siteInfo.editors.excalidraw?.isActive ?? false,
           feedback: siteInfo.editors.feedback?.isActive ?? false,

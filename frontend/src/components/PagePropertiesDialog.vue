@@ -295,7 +295,7 @@
           </template>
         </w-form>
       </w-card-section>
-      <w-card-section id="refCardRelations">
+      <w-card-section id="refCardRelations" v-if="!isBase">
         <div class="w-section-header">{{ t('editor.props.relations') }}</div>
         <w-list
           class="rounded mb-2 bg-white dark:bg-black/20"
@@ -380,7 +380,7 @@
         somebody without the permission rather than refusing the save, so left on show these buttons
         took an edit, closed on it, and lost it without a word.
       -->
-      <w-card-section class="alt-card" id="refCardScripts" v-if="mayWriteScripts || mayWriteStyles">
+      <w-card-section class="alt-card" id="refCardScripts" v-if="showScriptsSection">
         <div class="w-section-header">{{ t('editor.props.scripts') }}</div>
         <w-btn
           class="w-full"
@@ -418,7 +418,7 @@
           <w-tooltip>{{ t('editor.props.stylesHint') }}</w-tooltip>
         </w-btn>
       </w-card-section>
-      <w-card-section class="pb-6" id="refCardSidebar">
+      <w-card-section class="pb-6" id="refCardSidebar" v-if="!isBase">
         <div class="w-section-header">{{ t('editor.props.sidebar') }}</div>
         <w-form class="gap-4 pt-2">
           <div>
@@ -478,7 +478,7 @@
           </div>
         </w-form>
       </w-card-section>
-      <w-card-section class="alt-card pb-6" id="refCardSocial">
+      <w-card-section class="alt-card pb-6" id="refCardSocial" v-if="!isBase">
         <div class="w-section-header">{{ t('editor.props.social') }}</div>
         <w-form class="gap-4 pt-2">
           <div>
@@ -545,7 +545,7 @@
             Saved with the page like the two above, but only `manage:pages` here changes it -- the
             server keeps the stored value for anybody else -- so everybody else sees it read-only.
           -->
-          <div>
+          <div v-if="!isBase">
             <w-toggle
               :model-value="pageStore.isTemplate"
               @update:model-value="setTemplate"
@@ -713,6 +713,14 @@ const editLockTooltip = computed(() => {
     ? t('editor.props.editLockedReadOnly')
     : t('editor.props.editUnlockedReadOnly')
 })
+/*
+  A base draws its own tables in place of a page body, so what is about a body is not offered for one:
+  relations, scripts and styles, the sidebar, comments and ratings, and being a template.
+*/
+const isBase = computed(() => pageStore.editor === 'base')
+const showScriptsSection = computed(
+  () => !isBase.value && (mayWriteScripts.value || mayWriteStyles.value)
+)
 // -> Named apart from `pageStore.showTags`, which is the page's own choice to display them
 const showTagsSection = computed(() => mayWriteTags.value || pageStore.tags?.length > 0)
 
@@ -782,9 +790,10 @@ const LIFECYCLE_SUMMARIES = {
 }
 
 /*
-  The rail of jump links down the side of the panel. A computed rather than a constant because the
-  Scripts section is not always there, and a link to a section that is not rendered is a link that
-  throws -- `jumpToSection` reads the element straight off the document.
+  The rail of jump links down the side of the panel. A computed rather than a constant because
+  sections are not always there (several are never there for a base), and a link to a section that
+  is not rendered is a link that throws -- `jumpToSection` reads the element straight off the
+  document.
 */
 const quickaccess = computed(() =>
   [
@@ -802,15 +811,30 @@ const quickaccess = computed(() =>
       shown: showOwnershipSection.value
     },
     { key: 'refCardPublishState', icon: 'la:power-off', label: t('editor.props.publishState') },
-    { key: 'refCardRelations', icon: 'la:sun', label: t('editor.props.relations') },
+    {
+      key: 'refCardRelations',
+      icon: 'la:sun',
+      label: t('editor.props.relations'),
+      shown: !isBase.value
+    },
     {
       key: 'refCardScripts',
       icon: 'la:code',
       label: t('editor.props.scripts'),
-      shown: mayWriteScripts.value || mayWriteStyles.value
+      shown: showScriptsSection.value
     },
-    { key: 'refCardSidebar', icon: 'la:ruler-vertical', label: t('editor.props.sidebar') },
-    { key: 'refCardSocial', icon: 'la:comments', label: t('editor.props.social') },
+    {
+      key: 'refCardSidebar',
+      icon: 'la:ruler-vertical',
+      label: t('editor.props.sidebar'),
+      shown: !isBase.value
+    },
+    {
+      key: 'refCardSocial',
+      icon: 'la:comments',
+      label: t('editor.props.social'),
+      shown: !isBase.value
+    },
     {
       key: 'refCardTags',
       icon: 'la:tags',

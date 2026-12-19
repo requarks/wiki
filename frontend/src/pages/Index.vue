@@ -61,9 +61,10 @@
       </div>
     </div>
     <!-- -> Shrunk rather than put away like the bars above it: it is what says which page this is.
-            How far is the tier's, in `_page-chrome.scss`. Same state, same file -->
+            How far is the tier's, in `_page-chrome.scss`. Same state, same file. A base draws its own,
+            see `showBaseLayout` -->
     <page-header
-      v-if="!pageStore.notFound"
+      v-if="!pageStore.notFound && !showBaseLayout"
       :class="{
         'is-aligned': headerBounds !== null,
         'is-collapsible': isChromeActive,
@@ -183,6 +184,14 @@
           that is not there at all, has no target to have been given yet.
         -->
         <page-redirect v-else-if="pageStore.editor === `redirect`" />
+        <!--
+          A base, which is edited where it is read: its tables in place of the article column, at the
+          full width of it and scrolling itself, since a grid of thousands of rows is no article. With
+          no Talk or Links tab above it, there is no other view for the column to be on, and it brings
+          its own header in place of the page header and the rail (`showBaseLayout`). See
+          `PageBase.vue`.
+        -->
+        <page-base v-else-if="isBase" class="flex-1 min-h-0" />
         <!-- -> No height of its own any more: it is the flexible half of the column above, so what
                 is left under the strip is exactly what it gets -->
         <w-scroll-area
@@ -683,9 +692,10 @@
           </template>
         </template>
       </div>
-      <!-- -> Every action on it acts on a page: there is none here to edit, share, rate or delete -->
+      <!-- -> Every action on it acts on a page: there is none here to edit, share, rate or delete.
+              A base offers what it keeps of them in its own header, see `showBaseLayout` -->
       <page-actions-col
-        v-if="!pageStore.notFound"
+        v-if="!pageStore.notFound && !showBaseLayout"
         :side="railSide"
         :sidebar="sidebarCanCollapse ? tocSide : null" />
     </div>
@@ -832,6 +842,11 @@ const PageFeedbackSidebar = defineAsyncComponent(
   () => import('@/components/PageFeedbackSidebar.vue')
 )
 const PageFeedbackIdea = defineAsyncComponent(() => import('@/components/PageFeedbackIdea.vue'))
+// -> Loaded the first time somebody opens a base, never on an instance that has none
+const PageBase = defineAsyncComponent({
+  loader: () => import('@/components/PageBase.vue'),
+  loadingComponent: LoadingGeneric
+})
 const PageLifecycleBanner = defineAsyncComponent(
   () => import('@/components/PageLifecycleBanner.vue')
 )
@@ -876,6 +891,10 @@ const editorComponents = {
   }),
   blog: defineAsyncComponent({
     loader: () => import('../components/EditorBlog.vue'),
+    loadingComponent: LoadingGeneric
+  }),
+  base: defineAsyncComponent({
+    loader: () => import('../components/EditorBase.vue'),
     loadingComponent: LoadingGeneric
   }),
   feedback: defineAsyncComponent({
@@ -1101,6 +1120,26 @@ const isCentered = computed(() => siteStore.theme.contentWidth === 'centered' ||
 const isRedirect = computed(() => pageStore.editor === 'redirect')
 
 /**
+ * Whether the page is a base: tables of records edited in place, drawn instead of the article column
+ * and across its whole width -- no contents, tags or rating column beside a grid. See `PageBase.vue`.
+ */
+const isBase = computed(() => pageStore.editor === 'base')
+
+/*
+  Whether a base is on screen as a base: its own layout, a header of its own (`BasePageHeader.vue`) in
+  place of the page header and the actions rail, which are about an article -- Edit, Print, a rail of
+  things to do to a page's text. What it keeps of them is in that header.
+
+  Not while its editor is open, which for a base is only ever while one is being CREATED -- an
+  existing base is never opened in an editor (`pageEdit` refuses, and `/_edit/...` is sent back to
+  the base) -- with the page header's Create and the rail's Page Properties. Nor for a base still
+  waiting for its password, which is the lock screen like any page's.
+*/
+const showBaseLayout = computed(
+  () => isBase.value && !editorStore.isActive && !pageStore.isLocked && !pageStore.notFound
+)
+
+/**
  * Whether a blog wants the column beside its listing at all.
  *
  * Its own question, because the blog's front page decides it rather than the page properties the
@@ -1122,6 +1161,8 @@ const showSidebar = computed(() => {
     !pageStore.notFound &&
     // -> Nor of one nobody stays on: a redirection has no headings to list and is gone in a moment
     !isRedirect.value &&
+    // -> A base takes the column's whole width for its grid
+    !isBase.value &&
     // -> A blog keeps the column but fills it with its own thing, and only where it asked for one
     (!isBlog.value || blogWantsSidebar.value) &&
     // -> And only with something to put in it: an empty strip beside a short page takes room from
@@ -1368,6 +1409,11 @@ const showTalkTab = computed(
       replaces it -- so the strip was chrome over a page nobody is reading.
     */
     !isRedirect.value &&
+    /*
+      Nor a base, whose tables are a workspace rather than an article: the strip over a grid was a row
+      of chrome above the base's own tabs, and a record is where a discussion of one belongs.
+    */
+    !isBase.value &&
     userStore.pagePermissions.includes('read:comments')
 )
 
@@ -1396,8 +1442,9 @@ const showLinksTab = computed(
     // -> As above: the strip is gone on a blog, and a tab with no strip to sit in cannot be reached
     !isBlog.value &&
     !isFeedbackBoard.value &&
-    // -> And on a redirection, which is drawn in place of the column the tab would switch
+    // -> And on a redirection or a base, each drawn in place of the column the tab would switch
     !isRedirect.value &&
+    !isBase.value &&
     Boolean(pageStore.id)
 )
 
@@ -1827,6 +1874,11 @@ watch(
         })
       } catch (err) {
         editorStore.closeEditor()
+        // -> Not a failure: a base is edited on its own page, which is where this address is sent.
+        //    `editorExitPath` and not the route's path, so that a page in another locale stays in it.
+        if (err.message === 'ERR_PAGE_IS_BASE') {
+          return router.replace(pageStore.editorExitPath)
+        }
         if (err.message === 'ERR_PAGE_EDIT_LOCKED') {
           notify({
             type: 'negative',

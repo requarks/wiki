@@ -20,6 +20,10 @@ export default {
   avi: {
     icon: 'img:/_assets/icons/color-avi.svg'
   },
+  // -> Not a file extension, like `blog`: a base, whose content is its tables
+  base: {
+    icon: 'img:/_assets/icons/color-table.svg'
+  },
   bin: {
     icon: 'img:/_assets/icons/color-binary-file.svg'
   },

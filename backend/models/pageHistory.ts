@@ -713,6 +713,8 @@ class PageHistory {
       .where(lt(pageHistoryTable.versionDate, sql`now() - ${interval}::interval`))
     const purged = result.rowCount ?? 0
     WIKI.logger.info(`Purged ${purged} page version(s) older than ${interval} [ OK ]`)
+    // -> A deleted base page whose deletion went with these can never be restored now
+    await WIKI.models.bases.purgeOrphaned()
     return purged
   }
 

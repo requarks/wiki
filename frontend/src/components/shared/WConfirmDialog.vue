@@ -36,6 +36,18 @@
         </div>
       </w-card-section>
       <w-card-actions class="card-actions">
+        <!--
+          A second answer that is not the main one: Discard beside Save. Away from the other two, on
+          the far side, so that it is never the button somebody hits meaning the one next to it.
+        -->
+        <w-btn
+          v-if="altLabel"
+          class="acrylic-btn"
+          flat
+          :label="altLabel"
+          :color="altColor"
+          padding="xs md"
+          @click="onDialogOK('alt')" />
         <w-space />
         <w-btn
           v-if="cancel"
@@ -107,6 +119,18 @@ const props = defineProps({
   cancelLabel: {
     type: String,
     default: null
+  },
+  /**
+   * A second way to answer, other than the main button: Discard where the main one saves. `onOk`
+   * receives `'alt'` for it, so a caller tells the two apart; Cancel and Escape stay the way out.
+   */
+  altLabel: {
+    type: String,
+    default: null
+  },
+  altColor: {
+    type: String,
+    default: 'negative'
   },
   /** Theme colour for the confirming button -- `negative` for a destructive action. */
   color: {

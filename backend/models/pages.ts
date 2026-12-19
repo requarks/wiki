@@ -41,7 +41,8 @@ const EDITOR_CONTENT_TYPES: Record<string, string> = {
   excalidraw: 'excalidraw',
   redirect: 'redirect',
   blog: 'blog',
-  feedback: 'feedback'
+  feedback: 'feedback',
+  base: 'base'
 }
 
 /**
@@ -85,7 +86,8 @@ export const PAGE_FILE_EXTENSIONS: Record<string, string> = {
   excalidraw: 'excalidraw',
   redirect: 'json',
   blog: 'json',
-  feedback: 'json'
+  feedback: 'json',
+  base: 'json'
 }
 
 /** For a content type added since this was written. */
@@ -169,6 +171,16 @@ const BLOG_EDITOR = 'blog'
 export const FEEDBACK_EDITOR = 'feedback'
 
 /**
+ * The editor whose pages are a base: tables of records edited together, live, with no save.
+ *
+ * Bodyless like a blog: what its content column holds is a settings document, and an empty one —
+ * the tables, fields, records and views are `models/bases.ts`'s, kept beside the page and changed only
+ * through `bases.commit`. Created with its page (`createPage`), set aside and brought back with it
+ * (`deletePage`, `restorePage`), and never part of a set of translations (`applyLocaleRelations`).
+ */
+export const BASE_EDITOR = 'base'
+
+/**
  * The editors whose pages have no body, and whose content column holds a settings document instead.
  *
  * A set rather than a flag per editor, because the same three questions get asked of each of them in
@@ -178,7 +190,7 @@ export const FEEDBACK_EDITOR = 'feedback'
  * redirection is asked about *as a redirection*: staying out of the sitemap, never being indexable
  * and never being searchable are facts about a doorway, not about having no body.
  */
-const BODYLESS_EDITORS = new Set([REDIRECT_EDITOR, BLOG_EDITOR, FEEDBACK_EDITOR])
+const BODYLESS_EDITORS = new Set([REDIRECT_EDITOR, BLOG_EDITOR, FEEDBACK_EDITOR, BASE_EDITOR])
 
 /** Whether `editor` writes a settings document rather than something to read. */
 export function isBodylessEditor(editor: string): boolean {
@@ -210,9 +222,28 @@ export function normalizeBodylessContent(
       return normalizeBlogContent(content)
     case FEEDBACK_EDITOR:
       return normalizeFeedbackContent(content)
+    case BASE_EDITOR:
+      return normalizeBaseContent(content)
     default:
       return content
   }
+}
+
+/**
+ * A base's settings document: nothing, for now, and always the same spelling of it. Everything a base
+ * holds is kept beside the page (`models/bases.ts`), and the structure lock is on the base rather than
+ * here so that restoring an old version of the page never flips it.
+ */
+function normalizeBaseContent(content: string | undefined): string {
+  try {
+    const parsed = JSON.parse(content || '{}')
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('not an object')
+    }
+  } catch {
+    throw new CustomError('pageBaseInvalidContent', "A base's settings must be a JSON object.")
+  }
+  return '{}'
 }
 
 /**
@@ -476,6 +507,11 @@ export interface PageInput {
    * field: it belongs to the version this save produces, and is recorded on the history row.
    */
   reasonForChange?: string
+  /**
+   * For a new base: the base of another page to copy — a template it is created from, or the page it
+   * duplicates — with or without its records. The caller has checked that the author may read it.
+   */
+  baseCopyFrom?: { pageId: string; withRecords: boolean } | null
 }
 
 /** What bringing a page back out of the recycle bin takes. */
@@ -1410,6 +1446,7 @@ class Pages {
     tags: string[]
     localeGroupId: string | null
     isLive: boolean
+    editor: string
   } | null> {
     const rows = await WIKI.db
       .select({
@@ -1419,6 +1456,7 @@ class Pages {
         title: pagesTable.title,
         tags: pagesTable.tags,
         localeGroupId: pagesTable.localeGroupId,
+        editor: pagesTable.editor,
         isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
       })
       .from(pagesTable)
@@ -1529,6 +1567,27 @@ class Pages {
     const desired = new Map<string, { id: string; path: string; localeGroupId: string | null }>()
     desired.set(page.locale, { id: page.id, path: '', localeGroupId: page.localeGroupId })
 
+    /*
+      A base is never part of a set of translations: its records are one set of data, not a text that
+      reads differently per language. Refused for the base itself and for a base named as a counterpart.
+    */
+    const namesOthers = (wanted ?? []).some((entry) => {
+      const locale = (entry?.locale ?? '').trim()
+      return locale && locale !== page.locale
+    })
+    if (namesOthers) {
+      const [own] = await WIKI.db
+        .select({ editor: pagesTable.editor })
+        .from(pagesTable)
+        .where(eq(pagesTable.id, page.id))
+      if (own?.editor === BASE_EDITOR) {
+        throw new CustomError(
+          'pageBaseNoTranslations',
+          'A base cannot be part of a set of translations.'
+        )
+      }
+    }
+
     for (const entry of wanted ?? []) {
       const locale = (entry?.locale ?? '').trim()
       // -> A page is its own entry for its own locale, so a row naming it is agreement rather than an
@@ -1554,6 +1613,12 @@ class Pages {
       }
       if (target.id === page.id) {
         continue
+      }
+      if (target.editor === BASE_EDITOR) {
+        throw new CustomError(
+          'pageBaseNoTranslations',
+          'A base cannot be part of a set of translations.'
+        )
       }
       const claimed = desired.get(locale)
       if (claimed && claimed.id !== target.id) {
@@ -2475,6 +2540,16 @@ class Pages {
     const page = inserted[0]
 
     try {
+      // -> Before the tree entry, inside the same rollback: a base page with no base behind it would
+      //    be a page nobody could open
+      if (editor === BASE_EDITOR) {
+        await WIKI.models.bases.createForPage({
+          siteId,
+          pageId: page.id,
+          actorId: actor.id,
+          copyFrom: input.baseCopyFrom
+        })
+      }
       /*
         Before the tree entry, so that both live inside the same rollback: a translation set that
         cannot be joined -- the French page is already somebody else's French version -- has to refuse
@@ -2502,6 +2577,9 @@ class Pages {
       // -> A page with no tree entry is invisible to navigation and to the file manager, which is
       //    worse than not having saved it at all
       await WIKI.db.delete(pagesTable).where(eq(pagesTable.id, page.id))
+      if (editor === BASE_EDITOR) {
+        await WIKI.models.bases.discardForPage(page.id)
+      }
       throw err
     }
 
@@ -2620,7 +2698,15 @@ class Pages {
       .update(pagesTable)
       .set({ isEditLocked })
       .where(and(eq(pagesTable.id, id), eq(pagesTable.siteId, siteId)))
-      .returning({ id: pagesTable.id })
+      .returning({ id: pagesTable.id, editor: pagesTable.editor })
+    // -> A base is edited live, so the people with it open are told rather than finding out at their
+    //    next change
+    if (updated[0]?.editor === BASE_EDITOR) {
+      const base = await WIKI.models.bases.getForPage(id)
+      if (base) {
+        WIKI.collab.baseSettingsChanged(base.id, { editLocked: isEditLocked })
+      }
+    }
     return updated.length > 0
   }
 
@@ -3501,6 +3587,10 @@ class Pages {
     const submissionIds = await WIKI.models.approvals.submissionIdsOn([id])
     await WIKI.db.delete(pagesTable).where(eq(pagesTable.id, id))
     await WIKI.models.notifications.clearReviews(submissionIds)
+    // -> Set aside with the page, for a restore to bring back
+    if (page.editor === BASE_EDITOR) {
+      await WIKI.models.bases.markDeleted([id])
+    }
     await WIKI.models.tree.deleteEntry(id)
     // -> Every link to it, by any of the three ways a link can name it, now points at nothing
     await WIKI.models.pageLinks.refreshLinksTo(siteId, {
@@ -3712,6 +3802,10 @@ class Pages {
       await WIKI.db.delete(pagesTable).where(eq(pagesTable.id, page.id))
       throw err
     }
+    // -> Under the same id, so the base set aside with it is the one that comes back
+    if (editor === BASE_EDITOR) {
+      await WIKI.models.bases.markRestored(page.id)
+    }
 
     // -> Outside the rollback, as on a create: the folder is a convenience, see `createPage`
     if (editor === BLOG_EDITOR || editor === FEEDBACK_EDITOR) {
@@ -3884,6 +3978,8 @@ class Pages {
       )
     )
     await WIKI.models.notifications.clearReviews(submissionIds)
+    // -> As in `deletePage`: any bases among them are set aside for a restore
+    await WIKI.models.bases.markDeleted(entries.map((entry) => entry.id))
     // -> As for a single page: whatever linked to any of them is now a red link
     await WIKI.models.pageLinks.refreshLinksTo(siteId, {
       paths: entries.map((entry) => ({
@@ -4110,7 +4206,16 @@ class Pages {
       .from(pagesTable)
       .where(eq(pagesTable.siteId, siteId))
 
-    return rows.map((row) => this.toStoragePage(siteId, undefined, row, row.content ?? ''))
+    const result = []
+    for (const row of rows) {
+      // -> A base's document in place of its page's empty content, as `storage.mirrorPage` does
+      const content =
+        row.editor === BASE_EDITOR
+          ? await WIKI.models.bases.exportDocumentForPage(row.id)
+          : (row.content ?? '')
+      result.push(this.toStoragePage(siteId, undefined, row, content))
+    }
+    return result
   }
 
   /**
@@ -4166,6 +4271,17 @@ class Pages {
     authorId: string
     overwrite?: boolean
   }): Promise<Page | null> {
+    /*
+      A base is exported to storage and never imported (`dev/specs/bases.md` §13): its file is a copy
+      of tables edited live in the wiki, and reading one back would replace them. Left alone, and said
+      so once per file; the next export writes the base's own document over it.
+    */
+    if (editor === BASE_EDITOR) {
+      WIKI.logger.info(
+        `Not importing ${locale}/${path}: bases are exported to storage and never imported.`
+      )
+      return null
+    }
     // -> A page written before underscores became hyphens is found under its own path, and one written
     //    since under the path this file would be written as — so that a tree the wiki exported itself
     //    comes back in onto the pages it came from, rather than beside them

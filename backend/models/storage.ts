@@ -2100,6 +2100,14 @@ class Storage {
    * Write every page-keeping target's copy of a page.
    */
   async mirrorPage(ref: StoragePageRef, page: StoragePageContent): Promise<void> {
+    /*
+      A base's page holds no content of its own -- its tables are kept beside it (`models/bases.ts`) --
+      so whichever save of the page this is, a target gets the base's document in its place. The base's
+      own export passes the document it already built.
+    */
+    if (ref.contentType === 'base' && page.content === '{}') {
+      page = { ...page, content: await WIKI.models.bases.exportDocumentForPage(ref.id) }
+    }
     await this.eachPageTarget(ref.siteId, `store the page at ${ref.path}`, (mod, target) =>
       mod.putPage(target, ref, page)
     )

@@ -30,6 +30,7 @@
     "cli": "node --no-experimental-webstorage cli.ts",
     "typecheck": "tsc",
     "typecheck:watch": "tsc --watch",
+    "test": "node --test \"helpers/**/*.test.ts\"",
     "ncu": "ncu -i",
     "ncu-u": "ncu -u",
     "db-generate": "drizzle-kit generate --dialect=postgresql --schema=./db/schema.ts --out=./db/migrations --name=scarlett",

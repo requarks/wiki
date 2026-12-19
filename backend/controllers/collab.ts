@@ -1,6 +1,6 @@
 import { validate as uuidValidate } from 'uuid'
 
-import { mayOnPage } from '../api/pages.ts'
+import { mayOnPage, unlockedFor, unpublishedFor } from '../api/pages.ts'
 import { isCrossOrigin } from '../helpers/common.ts'
 import { effectiveMaintenance } from '../helpers/maintenance.ts'
 
@@ -75,6 +75,62 @@ async function routes(app: FastifyInstance) {
 
       await WIKI.collab.join(socket, { kind: 'page', id: pageId, siteId }, session, {
         userId: req.session.user!.id
+      })
+    }
+  )
+
+  /*
+    A base's room, addressed by its page. Nothing is edited through it -- a base is changed over REST,
+    by `POST …/bases/:baseId/changes` -- so it is where the changes others commit arrive, and where
+    presence travels. Joining it is reading the base: `read:pages` on the page, live or visible to the
+    requester while it is not, and unlocked if it has a password. A guest may follow a base the guests
+    group may read, sharing no presence; everybody joins read-only.
+
+    Checked once, here: what reaches a socket afterwards is what the base's readers may see anyway.
+  */
+  app.get<{ Params: { siteId: string; pageId: string } }>(
+    '/:siteId/bases/:pageId',
+    { websocket: true, schema: { hide: true } },
+    async (
+      socket: WebSocket,
+      req: FastifyRequest<{ Params: { siteId: string; pageId: string } }>
+    ) => {
+      const { siteId, pageId } = req.params
+
+      // -> Before the first `await`, for the reason given on the page route above
+      const session = WIKI.collab.capture(socket)
+
+      if (isCrossOrigin(req)) {
+        return socket.close(4403, 'Connections from another origin are refused')
+      }
+      if (!uuidValidate(siteId) || !uuidValidate(pageId)) {
+        return socket.close(4400, 'Invalid site or page id')
+      }
+      // -> A closed site serves nothing; a read-only one still lets a base be followed
+      if (effectiveMaintenance(req, siteId) === 'restricted') {
+        return socket.close(4403, 'This site is in maintenance mode')
+      }
+      const page = await WIKI.models.pages.getPage({
+        siteId,
+        id: pageId,
+        unpublished: unpublishedFor(req),
+        unlocked: (target) => unlockedFor(req, target)
+      })
+      if (!page || page.editor !== 'base' || !mayOnPage(req, 'read:pages', page)) {
+        return socket.close(4404, 'This base does not exist')
+      }
+      if (page.isLocked) {
+        return socket.close(4403, 'This page is protected by a password')
+      }
+      const base = await WIKI.models.bases.getForPage(pageId)
+      if (!base || base.deletedAt) {
+        return socket.close(4404, 'This base does not exist')
+      }
+
+      const userId = req.session?.authenticated && req.session.user?.id ? req.session.user.id : null
+      await WIKI.collab.join(socket, { kind: 'base', id: base.id, siteId }, session, {
+        userId,
+        readOnly: true
       })
     }
   )

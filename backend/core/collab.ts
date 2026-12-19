@@ -57,11 +57,23 @@ import type { WebSocket } from 'ws'
  * a seed, which is what keeps a reconnecting client's offline edits mergeable after the room was gone.
  * A note room's id is the note's id with {@link NOTE_ROOM_PREFIX} in front, so it can never be taken
  * for a page's.
+ *
+ * ## Bases
+ *
+ * A base's room (`models/bases.ts`) holds no document at all. A base is stored in the database and
+ * changed only through `bases.commit`, over REST; its room is where a committed change is fanned out
+ * to everybody with the base open — {@link baseChanged}, relayed to the other instances like any
+ * message — and where their presence travels, as awareness. So it never syncs, never seeds and never
+ * persists: a client loads the base over REST and joins the room to hear what changes after. Its
+ * messages are JSON in a frame of their own type ({@link MESSAGE_BASE}). Everybody joins read-only,
+ * since nothing a client sends of a document is wanted; only a signed-in member's awareness is kept.
  */
 
 /** y-websocket message types. The values are that protocol's, not ours. */
 const MESSAGE_SYNC = 0
 const MESSAGE_AWARENESS = 1
+/** Ours, not y-websocket's: a base's committed changes and notices, as JSON. Only sent, never read. */
+const MESSAGE_BASE = 2
 
 const NOTIFY_CHANNEL = 'wiki_collab'
 
@@ -96,6 +108,9 @@ const NOTE_PERSIST_MAX_WAIT = 10 * 1000
 /** What a live note's room id starts with — the rest is the note's id. */
 const NOTE_ROOM_PREFIX = 'note:'
 
+/** What a base's room id starts with — the rest is the base's id. */
+const BASE_ROOM_PREFIX = 'base:'
+
 /**
  * Marks a document or awareness change as having arrived over the relay, so that applying it here does
  * not send it straight back out to the instance it came from.
@@ -129,9 +144,9 @@ export interface RoomMember {
   manager?: boolean
 }
 
-/** What a room is gathered around: a page being edited, or a live note. */
+/** What a room is gathered around: a page being edited, a live note, or a base. */
 export interface RoomTarget {
-  kind: 'page' | 'note'
+  kind: 'page' | 'note' | 'base'
   id: string
   siteId: string
 }
@@ -189,7 +204,7 @@ interface RelayEnvelope {
   i: string
   /** Room: a page id, or a note's id behind `NOTE_ROOM_PREFIX`. */
   r: string
-  t: 'update' | 'awareness' | 'hello' | 'state' | 'resync' | 'saved' | 'deleted' | 'access'
+  t: 'update' | 'awareness' | 'hello' | 'state' | 'resync' | 'saved' | 'deleted' | 'access' | 'base'
   /** Payload: base64 for the binary kinds, JSON for `saved`, absent for `hello`. */
   p?: string
   /** Instance this is addressed to, when it is a reply rather than a broadcast. */
@@ -243,7 +258,22 @@ const CANVAS_EDITORS = new Set(['excalidraw'])
 
 /** The key a room is held and relayed under. A page's is its id, for `pageSaved` to find it by. */
 function roomIdOf(target: RoomTarget): string {
-  return target.kind === 'note' ? `${NOTE_ROOM_PREFIX}${target.id}` : target.id
+  switch (target.kind) {
+    case 'note':
+      return `${NOTE_ROOM_PREFIX}${target.id}`
+    case 'base':
+      return `${BASE_ROOM_PREFIX}${target.id}`
+    default:
+      return target.id
+  }
+}
+
+/** A base message as the frame it travels to the browser in. */
+function baseFrame(message: unknown): Uint8Array {
+  const encoder = encoding.createEncoder()
+  encoding.writeVarUint(encoder, MESSAGE_BASE)
+  encoding.writeVarString(encoder, JSON.stringify(message))
+  return encoding.toUint8Array(encoder)
 }
 
 /**
@@ -466,11 +496,16 @@ export default {
     })
     session.room = room
 
-    // -> Sync step 1: what this room has, so the client can say what it is missing
-    const syncEncoder = encoding.createEncoder()
-    encoding.writeVarUint(syncEncoder, MESSAGE_SYNC)
-    syncProtocol.writeSyncStep1(syncEncoder, room.doc)
-    this.send(conn, encoding.toUint8Array(syncEncoder))
+    // -> Sync step 1: what this room has, so the client can say what it is missing. A base has no
+    //    document to sync; it is told the room is ready instead, and asks for what it missed over REST
+    if (target.kind === 'base') {
+      this.send(conn, baseFrame({ t: 'joined' }))
+    } else {
+      const syncEncoder = encoding.createEncoder()
+      encoding.writeVarUint(syncEncoder, MESSAGE_SYNC)
+      syncProtocol.writeSyncStep1(syncEncoder, room.doc)
+      this.send(conn, encoding.toUint8Array(syncEncoder))
+    }
 
     // -> And everyone already in the room, so their cursors are there from the first frame
     const states = room.awareness.getStates()
@@ -605,6 +640,11 @@ export default {
    * already has this page open, and the stored page if not.
    */
   async initRoom(room: CollabRoom): Promise<void> {
+    // -> A base's room holds nothing to start from: the database is where a base is
+    if (room.target.kind === 'base') {
+      room.provisional = false
+      return
+    }
     try {
       /*
         A note starts from what it stored, peer or no peer. Unlike a seed, the stored state is the same
@@ -661,6 +701,9 @@ export default {
       const encoder = encoding.createEncoder()
       switch (decoding.readVarUint(decoder)) {
         case MESSAGE_SYNC: {
+          if (room.target.kind === 'base') {
+            break
+          }
           encoding.writeVarUint(encoder, MESSAGE_SYNC)
           if (room.conns.get(conn)?.readOnly) {
             // -> Asking for the document is all a reader may do; what they send of it is dropped
@@ -678,6 +721,10 @@ export default {
           break
         }
         case MESSAGE_AWARENESS: {
+          // -> In a base, somebody signed in is somebody: a guest following along shares no presence
+          if (room.target.kind === 'base' && !room.conns.get(conn)?.userId) {
+            break
+          }
           awarenessProtocol.applyAwarenessUpdate(
             room.awareness,
             decoding.readVarUint8Array(decoder),
@@ -909,6 +956,70 @@ export default {
     })
   },
 
+  // ----------------------------------------
+  // Bases
+  // ----------------------------------------
+
+  /**
+   * A base committed a change: to everybody with it open, here and on every other instance. Sent as it
+   * is applied, or for a bulk change as the tables to reload. Never awaited, for the reason `publish`
+   * says: the commit is done, and a slow relay must not hold its answer up.
+   */
+  baseChanged(baseId: string, change: Record<string, any>): void {
+    const message = change.bulk
+      ? {
+          t: 'change',
+          seq: change.seq,
+          userId: change.userId,
+          at: change.at,
+          bulk: true,
+          tableIds: change.tableIds ?? [],
+          client: change.client
+        }
+      : { t: 'change', ...change }
+    this.broadcastBase(baseId, message)
+  },
+
+  /** A base's settings changed — its structure lock, its page's edit lock — and every client redraws. */
+  baseSettingsChanged(baseId: string, settings: Record<string, unknown>): void {
+    this.broadcastBase(baseId, { t: 'settings', ...settings })
+  },
+
+  /** A base's page went to the recycle bin: everybody in its room is told, and let go. */
+  baseDeleted(baseId: string): void {
+    const roomId = `${BASE_ROOM_PREFIX}${baseId}`
+    this.closeBaseRoom(roomId, 4404, 'This base has been deleted')
+    this.relay({ r: roomId, t: 'deleted' })
+  },
+
+  broadcastBase(baseId: string, message: Record<string, unknown>): void {
+    const roomId = `${BASE_ROOM_PREFIX}${baseId}`
+    const room = this.rooms.get(roomId)
+    if (room) {
+      this.sendToRoom(room, baseFrame(message))
+    }
+    this.relay({ r: roomId, t: 'base', p: JSON.stringify(message) })
+  },
+
+  sendToRoom(room: CollabRoom, frame: Uint8Array): void {
+    for (const conn of room.conns.keys()) {
+      this.send(conn, frame)
+    }
+  },
+
+  closeBaseRoom(roomId: string, code: number, reason: string): void {
+    const room = this.rooms.get(roomId)
+    if (!room) {
+      return
+    }
+    this.rooms.delete(roomId)
+    for (const conn of room.conns.keys()) {
+      conn.close(code, reason)
+    }
+    room.awareness.destroy()
+    room.doc.destroy()
+  },
+
   cancelNoteTimers(note: NoteRoomState): void {
     if (note.persistTimer) {
       clearTimeout(note.persistTimer)
@@ -992,7 +1103,8 @@ export default {
    */
   resyncRooms(): void {
     for (const room of this.rooms.values()) {
-      if (room.provisional) {
+      // -> A base's clients notice the gap themselves, by `seq`, and ask for what they missed
+      if (room.provisional || room.target.kind === 'base') {
         continue
       }
       this.relay({
@@ -1081,7 +1193,18 @@ export default {
         break
       }
       case 'deleted': {
-        this.dropDeletedNote(envelope.r)
+        if (envelope.r.startsWith(BASE_ROOM_PREFIX)) {
+          this.closeBaseRoom(envelope.r, 4404, 'This base has been deleted')
+        } else {
+          this.dropDeletedNote(envelope.r)
+        }
+        break
+      }
+      case 'base': {
+        const room = this.rooms.get(envelope.r)
+        if (room && envelope.p) {
+          this.sendToRoom(room, baseFrame(JSON.parse(envelope.p)))
+        }
         break
       }
       case 'access': {

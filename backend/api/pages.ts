@@ -1462,7 +1462,23 @@ async function routes(app: FastifyInstance) {
         body: {
           allOf: [
             { $ref: 'PageInput#' },
-            { type: 'object', required: ['path', 'title', 'editor', 'content'] }
+            {
+              type: 'object',
+              required: ['path', 'title', 'editor', 'content'],
+              properties: {
+                baseCopyFrom: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['pageId'],
+                  properties: {
+                    pageId: { type: 'string', format: 'uuid' },
+                    withRecords: { type: 'boolean', default: false }
+                  },
+                  description:
+                    'For a new base (`editor` `base`): the page of another base to copy the tables, fields and views of — and, with `withRecords`, the records — as a template does or a duplicate. Needs `read:pages` on that page.'
+                }
+              }
+            }
           ]
         },
         response: {
@@ -1510,9 +1526,35 @@ async function routes(app: FastifyInstance) {
       if (incoming.tags.length > 0 && !mayOnPage(req, 'write:tags', incoming)) {
         return reply.forbidden('You are not allowed to assign tags to a page here.')
       }
+      /*
+        A base copied from another — a template, a duplicate — is reading that base, so the source is
+        read the way its reader would read it: live or visible to them, with `read:pages` and its
+        password given. Anything else is refused as missing, which is what it is to this caller.
+      */
+      let baseCopyFrom: PageInput['baseCopyFrom'] = null
+      if (req.body.baseCopyFrom && req.body.editor === 'base') {
+        const source = await WIKI.models.pages.getPage({
+          siteId: req.params.siteId,
+          id: req.body.baseCopyFrom.pageId,
+          unpublished: unpublishedFor(req),
+          unlocked: (target) => unlockedFor(req, target)
+        })
+        if (
+          !source ||
+          source.editor !== 'base' ||
+          source.isLocked ||
+          !mayOnPage(req, 'read:pages', source)
+        ) {
+          return reply.notFound('The base to copy from does not exist.')
+        }
+        baseCopyFrom = {
+          pageId: source.id,
+          withRecords: req.body.baseCopyFrom.withRecords === true
+        }
+      }
       const { page, versionId } = await WIKI.models.pages.createPage(
         req.params.siteId,
-        { ...req.body, path: incoming.path, locale: incoming.locale },
+        { ...req.body, path: incoming.path, locale: incoming.locale, baseCopyFrom },
         actor
       )
 
