@@ -38,11 +38,20 @@ jobs:
       # later step and job builds, versions and tags this commit, never `github.sha`. It has to be on
       # the branch and come after the latest tag: the version and the changelog are both computed from
       # the commits between the latest tag and it.
+      #
+      # Tagging such a commit can need more than GITHUB_TOKEN. GitHub counts a new tag as creating the
+      # workflow files of the commit it points at, and refuses it (403 "Resource not accessible by
+      # integration") when they differ from the branch's current ones -- unless the token holds the
+      # Workflows permission, which GITHUB_TOKEN can never be given. So when `.github/workflows/` has
+      # changed since the chosen commit, the release is created with the RELEASE_TOKEN secret, a
+      # fine-grained token on this repository with Contents and Workflows read & write; without one
+      # the run stops here, before anything is published.
       - name: Resolve Build Commit
         id: commit
         env:
           INPUT_COMMIT: ${{ inputs.commit }}
           BRANCH: ${{ github.ref_name }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
         run: |
           SHA=$(git rev-parse --verify --quiet "${INPUT_COMMIT:-$GITHUB_SHA}^{commit}") || {
             echo "::error::Cannot resolve '${INPUT_COMMIT}' to a commit."
@@ -57,9 +66,18 @@ jobs:
             echo "::error::Commit ${SHA} is not newer than the latest tag ${LATEST_TAG}."
             exit 1
           fi
+          RELEASE_TOKEN_NEEDED=false
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && ! git diff --quiet "$SHA" "origin/${BRANCH}" -- .github/workflows/; then
+            RELEASE_TOKEN_NEEDED=true
+            if [ "$HAS_RELEASE_TOKEN" != "true" ]; then
+              echo "::error::The workflow files changed on ${BRANCH} after ${SHA}, so GitHub will not let GITHUB_TOKEN tag it. Add a RELEASE_TOKEN secret (fine-grained token on this repository, Contents + Workflows read & write) and run again."
+              exit 1
+            fi
+          fi
           git checkout --quiet --detach "$SHA"
           echo "Building ${SHA} ($(git rev-list --count "${LATEST_TAG}..${SHA}") commits since ${LATEST_TAG}, $(git rev-list --count "${SHA}..origin/${BRANCH}") behind ${BRANCH})"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "release-token-needed=${RELEASE_TOKEN_NEEDED}" >> "$GITHUB_OUTPUT"
           echo "BUILD_SHA=${SHA}" >> "$GITHUB_ENV"
 
       - name: Setup Node.js environment
@@ -109,7 +127,8 @@ jobs:
           tag: ${{ env.REL_VERSION }}
           name: ${{ env.REL_VERSION }}
           body: '*pending*'
-          token: ${{ secrets.GITHUB_TOKEN }}
+          # Creates the tag. See Resolve Build Commit for when GITHUB_TOKEN may not.
+          token: ${{ steps.commit.outputs.release-token-needed == 'true' && secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Generate CHANGELOG
         if: github.event_name == 'workflow_dispatch'
