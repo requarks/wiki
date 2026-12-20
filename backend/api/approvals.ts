@@ -1,6 +1,7 @@
 import { audit } from '../helpers/audit.ts'
 import { CustomError } from '../helpers/common.ts'
-import { requestUser } from '../helpers/requester.ts'
+import { requestUser, requestUserId } from '../helpers/requester.ts'
+import { GUEST_SUGGESTIONS_PER_PAGE_MAX, SUGGESTION_MAX_LENGTH } from '../models/approvals.ts'
 import {
   actorFrom,
   mayBypassPassword,
@@ -17,6 +18,15 @@ import type {
 import type { HookEvent } from '../models/hooks.ts'
 import type { Page } from '../models/pages.ts'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+
+/**
+ * Seconds a submitter waits between two suggestions on a site, the comments' default cooldown.
+ *
+ * Fixed rather than a setting. Submitting again replaces an account's own suggestion, so the wait
+ * only slows down somebody resending in a loop, and resending in a loop is what costs a diff, a row
+ * for a guest, and an entry in every reviewer's inbox each time.
+ */
+const SUGGESTION_COOLDOWN = 30
 
 /**
  * Queue the webhooks for something that happened to an edit suggestion.
@@ -938,7 +948,8 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Submit an edit suggestion for a page',
         description:
-          'Stores the suggested source together with a patch against the page as it stands, so that suggestions to different parts of a page can each be accepted later. A logged in author has one open suggestion per page and submitting again replaces it. An anonymous submitter has no account to attribute it to and has to give a name and an email address instead.',
+          'Stores the suggested source together with a patch against the page as it stands, so that suggestions to different parts of a page can each be accepted later. A logged in author has one open suggestion per page and submitting again replaces it. An anonymous submitter has no account to attribute it to and has to give a name and an email address instead.\n\n' +
+          `One submission per site every ${SUGGESTION_COOLDOWN} seconds, counted per account and per address for a guest; a reviewer of the page is exempt. A page takes at most ${GUEST_SUGGESTIONS_PER_PAGE_MAX} waiting guest suggestions. A suggestion too different from the page to be diffed in reasonable time is refused with 422.`,
         tags: ['Approvals'],
         params: {
           type: 'object',
@@ -952,7 +963,7 @@ async function routes(app: FastifyInstance) {
           type: 'object',
           required: ['content'],
           properties: {
-            content: { type: 'string' },
+            content: { type: 'string', maxLength: SUGGESTION_MAX_LENGTH },
             guestName: { type: 'string', maxLength: 255 },
             guestEmail: { type: 'string', maxLength: 255 }
           }
@@ -1014,6 +1025,36 @@ async function routes(app: FastifyInstance) {
         }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) {
           throw new CustomError('suggestionGuestEmailInvalid', 'A valid email address is required.')
+        }
+        if (
+          (await WIKI.models.approvals.countGuestSubmissions(page.id)) >=
+          GUEST_SUGGESTIONS_PER_PAGE_MAX
+        ) {
+          throw new CustomError(
+            'suggestionGuestQueueFull',
+            'This page has too many suggestions waiting for review. Try again later.',
+            429
+          )
+        }
+      }
+
+      /*
+        Consumed before the diff is taken rather than after it is stored, so that a suggestion the diff
+        gives up on still counts: the work was done either way. A reviewer of the page is exempt, as a
+        moderator is from the comment cooldown.
+      */
+      if (!mayOnPage(req, 'review:pages', page)) {
+        // -> The address stands in for a guest, and for a session with no user on it
+        const who = requestUserId(req) ?? `ip:${req.ip}`
+        const verdict = await WIKI.models.rateLimits.consume(
+          `suggestion:${req.params.siteId}:${who}`,
+          { max: 1, windowSeconds: SUGGESTION_COOLDOWN, banSeconds: SUGGESTION_COOLDOWN }
+        )
+        if (!verdict.allowed) {
+          reply.header('Retry-After', String(verdict.retryAfter))
+          return reply.tooManyRequests(
+            `You are submitting suggestions too quickly. Try again in ${verdict.retryAfter} second(s).`
+          )
         }
       }
 

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import { createPatch } from 'diff'
+import { CustomError } from '../helpers/common.ts'
 import { liveCondition } from '../helpers/publishing.ts'
 import { requestUserId } from '../helpers/requester.ts'
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import {
   approvalRules as approvalRulesTable,
   groups as groupsTable,
@@ -12,6 +13,37 @@ import {
 } from '../db/schema.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
 import type { Page, PageActor } from './pages.ts'
+
+/**
+ * The longest source a suggestion may carry, in characters.
+ *
+ * A suggestion is a whole page, so this is a bound on a page rather than on a remark, and it is far
+ * above anything written by hand. What it is for is the anonymous submitter: each guest suggestion is
+ * a row of its own, holding this much content and a patch about as large again.
+ */
+export const SUGGESTION_MAX_LENGTH = 1048576
+
+/**
+ * How long working out a suggestion's patch may take, in milliseconds, before it is refused.
+ *
+ * The diff runs on the main thread and its cost grows with how many lines differ times how long the
+ * page is, so a suggestion well inside the size limit can still hold the server for half a minute
+ * against a long page. Bounding the edit length instead would not do: the work done before the bound
+ * is reached grows with the page too. A suggestion that changes a tenth of a 20,000-line page takes a
+ * fraction of this.
+ */
+const SUGGESTION_DIFF_TIMEOUT = 2000
+
+/**
+ * How many guest suggestions may wait on one page at a time.
+ *
+ * A guest has no identity to collapse their submissions onto, so without this a page's queue, and its
+ * reviewers' inboxes, grow by one entry for every request anybody sends. Reviewers decide them one by
+ * one. Once the limit is reached, more are refused until a reviewer has dealt with some of them, and
+ * accounts can still submit. Counted before the insert, so two guests submitting at the same moment can
+ * take it one over, which does not matter for a limit of this kind.
+ */
+export const GUEST_SUGGESTIONS_PER_PAGE_MAX = 10
 
 /**
  * How a rule decides which pages it covers. The same set group page rules use, so an administrator
@@ -612,12 +644,23 @@ class Approvals {
     guestName?: string
     guestEmail?: string
   }): Promise<PageEditSubmission> {
+    const patch = createPatch(page.path, baseContent, content, undefined, undefined, {
+      timeout: SUGGESTION_DIFF_TIMEOUT
+    })
+    // -> Undefined is the diff giving up at the timeout, not an empty patch
+    if (patch === undefined) {
+      throw new CustomError(
+        'suggestionTooDifferent',
+        'This suggestion changes too much of the page to be compared with it. Suggest a smaller change, or ask for edit access.',
+        422
+      )
+    }
     const values = {
       siteId,
       pageId: page.id,
       authorId,
       content,
-      patch: createPatch(page.path, baseContent, content),
+      patch,
       baseHash: createHash('sha256').update(baseContent).digest('hex'),
       guestName: authorId ? null : (guestName ?? ''),
       guestEmail: authorId ? null : (guestEmail ?? ''),
@@ -653,6 +696,17 @@ class Approvals {
       createdAt: stored.createdAt,
       updatedAt: stored.updatedAt
     }
+  }
+
+  /**
+   * How many suggestions from guests are waiting on a page, which `GUEST_SUGGESTIONS_PER_PAGE_MAX`
+   * bounds.
+   */
+  async countGuestSubmissions(pageId: string): Promise<number> {
+    return WIKI.db.$count(
+      submissionsTable,
+      and(eq(submissionsTable.pageId, pageId), isNull(submissionsTable.authorId))
+    )
   }
 
   /**
