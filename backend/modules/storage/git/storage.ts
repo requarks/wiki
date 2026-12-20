@@ -171,6 +171,14 @@ function hasSshKey(target: StorageTarget, policy: StoragePolicy): boolean {
 }
 
 /**
+ * One argument for a POSIX shell, taken literally: single-quoted, with each `'` in it closed, escaped
+ * and reopened. Nothing inside single quotes is special to `sh`, newlines included.
+ */
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`
+}
+
+/**
  * The ssh command git reaches an SSH remote through.
  *
  * **Without local credentials, this target's own key and nothing of the machine's.** Left to itself,
@@ -187,10 +195,15 @@ function hasSshKey(target: StorageTarget, policy: StoragePolicy): boolean {
  *
  * `pinRemote` adds the address to connect to on every fetch.
  *
+ * **The key path is shell-quoted.** Git runs `core.sshCommand` through `sh -c` (Git for Windows
+ * through its bundled `sh`), and `sshPrivateKeyPath` is whatever `manage:storage` typed: inside
+ * double quotes a `$(…)` in it is still a command, and a file of that name is one pull from a
+ * repository the target can be pointed at.
+ *
  * @param keyPath The key file, or null when the target has none
  */
 function sshCommandFor(keyPath: string | null, policy: StoragePolicy): string {
-  const key = keyPath ? ` -o IdentitiesOnly=yes -i "${keyPath}"` : ''
+  const key = keyPath ? ` -o IdentitiesOnly=yes -i ${shellQuote(keyPath)}` : ''
   if (policy.allowLocalCredentials) {
     return `ssh -o StrictHostKeyChecking=no${key}`
   }

@@ -342,6 +342,11 @@ misconfigured one reads healthy until something is actually asked of it.
   `storageAllowLocalCredentials` on, ssh runs as the server runs it (with the target's key offered
   first), the helper and askpass are unset again from the working copy's own config, and the
   key-path mode is read; the flag is in `configFingerprint`, so turning it either way re-prepares.
+- **Everything put into `core.sshCommand` is shell-quoted** (`shellQuote`). Git runs it through
+  `sh -c`, and the key path is what `manage:storage` typed: double quotes leave a `$(…)` in it live,
+  and a file of that name only has to be pulled from a remote to pass the readability check. That
+  was command execution as the wiki process for anybody holding `manage:storage` while local
+  credentials were allowed.
 - **The remote's address is checked and pinned before every fetch** (`pinRemote`, called from
   `fetchRemote`, which every push follows in the same operation): resolved with
   `resolveStorageHost`, then handed to git as addresses so that git's own lookup cannot answer
