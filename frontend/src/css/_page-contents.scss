@@ -1866,6 +1866,12 @@
         border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent);
       }
 
+      /*
+        The digits are mixed from the panel's ink too, and for the same reason. `--content-ink-faint`
+        follows the SITE's theme, not the code theme's: a light code theme on a dark page printed
+        white-ish digits on a white panel, and they vanished. Half-strength ink lands within a shade
+        of that token on the default panel in both themes.
+      */
       > span::before {
         content: counter(codeline);
         position: absolute;
@@ -1873,7 +1879,7 @@
         left: 0;
         width: 3.1rem;
         padding-right: 0.5rem;
-        color: var(--content-ink-faint);
+        color: color-mix(in srgb, currentColor 50%, transparent);
         text-align: right;
       }
     }
