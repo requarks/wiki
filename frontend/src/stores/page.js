@@ -17,6 +17,16 @@ import { useUserStore } from './user'
 export const DEFAULT_PAGE_ICON = 'mdi:file-document-outline'
 
 /**
+ * The icon a new page of these editors starts with instead, from the same seeded set: a table for a
+ * base, a pen for a drawing. Mirrored by `EDITOR_DEFAULT_ICONS` in the backend's `models/pages.ts`,
+ * for a page created through the API.
+ */
+export const EDITOR_DEFAULT_ICONS = {
+  base: 'mdi:file-table-outline',
+  excalidraw: 'mdi:draw'
+}
+
+/**
  * The page properties a copy of a page starts with, as `pageDuplicate` reads them off the source.
  *
  * Everything the properties panel edits, less the four a copy cannot be given. `title`, `path` and
@@ -312,6 +322,12 @@ export const usePageStore = defineStore('page', {
       max: 2
     },
     updatedAt: '',
+    /**
+     * A base's last change while it is open, `{ pageId, at, name }`, kept by `PageBase.vue` from the
+     * base store: what the page's top bar dates and credits it by when that is later than `updatedAt`.
+     * Here so that the top bar need not load the base store, and the base's code with it, on every page.
+     */
+    baseLastEdit: null,
     /**
      * Whether this reader may suggest edits to this page, i.e. an enabled approval rule covers it and
      * names a group they are in. Answered by the server, since neither the rules nor the reader's
@@ -854,7 +870,7 @@ export const usePageStore = defineStore('page', {
         editor,
         title: title ?? '',
         description: description ?? '',
-        icon: props.icon ?? DEFAULT_PAGE_ICON,
+        icon: props.icon ?? EDITOR_DEFAULT_ICONS[editor] ?? DEFAULT_PAGE_ICON,
         iconColor: props.iconColor ?? '',
         // -> Never carried over by a copy: see `DUPLICATED_PAGE_PROPS`
         alias: '',

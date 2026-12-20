@@ -118,6 +118,11 @@ export const useBaseStore = defineStore('base', {
     /** `loading`, `connecting`, `live`, `offline`, `deleted`, `forbidden` or `error`. */
     status: 'idle',
     seq: 0,
+    /**
+     * When the last change was made and by whom, `{ at, userId }`: what the page is "last modified"
+     * by while it is open, moved on as changes arrive. Null for a base nobody has changed yet.
+     */
+    lastChange: null,
     tables: [],
     rights: { canEdit: false, canEditStructure: false, canManage: false, canReadHistory: false },
     structureLocked: false,
@@ -217,6 +222,7 @@ export const useBaseStore = defineStore('base', {
       this.$patch({
         baseId: data.baseId,
         seq: data.seq,
+        lastChange: data.lastChange ?? null,
         tables: data.tables,
         rights: data.rights ?? this.rights,
         structureLocked: data.structureLocked,
@@ -225,6 +231,9 @@ export const useBaseStore = defineStore('base', {
         revisions,
         status: this.status === 'live' ? 'live' : 'connecting'
       })
+      if (data.lastChange?.userId) {
+        this.requestNames({ users: [data.lastChange.userId] })
+      }
       // -> Changes the snapshot already holds are not applied again
       for (const seq of internal.buffer.keys()) {
         if (seq <= data.seq) {
@@ -573,6 +582,7 @@ export const useBaseStore = defineStore('base', {
       const own = change.client?.id === internal.clientId
       const touched = new Set()
       const reloads = new Set()
+      this.noteChange(change)
       if (change.bulk && !change.ops) {
         // -> Too big to be sent: what it touched is reloaded, which brings `seq` along
         this.seq = change.seq
@@ -603,6 +613,14 @@ export const useBaseStore = defineStore('base', {
       this.collectReferences([...touched])
       if (reloads.size > 0 || change.bulk) {
         this.reload()
+      }
+    },
+
+    /** A change applied is the base's last: when, and by whom, named once it is resolved. */
+    noteChange(change) {
+      this.lastChange = { at: change.at, userId: change.userId ?? null }
+      if (change.userId) {
+        this.requestNames({ users: [change.userId] })
       }
     },
 

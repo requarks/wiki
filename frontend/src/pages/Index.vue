@@ -51,10 +51,18 @@
           is a lot of room for something a reader is not here for -- and the trail itself is how they get
           back out, so that is what the bar keeps.
         -->
+        <!--
+          A base names who as well as when: it has no sidebar to say "Last edited by" in, and its last
+          edit is as likely to be somebody else's change to a record, arriving while it is open.
+        -->
         <div class="text-caption text-grey-6 hidden sm:block">
-          <i18n-t keypath="common.page.lastModified">
+          <i18n-t
+            :keypath="lastEditorName ? `common.page.lastModifiedBy` : `common.page.lastModified`">
             <template #date>
               <strong>{{ lastModified }}</strong>
+            </template>
+            <template v-if="lastEditorName" #name>
+              <strong>{{ lastEditorName }}</strong>
             </template>
           </i18n-t>
         </div>
@@ -1545,9 +1553,37 @@ const relationsCenter = computed(() => {
 const relationsRight = computed(() => {
   return pageStore.relations ? pageStore.relations.filter((r) => r.position === 'right') : []
 })
-const lastModified = computed(() => {
-  return pageStore.updatedAt ? userStore.formatDateTime(t, pageStore.updatedAt) : 'N/A'
+/**
+ * The page's last edit, `{ at, name }`. For a base, its last change when that is later than the page's
+ * own last save -- a base's records are what it is edited for, and they change without the page
+ * being saved -- kept live as changes arrive (`pageStore.baseLastEdit`, which `PageBase.vue` keeps:
+ * read from there rather than from the base store, which would bring the base's code into every
+ * page). Named only for a base, which has no "Last edited by" sidebar, and under the switches that
+ * sidebar answers to.
+ */
+const lastEdit = computed(() => {
+  const change =
+    isBase.value && pageStore.baseLastEdit?.pageId === pageStore.id ? pageStore.baseLastEdit : null
+  const later =
+    change &&
+    (!pageStore.updatedAt ||
+      Temporal.Instant.compare(
+        Temporal.Instant.from(change.at),
+        Temporal.Instant.from(pageStore.updatedAt)
+      ) > 0)
+  if (later) {
+    return { at: change.at, name: change.name }
+  }
+  return { at: pageStore.updatedAt, name: pageStore.authorName }
 })
+const lastModified = computed(() => {
+  return lastEdit.value.at ? userStore.formatDateTime(t, lastEdit.value.at) : 'N/A'
+})
+const lastEditorName = computed(() =>
+  isBase.value && siteStore.features.lastEditedBy && pageStore.showLastEditedBy
+    ? lastEdit.value.name
+    : ''
+)
 
 /** The blog this page is a post of, as a route on this site. Null-safe: the line is `v-if`'d on it. */
 const blogHref = computed(

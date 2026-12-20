@@ -143,6 +143,15 @@ async function routes(app: FastifyInstance) {
               seq: { type: 'integer' },
               structureLocked: { type: 'boolean' },
               editLocked: { type: 'boolean' },
+              lastChange: {
+                type: ['object', 'null'],
+                description:
+                  'When the change numbered `seq` was made (`at`) and by whom (`userId`, null for an account since deleted). Null for a base nobody has changed yet.',
+                properties: {
+                  at: { type: 'string', format: 'date-time' },
+                  userId: { type: ['string', 'null'] }
+                }
+              },
               rights: {
                 type: 'object',
                 properties: {
@@ -181,6 +190,7 @@ async function routes(app: FastifyInstance) {
           baseId: base.id,
           seq: first.seq,
           structureLocked: first.structureLocked,
+          lastChange: first.lastChange,
           editLocked: page.isEditLocked,
           rights: rightsFor(req, page, { ...base, structureLocked: first.structureLocked }),
           tables: first.tables,
@@ -191,6 +201,7 @@ async function routes(app: FastifyInstance) {
         baseId: base.id,
         seq: snapshot.seq,
         structureLocked: snapshot.structureLocked,
+        lastChange: snapshot.lastChange,
         editLocked: page.isEditLocked,
         rights: rightsFor(req, page, { ...base, structureLocked: snapshot.structureLocked }),
         tables: snapshot.tables,

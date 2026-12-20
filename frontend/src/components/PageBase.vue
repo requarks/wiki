@@ -562,6 +562,27 @@ watch(
 )
 onBeforeUnmount(() => baseStore.close())
 
+// -> The last change, named, for the page's top bar (`pageStore.baseLastEdit`)
+watch(
+  () => {
+    const change = baseStore.lastChange
+    return change
+      ? {
+          pageId: baseStore.pageId,
+          at: change.at,
+          name: change.userId ? baseStore.nameOf('user', change.userId) : ''
+        }
+      : null
+  },
+  (edit) => {
+    pageStore.baseLastEdit = edit
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => {
+  pageStore.baseLastEdit = null
+})
+
 // ----------------------------------------
 // The view's configuration: shared, or this reader's own
 // ----------------------------------------

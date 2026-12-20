@@ -181,6 +181,17 @@ export const FEEDBACK_EDITOR = 'feedback'
 export const BASE_EDITOR = 'base'
 
 /**
+ * The icon a page of these editors is created with when its creator names none, as their editors start
+ * one with (`EDITOR_DEFAULT_ICONS` in the frontend's page store): so a base or a drawing made through
+ * the API or an MCP tool is marked as one too. Any other page with no icon keeps none, and is drawn
+ * with the default one.
+ */
+export const EDITOR_DEFAULT_ICONS: Readonly<Record<string, string>> = {
+  [BASE_EDITOR]: 'mdi:file-table-outline',
+  excalidraw: 'mdi:draw'
+}
+
+/**
  * The editors whose pages have no body, and whose content column holds a settings document instead.
  *
  * A set rather than a flag per editor, because the same three questions get asked of each of them in
@@ -2559,7 +2570,7 @@ class Pages {
         description: input.description ?? '',
         editor,
         hash,
-        icon: input.icon ?? '',
+        icon: input.icon ?? EDITOR_DEFAULT_ICONS[editor] ?? '',
         /*
           A redirection is a doorway rather than a destination, so it stays out of the browse menu
           unless its author says otherwise -- the same default the redirect editor's own toggle

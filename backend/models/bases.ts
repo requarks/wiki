@@ -941,6 +941,8 @@ class Bases {
   ): Promise<{
     seq: number
     structureLocked: boolean
+    /** When the last change was made and by whom: null for a base nobody has changed yet. */
+    lastChange: { at: string; userId: string | null } | null
     tables: BaseTable[]
     records: Record<string, BaseRecord[]>
   }> {
@@ -960,7 +962,20 @@ class Bases {
           records[tableId] = await this.loadRecords(tableId, tx)
         }
       }
-      return { seq: base.seq, structureLocked: base.structureLocked, tables, records }
+      const [last] =
+        base.seq > 0
+          ? await tx
+              .select({ userId: baseChangesTable.userId, at: baseChangesTable.createdAt })
+              .from(baseChangesTable)
+              .where(and(eq(baseChangesTable.baseId, baseId), eq(baseChangesTable.seq, base.seq)))
+          : []
+      return {
+        seq: base.seq,
+        structureLocked: base.structureLocked,
+        lastChange: last ? { at: last.at.toISOString(), userId: last.userId } : null,
+        tables,
+        records
+      }
     })
   }
 
@@ -2241,25 +2256,41 @@ class Bases {
       styles: false
     })
 
-    await WIKI.db
+    /*
+      The page is dated, and credited, by the last change exported rather than by the last time its
+      settings were saved: what a reader of a listing, the sitemap or a link preview means by "last
+      modified" is the records. Never moved back, should the page have been saved since -- and then it
+      keeps the author of that save. A change by an account since deleted has nobody to credit, and the
+      page keeps whoever it had. The page is not versioned for it: a base's history is its changes.
+    */
+    const [last] = await WIKI.db
+      .select({ userId: baseChangesTable.userId, at: baseChangesTable.createdAt })
+      .from(baseChangesTable)
+      .where(and(eq(baseChangesTable.baseId, baseId), eq(baseChangesTable.seq, seq)))
+    // -> As stored: UTC without a zone, which is what a `timestamp` column holds here
+    const lastAt = last ? sql`${last.at.toISOString()}::timestamp` : sql`now()`
+    const [dated] = await WIKI.db
       .update(pagesTable)
       .set({
         render: processed.render,
         searchContent: parts.join('\n').slice(0, SEARCH_TEXT_LIMIT),
         toc: null,
-        contentUpdatedAt: sql`now()`
+        contentUpdatedAt: sql`GREATEST(${pagesTable.contentUpdatedAt}, ${lastAt})`,
+        updatedAt: sql`GREATEST(${pagesTable.updatedAt}, ${lastAt})`,
+        ...(last?.userId
+          ? {
+              authorId: sql`CASE WHEN ${lastAt} > ${pagesTable.updatedAt}
+                THEN ${last.userId}::uuid ELSE ${pagesTable.authorId} END`
+            }
+          : {})
       })
       .where(eq(pagesTable.id, page.id))
+      .returning({ updatedAt: pagesTable.updatedAt })
     await WIKI.models.search.indexPage(page.id, page.locale)
     await WIKI.models.pageLinks.refreshForPage(
       { ...page, render: processed.render },
       processed.links
     )
-
-    const [last] = await WIKI.db
-      .select({ userId: baseChangesTable.userId })
-      .from(baseChangesTable)
-      .where(and(eq(baseChangesTable.baseId, baseId), eq(baseChangesTable.seq, seq)))
     await WIKI.models.storage.mirrorPage(
       {
         id: page.id,
@@ -2276,7 +2307,7 @@ class Bases {
         tags: page.tags ?? [],
         isPublished: page.publishState === 'published',
         createdAt: page.createdAt,
-        updatedAt: page.updatedAt,
+        updatedAt: dated?.updatedAt ?? page.updatedAt,
         content: JSON.stringify(document)
       }
     )
