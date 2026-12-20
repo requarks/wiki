@@ -265,15 +265,14 @@ export function mayKnowOfPage(
 }
 
 /**
- * A page's counterparts in other locales, cut to the ones this requester may read.
+ * A page's counterparts in other locales, cut to the ones this requester may be told of.
  *
- * `getPage` has already left out those that are not live for them; a counterpart they may not read
- * is not one to name either, any more than in the translation set the page properties panel asks for.
+ * `read:pages` on each, and the publish rule asked again (`mayKnowOfPage`) rather than trusted to
+ * `getPage`: a save answers with the page as the model read it back, drafts and all, so every route
+ * answering with a `Page` passes its counterparts through here, the writes as much as the reads.
  */
 function readableCounterparts(req: FastifyRequest, page: Page): PageLocaleRelation[] {
-  return page.localeRelations.filter((rel) =>
-    mayOnPage(req, 'read:pages', { ...rel, siteId: page.siteId })
-  )
+  return page.localeRelations.filter((rel) => mayKnowOfPage(req, { ...rel, siteId: page.siteId }))
 }
 
 /**
@@ -1004,7 +1003,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get the translation set a page belongs to',
         description:
-          'The pages that are the same page as this one, in other locales, addressed by path rather than by ID — which is what a page picker has in hand.\n\nWhat the page properties panel asks before it accepts a chosen page. A page that is already part of a set answers with the rest of it, so the panel can fill its other rows in and say what set is being joined; a page with no counterparts answers with an empty list. Saving is what actually joins them — see `localeRelations` on `PageInput`.\n\nAnswers only with what the caller may read, as the page itself does: the page asked about and each member of its set need `read:pages`, and one that is not live is there only for a caller who may edit it. Saving keeps the members left out here where they are, rather than reading their absence as a removal.',
+          'The pages that are the same page as this one, in other locales, addressed by path rather than by ID — which is what a page picker has in hand.\n\nWhat the page properties panel asks before it accepts a chosen page. A page that is already part of a set answers with the rest of it, so the panel can fill its other rows in and say what set is being joined; a page with no counterparts answers with an empty list. Saving is what actually joins them — see `localeRelations` on `PageInput`.\n\nAnswers only with what the caller may read, as the page itself does: the page asked about and each member of its set need `read:pages`, and one that is not live is there only for a caller who may edit it. Saving keeps the members left out here where they are, rather than reading their absence as a removal. A member listed here that the caller may not edit can be kept in the set by a save but not taken out of it, and a page listed here can be joined only by a caller who may edit it.',
         tags: ['Pages'],
         params: siteIdParam,
         querystring: {
@@ -1571,7 +1570,7 @@ async function routes(app: FastifyInstance) {
       return {
         ok: true,
         message: 'Page created successfully.',
-        page
+        page: { ...page, localeRelations: readableCounterparts(req, page) }
       }
     }
   )
@@ -1667,7 +1666,7 @@ async function routes(app: FastifyInstance) {
       return {
         ok: true,
         message: 'Page updated successfully.',
-        page
+        page: { ...page, localeRelations: readableCounterparts(req, page) }
       }
     }
   )
@@ -1770,7 +1769,7 @@ async function routes(app: FastifyInstance) {
       return {
         ok: true,
         message: 'Page converted successfully.',
-        page
+        page: { ...page, localeRelations: readableCounterparts(req, page) }
       }
     }
   )
@@ -1959,7 +1958,7 @@ async function routes(app: FastifyInstance) {
       return {
         ok: true,
         message: 'Page moved successfully.',
-        page,
+        page: { ...page, localeRelations: readableCounterparts(req, page) },
         ...(relink
           ? {
               relinked: {
@@ -2396,7 +2395,7 @@ async function routes(app: FastifyInstance) {
       return {
         ok: true,
         message: 'Page restored successfully.',
-        page
+        page: { ...page, localeRelations: readableCounterparts(req, page) }
       }
     }
   )

@@ -330,6 +330,12 @@ export interface PageLocaleRelation {
    * rule that addresses pages by tag cannot answer without them.
    */
   tags: string[]
+  /**
+   * Whether the counterpart is live. Not shown to a client either — dropped by the response schemas
+   * like `tags` — but a list read for a requester has to be cut by the publish rule as well as by
+   * `read:pages`, and a list read with drafts let in (a save's answer) cannot be cut without it.
+   */
+  isLive: boolean
 }
 
 /**
@@ -1333,7 +1339,7 @@ class Pages {
           typeof unpublished !== 'function' ||
           unpublished({ siteId, locale: row.locale, path: row.path, tags: row.tags ?? [] })
       )
-      .map(({ locale, path, title, tags }) => ({ locale, path, title, tags }))
+      .map(({ locale, path, title, tags, isLive }) => ({ locale, path, title, tags, isLive }))
   }
 
   /**
@@ -1386,7 +1392,8 @@ class Pages {
         locale: page.locale,
         path: page.path,
         title: page.title,
-        tags: page.tags
+        tags: page.tags,
+        isLive: page.isLive
       },
       relations: await this.localeRelationsFor(siteId, {
         localeGroupId: page.localeGroupId,
@@ -1527,6 +1534,27 @@ class Pages {
   }
 
   /**
+   * Whether a save may put a page into this page's set of translations, or take it out of one:
+   * `write:pages` on it.
+   *
+   * Belonging to a set is part of what a page shows — every reader of it is offered the others in
+   * the locale selector — so changing which set it is in is editing it, and reading it is not enough.
+   * Asked only of a page `mayNameCounterpart` has already let the actor see.
+   */
+  private mayRelocateCounterpart(
+    actor: AccessActor,
+    siteId: string,
+    page: { locale: string; path: string; tags: string[] | null }
+  ): boolean {
+    return WIKI.models.groups.checkAccess(actor, 'write:pages', {
+      siteId,
+      locale: page.locale,
+      path: page.path,
+      tags: page.tags ?? []
+    })
+  }
+
+  /**
    * Set the locale group a page belongs to: which pages are this page in another language.
    *
    * **The list states the whole group, not this page's half of it.** The panel that sends it shows
@@ -1549,6 +1577,13 @@ class Pages {
    * already in this page's set is answered exactly as naming nothing; one that IS a member and that
    * the list leaves out is kept, since nobody can mean to remove a page they were never shown; and a
    * refusal caused by one says which slot is taken without saying by what.
+   *
+   * **A page the author may see but not edit is neither joined nor dropped either**
+   * (`mayRelocateCounterpart`). Naming one that is not already in this page's set, or leaving out
+   * one that is, is refused: either would change what that page's readers are offered, which is not
+   * for somebody without `write:pages` on it to do. Echoing it back changes nothing and is accepted.
+   * The rest of a set being joined still comes along unasked, since it is the named page's set and
+   * whoever may edit that page may edit its set.
    *
    * @param page The page being saved, as it stands in the database.
    * @param wanted Its counterparts. Empty dissolves the group, leaving every member unrelated.
@@ -1611,6 +1646,14 @@ class Pages {
           `There is no page at "${path}" in locale ${locale} to relate this page to.`
         )
       }
+      // -> Seen, so refused in words of its own: saying so tells the author nothing they cannot read
+      if (!isMember && !this.mayRelocateCounterpart(actor, siteId, target)) {
+        throw new CustomError(
+          'pageLocaleRelationForbidden',
+          `You are not allowed to edit "${path}" in locale ${locale}, so it cannot be made a translation of this page.`,
+          403
+        )
+      }
       if (target.id === page.id) {
         continue
       }
@@ -1669,7 +1712,15 @@ class Pages {
         if (groupId === page.localeGroupId) {
           if (visible) {
             // -> A member of this page's own group that the request does not name: the author took it
-            //    out of the set, or pointed that locale at a different page, so it is dropped below
+            //    out of the set, or pointed that locale at a different page, so it is dropped below --
+            //    which is editing that page as much as joining it would be
+            if (!this.mayRelocateCounterpart(actor, siteId, member)) {
+              throw new CustomError(
+                'pageLocaleRelationForbidden',
+                `You are not allowed to edit "${member.path}" in locale ${member.locale}, so it cannot be taken out of this page's set of translations.`,
+                403
+              )
+            }
             continue
           }
           /*
