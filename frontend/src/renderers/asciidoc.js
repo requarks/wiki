@@ -531,7 +531,10 @@ ${await node.content()}
    * reason somebody would write it.
    *
    * `type`, `start` and `reversed` are carried over as the attributes they were -- all three are on
-   * the sanitizer's list for `ol`.
+   * the sanitizer's list for `ol`. `start` is always an integer by the time it gets here, whether it
+   * was written as `[start=4]` or read off a first marker like `4.` or `c.` (the parser runs both
+   * through `parseInt`), so it goes in as it is: es-toolkit's `escape` calls `replace` on its
+   * argument and throws on a number, which took the whole page's render down with it.
    */
   async convert_olist(node) {
     const keyword = node.listMarkerKeyword()
@@ -541,7 +544,7 @@ ${await node.content()}
     const attrs = [
       classes ? ` class="${classes}"` : '',
       keyword ? ` type="${keyword}"` : '',
-      node.hasAttribute('start') ? ` start="${escape(node.getAttribute('start'))}"` : '',
+      node.hasAttribute('start') ? ` start="${node.getAttribute('start')}"` : '',
       node.hasOption('reversed') ? ' reversed' : ''
     ].join('')
     return this.listMarkup(node, 'ol', attrs)
