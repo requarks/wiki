@@ -451,10 +451,14 @@ function addStatusField() {
     &.is-collapsed {
       width: 44px;
 
+      // In vertical-rl the inline axis runs top to bottom, so a row stacks the label, the count
+      // and the button down the lane (a column would run right to left, out of the lane).
       .record-board-lane-header {
-        flex-direction: column;
         writing-mode: vertical-rl;
         cursor: pointer;
+      }
+      .record-board-count {
+        writing-mode: horizontal-tb;
       }
     }
     &.is-new {

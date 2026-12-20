@@ -2963,6 +2963,8 @@
   "bases.record.linkCopied": "Link copied to the clipboard.",
   "bases.record.linkCopyFailed": "The link could not be copied.",
   "bases.record.panel": "Record",
+  "bases.record.reorder": "Drag to Reorder",
+  "bases.record.reorderSorted": "This view is sorted. Remove its sort to reorder records by hand.",
   "bases.record.untitled": "Untitled",
   "bases.redo": "Redo (Ctrl+Shift+Z)",
   "bases.restrictedPage": "Restricted page",

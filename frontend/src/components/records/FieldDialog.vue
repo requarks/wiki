@@ -97,7 +97,7 @@
             :animation="150">
             <template #item="{ element, index }">
               <div class="field-dialog-choice">
-                <w-icon name="la:grip-vertical" class="field-dialog-handle" size="16px" />
+                <w-icon name="la:grip-lines" class="field-dialog-handle" size="16px" />
                 <button
                   type="button"
                   class="field-dialog-swatch"
@@ -141,7 +141,8 @@
             dense
             no-caps
             size="13px"
-            color="primary"
+            :color="dark.isActive ? `primary-light` : `primary`"
+            class="acrylic-btn"
             icon="la:plus"
             :label="t('bases.field.addChoice')"
             @click="addChoice()" />
@@ -223,6 +224,7 @@ import {
   useFieldContext
 } from '@/composables/baseRecords'
 
+import { useDark } from '@/composables/dark'
 import { useRecordSource } from '@/composables/recordSource'
 
 /**
@@ -267,6 +269,7 @@ const { dialogVisible, onDialogHide, onDialogOK, onDialogCancel } = useDialogCom
 })
 
 const { t } = useI18n()
+const dark = useDark()
 const source = useRecordSource(props.source)
 const { ctx } = useFieldContext(props.source)
 

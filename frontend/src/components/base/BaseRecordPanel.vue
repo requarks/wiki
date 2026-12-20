@@ -62,6 +62,7 @@
           <!-- Editing -->
           <record-cell-editor
             v-if="editingFieldId === field.id"
+            :ref="(el) => (editor = el)"
             :field="field"
             :value="record.cells[field.id]"
             mode="form"
@@ -70,23 +71,19 @@
             @commit="(value, extra) => commitField(field, value, extra)"
             @cancel="editingFieldId = null" />
           <!-- A checkbox is ticked in place -->
-          <button
-            v-else-if="field.type === `checkbox`"
-            type="button"
-            class="base-pane-value"
-            :class="{ 'is-editable': editable(field) }"
-            :disabled="!editable(field)"
-            @click="toggle(field)">
-            <w-icon
-              :name="record.cells[field.id] ? `la:check-square` : `la:square`"
-              size="18px"
-              :class="record.cells[field.id] ? `text-positive` : `opacity-40`" />
-          </button>
+          <div v-else-if="field.type === `checkbox`" class="base-pane-check">
+            <w-checkbox
+              :model-value="record.cells[field.id] === true"
+              color="positive"
+              :disabled="!editable(field)"
+              :aria-label="field.name"
+              @update:model-value="toggle(field)" />
+          </div>
           <!-- Showing -->
           <div
             v-else
             class="base-pane-value"
-            :class="{ 'is-editable': editable(field) }"
+            :class="{ 'is-editable w-field w-field-well': editable(field) }"
             :tabindex="editable(field) ? 0 : -1"
             @click="startEdit(field)"
             @keydown.enter.prevent="startEdit(field)">
@@ -95,9 +92,10 @@
               :field="field"
               :value="valueOf(field, record)"
               multiline />
-            <span v-else class="opacity-40">{{
-              editable(field) ? t('bases.record.emptyEditable') : '—'
+            <span v-else-if="editable(field)" class="base-pane-value-placeholder">{{
+              t('bases.record.emptyEditable')
             }}</span>
+            <span v-else class="opacity-40">—</span>
           </div>
         </div>
       </div>
@@ -149,7 +147,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { formatValue, isComputedType, isEmptyValue, valueOf } from '@backend/records'
@@ -224,6 +222,44 @@ const title = computed(() => {
 function editable(field) {
   return canEdit.value && !isComputedType(field.type)
 }
+
+/*
+  A click anywhere outside the open editor keeps what is in it and closes it, as the grid does -- a
+  list editor (labels, a multiple select) has no other way out but Escape, and is tall enough to
+  cover the fields below it.
+
+  On the click rather than on mousedown, as the grid does it, and in the capture phase: closing the
+  editor on mousedown collapses it under the pointer, the field aimed at moves up before the button
+  is released, and the click lands on something else. Captured, it closes the editor before the click
+  reaches its target, which is still where it was -- so clicking the next field opens it at once.
+  A press that began in the editor (selecting its text, and letting go outside) is not a click away.
+*/
+const editor = ref(null)
+let pressedInEditor = false
+
+function insideEditor(target) {
+  return Boolean(editor.value?.$el?.contains?.(target) || target.closest?.('.w-menu, .w-dialog'))
+}
+
+function onDocumentDown(event) {
+  pressedInEditor = editingFieldId.value !== null && insideEditor(event.target)
+}
+
+function onDocumentClick(event) {
+  if (editingFieldId.value === null || pressedInEditor || insideEditor(event.target)) {
+    return
+  }
+  editor.value?.commit()
+}
+
+onMounted(() => {
+  document.addEventListener('mousedown', onDocumentDown, true)
+  document.addEventListener('click', onDocumentClick, true)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onDocumentDown, true)
+  document.removeEventListener('click', onDocumentClick, true)
+})
 
 function startEdit(field) {
   if (editable(field)) {
@@ -436,16 +472,36 @@ function loadHistoryLater() {
       flex-wrap: wrap;
       white-space: normal;
     }
+    /*
+      Drawn as a WInput's well (`.w-field-well`, in `tailwind.css`), so a value waiting to be edited
+      looks like a field. The well's metrics are restated: it is in a layer, so the plain value's
+      above would win. Padded top and bottom for a value that wraps -- chips, a long text -- and in
+      the value's ink and weight rather than the well's secondary ink.
+    */
     &.is-editable {
+      min-height: 40px;
+      padding: 6px 12px;
+      border-radius: 9px;
+      color: var(--w-field-ink);
+      font-size: 14px;
+      font-weight: 500;
       cursor: text;
-      box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.2);
 
-      &:hover,
       &:focus {
-        box-shadow: inset 0 0 0 1px rgba($primary, 0.6);
         outline: none;
       }
     }
+    /* -> An empty field's prompt, as a WInput's placeholder */
+    &-placeholder {
+      color: var(--w-field-ph);
+      font-weight: 400;
+    }
+  }
+  /* -> The height of a field beside it, so a form of mixed fields keeps an even rhythm */
+  &-check {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
   }
   &-history {
     padding: 12px 16px 24px;

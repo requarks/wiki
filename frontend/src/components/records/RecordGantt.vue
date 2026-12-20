@@ -341,6 +341,11 @@ function barOf(record) {
   if (drag.value?.recordId === record.id) {
     return { start: drag.value.start, end: drag.value.end, milestone: !endField.value }
   }
+  return storedBarOf(record)
+}
+
+/** The bar a record's own dates give it, ignoring any drag in progress. */
+function storedBarOf(record) {
   const start = dayOfValue(startField.value, valueOf(startField.value, record))
   if (start === null) {
     return null
@@ -351,11 +356,17 @@ function barOf(record) {
   return { start, end: Math.max(start, endValue ?? start), milestone: !endField.value }
 }
 
+/**
+ * The rows, placed by the records' stored dates and never by a drag in progress: a row that moved
+ * up or down under the pointer as its bar was dragged would be impossible to edit. The dragged
+ * record takes its new place once the drop is committed — leaving the unscheduled list too, when the
+ * drag gave it dates.
+ */
 const rows = computed(() => {
   const scheduled = []
   const unscheduled = []
   for (const record of records.value) {
-    if (barOf(record) || drag.value?.recordId === record.id) {
+    if (storedBarOf(record)) {
       scheduled.push(record)
     } else {
       unscheduled.push(record)
@@ -363,7 +374,12 @@ const rows = computed(() => {
   }
   // -> Earliest first within a lane, the way a roadmap reads, unless the view sorts
   if (props.config.sorts.length === 0) {
-    scheduled.sort((a, b) => barOf(a).start - barOf(b).start || barOf(a).end - barOf(b).end)
+    const bars = new Map(scheduled.map((record) => [record.id, storedBarOf(record)]))
+    scheduled.sort((a, b) => {
+      const x = bars.get(a.id)
+      const y = bars.get(b.id)
+      return x.start - y.start || x.end - y.end
+    })
   }
   const list = []
   if (groupField.value) {

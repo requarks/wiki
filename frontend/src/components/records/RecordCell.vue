@@ -233,6 +233,7 @@ function initials(id) {
   padding-inline: 8px;
   border-radius: 10px;
   font-size: 0.75rem;
+  font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
 
@@ -240,15 +241,18 @@ function initials(id) {
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
   }
 
-  // -> The names quoted: bare, Sass reads `pink` and the like as colours, not as the class names here
-  @each $name, $light, $dark in ('grey', #eeeeee, #424242), ('red', #ffebee, #b71c1c),
-    ('orange', #fff3e0, #e65100), ('yellow', #fff9c4, #f57f17), ('green', #e8f5e9, #1b5e20),
-    ('teal', #e0f2f1, #004d40), ('blue', #e3f2fd, #0d47a1), ('indigo', #e8eaf6, #1a237e),
-    ('purple', #f3e5f5, #4a148c), ('pink', #fce4ec, #880e4f)
+  // -> The names quoted: bare, Sass reads `pink` and the like as colours, not as the class names here.
+  // -> $dark is the text in light mode and the fill in dark mode. A fourth value, where given, is the
+  //    text in light mode instead: yellow's fill in dark mode wants the bright amber, but that amber on
+  //    a pale yellow is unreadable, so its light-mode text is a dark ochre.
+  @each $name, $light, $dark, $ink in ('grey', #eeeeee, #424242), ('red', #ffebee, #b71c1c),
+    ('orange', #fff3e0, #e65100), ('yellow', #faf2d2, #f57f17, #7a5900),
+    ('green', #e8f5e9, #1b5e20), ('teal', #e0f2f1, #004d40), ('blue', #e3f2fd, #0d47a1),
+    ('indigo', #e8eaf6, #1a237e), ('purple', #f3e5f5, #4a148c), ('pink', #fce4ec, #880e4f)
   {
     &--#{$name} {
       background-color: $light;
-      color: $dark;
+      color: $ink or $dark;
     }
     @at-root body.body--dark &--#{$name}, .w-dark-surface &--#{$name} {
       background-color: rgba($dark, 0.6);

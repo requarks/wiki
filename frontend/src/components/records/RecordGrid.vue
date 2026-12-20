@@ -1,5 +1,5 @@
 <template>
-  <div class="record-grid" :class="`is-${config.rowHeight}`">
+  <div class="record-grid" :class="[`is-${config.rowHeight}`, { 'is-reordering': reorder }]">
     <div
       ref="scroller"
       class="record-grid-scroller"
@@ -20,7 +20,13 @@
         <!-- Header -->
         <!-- ----------------------------- -->
         <div class="record-grid-header" role="row">
-          <div class="record-grid-gutter is-header" :style="{ width: `${GUTTER}px` }" />
+          <!-- -> Laid out as a row's gutter, an unseen grip and all, so the mark stands over the numbers -->
+          <div class="record-grid-gutter is-header" :style="{ width: `${gutter}px` }">
+            <span v-if="canEdit" class="record-grid-grip is-spacer" aria-hidden="true">
+              <w-icon name="la:grip-lines" size="14px" />
+            </span>
+            <span class="record-grid-number record-grid-gutter-mark" aria-hidden="true">#</span>
+          </div>
           <div
             v-for="(field, ci) of fields"
             :key="field.id"
@@ -28,7 +34,8 @@
             :class="{
               'is-frozen': ci < frozenCount,
               'is-last-frozen': ci === frozenCount - 1,
-              'is-drop-target': dragOverFieldId === field.id,
+              'is-drop-before': dropAt?.fieldId === field.id && !dropAt.after,
+              'is-drop-after': dropAt?.fieldId === field.id && dropAt.after,
               'is-col-hover': hoverFieldId === field.id
             }"
             :style="cellStyle(ci)"
@@ -37,9 +44,10 @@
             @mouseleave="hoverFieldId = null"
             :draggable="ci > 0 && canChangeView"
             @dragstart="onFieldDragStart($event, field)"
+            @dragend="dropAt = null"
             @dragover="onFieldDragOver($event, field)"
-            @dragleave="dragOverFieldId = null"
-            @drop="onFieldDrop($event, field)"
+            @dragleave="dropAt = null"
+            @drop="onFieldDrop"
             @dblclick="canEditStructure && emit('editField', field)">
             <w-icon :name="FIELD_TYPE_ICONS[field.type]" size="14px" class="record-grid-hicon" />
             <span class="record-grid-hname">{{ field.name }}</span>
@@ -139,12 +147,21 @@
             type="button"
             class="record-grid-hcell is-add"
             :aria-label="t('bases.field.add')"
+            @dragover="onFieldDragOver($event, null)"
+            @dragleave="dropAt = null"
+            @drop="onFieldDrop"
             @click="emit('addField', {})">
             <w-icon name="la:plus" size="16px" />
             <w-tooltip>{{ t('bases.field.add') }}</w-tooltip>
           </button>
           <!-- -> The column the rows' delete buttons sit in, kept for whoever may delete without adding fields -->
-          <div v-else-if="canEdit" class="record-grid-hcell is-actions" aria-hidden="true" />
+          <div
+            v-else-if="canEdit"
+            class="record-grid-hcell is-actions"
+            aria-hidden="true"
+            @dragover="onFieldDragOver($event, null)"
+            @dragleave="dropAt = null"
+            @drop="onFieldDrop" />
         </div>
 
         <!-- ----------------------------- -->
@@ -157,7 +174,7 @@
           as one: the same widths, the frozen columns as sticky.
         -->
         <div class="record-grid-guides" :style="{ height: `${guidesHeight}px` }" aria-hidden="true">
-          <div class="record-grid-gutter" :style="{ width: `${GUTTER}px` }" />
+          <div class="record-grid-gutter" :style="{ width: `${gutter}px` }" />
           <div
             v-for="(field, ci) of fields"
             :key="field.id"
@@ -212,7 +229,19 @@
           </template>
           <!-- A record -->
           <template v-else>
-            <div class="record-grid-gutter" :style="{ width: `${GUTTER}px` }">
+            <div class="record-grid-gutter" :style="{ width: `${gutter}px` }">
+              <button
+                v-if="canEdit"
+                type="button"
+                class="record-grid-grip"
+                :class="{ 'is-disabled': !canReorder }"
+                :aria-label="t('bases.record.reorder')"
+                @pointerdown="onGripDown($event, rows[vrow.index])">
+                <w-icon name="la:grip-lines" size="14px" />
+                <w-tooltip>{{
+                  canReorder ? t('bases.record.reorder') : t('bases.record.reorderSorted')
+                }}</w-tooltip>
+              </button>
               <span class="record-grid-number">{{ rows[vrow.index].number }}</span>
               <button
                 type="button"
@@ -336,11 +365,18 @@
             @draft="onDraft" />
         </div>
 
+        <!-- Where a row dragged by its grip would land -->
+        <div
+          v-if="reorder?.line != null"
+          class="record-grid-dropline"
+          :style="{ top: `${reorder.line}px` }"
+          aria-hidden="true" />
+
         <!-- ----------------------------- -->
         <!-- Footer -->
         <!-- ----------------------------- -->
         <div class="record-grid-footer" :style="{ top: `${footerTop}px` }" role="row">
-          <div class="record-grid-gutter is-footer" :style="{ width: `${GUTTER}px` }">
+          <div class="record-grid-gutter is-footer" :style="{ width: `${gutter}px` }">
             {{ t('bases.record.count', { count: recordRows.length }, recordRows.length) }}
           </div>
           <div
@@ -493,7 +529,8 @@ const { t } = useI18n()
 const source = useRecordSource()
 const { ctx } = useFieldContext()
 
-const GUTTER = 72
+/** The row numbers' column, wider by a grip for whoever may reorder the rows. */
+const gutter = computed(() => (props.canEdit ? 84 : 72))
 const HEADER = 36
 const FOOTER = 34
 const ROW_HEIGHTS = { short: 34, medium: 58, tall: 92 }
@@ -516,7 +553,11 @@ const state = reactive({
   scrollTop: 0
 })
 
-const dragOverFieldId = ref(null)
+/**
+ * Where a column dragged over the header would land: `{ fieldId, after }`, before that field or, for
+ * the last one only, after it — the gap between two columns is always "before" the right-hand one.
+ */
+const dropAt = ref(null)
 
 /*
   The column under the pointer while it is on a field's header or on its summary in the footer: the
@@ -556,7 +597,7 @@ function widthOf(field) {
 
 const offsets = computed(() => {
   const result = []
-  let left = GUTTER
+  let left = gutter.value
   for (const field of fields.value) {
     result.push(left)
     left += widthOf(field)
@@ -566,7 +607,7 @@ const offsets = computed(() => {
 
 const totalWidth = computed(() => {
   const last = fields.value.length - 1
-  const end = last >= 0 ? offsets.value[last] + widthOf(fields.value[last]) : GUTTER
+  const end = last >= 0 ? offsets.value[last] + widthOf(fields.value[last]) : gutter.value
   // -> The column of the header's + and the rows' delete buttons, for whoever may use either
   return end + (props.canEditStructure || props.canEdit ? 48 : 0) + 80
 })
@@ -734,7 +775,8 @@ function rowClass(row) {
   return {
     'is-group': row.kind === 'group',
     'is-add': row.kind === 'add',
-    'is-active-row': row.kind === 'record' && state.active?.rowKey === row.key
+    'is-active-row': row.kind === 'record' && state.active?.rowKey === row.key,
+    'is-dragged': row.kind === 'record' && reorder.value?.rowKey === row.key
   }
 }
 
@@ -1480,29 +1522,210 @@ function onFieldDragStart(event, field) {
   event.dataTransfer.effectAllowed = 'move'
 }
 
+/**
+ * A column header takes a drop on either side of it, by the half the pointer is over; `field` null is
+ * the cell after the last column, which takes it at the end. Nothing goes before the primary field.
+ */
 function onFieldDragOver(event, field) {
-  if (
-    event.dataTransfer.types.includes('application/x-base-field') &&
-    field.id !== props.table.primaryFieldId
-  ) {
-    event.preventDefault()
-    dragOverFieldId.value = field.id
+  if (!event.dataTransfer.types.includes('application/x-base-field')) {
+    return
   }
+  const cols = fields.value
+  let index = cols.length
+  if (field) {
+    const rect = event.currentTarget.getBoundingClientRect()
+    index = cols.indexOf(field) + (event.clientX > rect.left + rect.width / 2 ? 1 : 0)
+  }
+  if (cols.length === 0 || (index === 0 && cols[0].id === props.table.primaryFieldId)) {
+    return
+  }
+  event.preventDefault()
+  dropAt.value =
+    index < cols.length
+      ? { fieldId: cols[index].id, after: false }
+      : { fieldId: cols[cols.length - 1].id, after: true }
 }
 
-function onFieldDrop(event, target) {
-  dragOverFieldId.value = null
+function onFieldDrop(event) {
+  const target = dropAt.value
+  dropAt.value = null
   const id = event.dataTransfer.getData('application/x-base-field')
-  if (!id || id === target.id) {
+  if (!id || !target) {
     return
   }
   event.preventDefault()
   const entries = orderedEntries()
   const moving = entries.find((e) => e.id === id)
   const rest = entries.filter((e) => e.id !== id)
-  const at = rest.findIndex((e) => e.id === target.id)
-  rest.splice(at, 0, moving)
+  // -> Dropped against one of its own edges: it stays where it is
+  const anchor = rest.findIndex((e) => e.id === target.fieldId)
+  if (!moving || anchor < 0) {
+    return
+  }
+  rest.splice(anchor + (target.after ? 1 : 0), 0, moving)
+  if (rest.every((e, i) => e.id === entries[i].id)) {
+    return
+  }
   emit('updateConfig', { fields: rest })
+}
+
+// ----------------------------------------
+// Reordering rows
+// ----------------------------------------
+
+/**
+ * A row dragged by its grip goes into the table's own order (`record.move`), the one order the board
+ * and an unsorted view share — so only while this view does not sort, where the place it was dropped
+ * would not be where it is drawn. Within its group, when the view groups: another group would mean
+ * changing the record's values as well, and some groups (a formula's, a multiple select's) cannot be
+ * moved into.
+ */
+const canReorder = computed(() => props.canEdit && props.config.sorts.length === 0)
+
+/**
+ * A row being dragged: `{ rowKey, recordId, group, siblings, target, line }`. `siblings` are the
+ * records of its group in their order, `target` where it would land — `{ afterId }` or `{ beforeId }`,
+ * null where dropping changes nothing — and `line` the y of the marker drawn there.
+ */
+const reorder = ref(null)
+/** Ends the drag in progress without dropping, should the grid go away under it. */
+let cancelReorder = null
+
+/** The group path a record row or an add row belongs to, as their keys spell it. */
+function groupPathOf(row) {
+  return row.kind === 'add' ? row.key.slice(2) : row.key.slice(0, row.key.lastIndexOf('|'))
+}
+
+const AUTOSCROLL_EDGE = 40
+
+function onGripDown(event, row) {
+  if (event.button !== 0 || !canReorder.value) {
+    return
+  }
+  event.preventDefault()
+  if (editing.value) {
+    editor.value?.commit()
+  }
+  // -> A row held in place for an edit would not move to where it is dropped
+  held.value = null
+  const group = groupPathOf(row)
+  reorder.value = {
+    rowKey: row.key,
+    recordId: row.record.id,
+    group,
+    siblings: rows.value
+      .filter((r) => r.kind === 'record' && groupPathOf(r) === group)
+      .map((r) => r.record.id),
+    target: null,
+    line: null
+  }
+  let clientY = event.clientY
+  let frame = 0
+  // -> Scrolls while the pointer is near the top or the bottom, faster the closer it is to the edge
+  const tick = () => {
+    const el = scroller.value
+    if (!reorder.value || !el) {
+      return
+    }
+    const rect = el.getBoundingClientRect()
+    const top = rect.top + HEADER + AUTOSCROLL_EDGE
+    const bottom = rect.bottom - FOOTER - AUTOSCROLL_EDGE
+    const depth = clientY < top ? clientY - top : clientY > bottom ? clientY - bottom : 0
+    if (depth !== 0) {
+      el.scrollTop += Math.sign(depth) * Math.ceil(Math.min(Math.abs(depth), AUTOSCROLL_EDGE) / 3)
+      aimAt(clientY)
+    }
+    frame = requestAnimationFrame(tick)
+  }
+  const onMove = (e) => {
+    clientY = e.clientY
+    aimAt(clientY)
+  }
+  const finish = (drop) => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onCancel)
+    window.removeEventListener('keydown', onKey, true)
+    cancelAnimationFrame(frame)
+    cancelReorder = null
+    const drag = reorder.value
+    reorder.value = null
+    if (drop && drag?.target) {
+      moveRecord(drag.recordId, drag.target)
+    }
+  }
+  const onUp = () => finish(true)
+  const onCancel = () => finish(false)
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      finish(false)
+    }
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onCancel)
+  window.addEventListener('keydown', onKey, true)
+  cancelReorder = onCancel
+  frame = requestAnimationFrame(tick)
+}
+
+/** Point the drag at the gap nearest `clientY`: above or below the row under it, in the same group. */
+function aimAt(clientY) {
+  const drag = reorder.value
+  const el = scroller.value
+  if (!drag || !el) {
+    return
+  }
+  const y = clientY - el.getBoundingClientRect().top + el.scrollTop
+  const item = virtualizer.value.getVirtualItemForOffset(Math.max(y, HEADER))
+  const row = item && rows.value[item.index]
+  // -> Over a group's header or another group's rows: the marker stays where it was
+  if (!row || row.kind === 'group' || groupPathOf(row) !== drag.group) {
+    return
+  }
+  let target
+  let line
+  if (row.kind === 'add') {
+    // -> The add row ends its group: after the last record above it
+    const last = drag.siblings.at(-1)
+    target = { afterId: last }
+    line = item.start
+  } else if (y > item.start + item.size / 2) {
+    target = { afterId: row.record.id }
+    line = item.end
+  } else {
+    target = { beforeId: row.record.id }
+    line = item.start
+  }
+  // -> Against its own edges, or beside the neighbour it already has, the row would not move
+  const at = drag.siblings.indexOf(drag.recordId)
+  const unmoved = target.afterId
+    ? target.afterId === drag.recordId || drag.siblings[at - 1] === target.afterId
+    : target.beforeId === drag.recordId || drag.siblings[at + 1] === target.beforeId
+  drag.target = unmoved ? null : target
+  drag.line = unmoved ? null : line
+}
+
+/**
+ * Move a record next to another in the table's order: right after it, or right after whatever comes
+ * before it — so that it lands beside that record even when the view hides the ones in between.
+ */
+function moveRecord(recordId, { afterId, beforeId }) {
+  const order = tableOrder().filter((r) => r.id !== recordId)
+  const index = order.findIndex((r) => r.id === (afterId ?? beforeId))
+  if (index < 0) {
+    return
+  }
+  source.commit([
+    {
+      op: 'record.move',
+      tableId: props.table.id,
+      recordId,
+      position: positionAt(order, afterId ? index : index - 1)
+    }
+  ])
 }
 
 function setSummary(field, fn) {
@@ -1561,6 +1784,7 @@ watch(
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentDown, true)
   clearTimeout(draftTimer)
+  cancelReorder?.()
 })
 </script>
 
@@ -1650,8 +1874,11 @@ onBeforeUnmount(() => {
     &.is-actions {
       width: 48px;
     }
-    &.is-drop-target {
+    &.is-drop-before {
       box-shadow: inset 2px 0 0 $primary;
+    }
+    &.is-drop-after {
+      box-shadow: inset -2px 0 0 $primary;
     }
   }
   &-hicon {
@@ -1710,9 +1937,16 @@ onBeforeUnmount(() => {
       .record-grid-gutter {
         background-color: color-mix(in srgb, var(--grid-bg), #888 4%);
       }
-      .record-grid-expand {
+      .record-grid-expand,
+      .record-grid-grip {
         opacity: 0.7;
       }
+      .record-grid-grip.is-disabled {
+        opacity: 0.3;
+      }
+    }
+    &.is-dragged {
+      opacity: 0.5;
     }
     &.is-group {
       border-bottom: none;
@@ -1755,6 +1989,59 @@ onBeforeUnmount(() => {
   }
   &-number {
     font-variant-numeric: tabular-nums;
+  }
+  &-gutter-mark {
+    opacity: 0.6;
+  }
+  /* -> The grip takes the gutter's left padding, the number following it */
+  &-gutter:has(> .record-grid-grip) {
+    padding-left: 2px;
+  }
+  &-grip + &-number {
+    flex: 1;
+    margin-left: 4px;
+  }
+  &-grip {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 4px;
+    opacity: 0;
+    cursor: grab;
+    touch-action: none;
+
+    &:hover {
+      opacity: 1 !important;
+      background-color: var(--grid-hover);
+    }
+    &.is-spacer {
+      visibility: hidden;
+    }
+    &.is-disabled {
+      cursor: not-allowed;
+
+      &:hover {
+        opacity: 0.3 !important;
+        background-color: transparent;
+      }
+    }
+  }
+  &-dropline {
+    position: absolute;
+    left: 0;
+    z-index: 2;
+    width: 100%;
+    height: 2px;
+    margin-top: -1px;
+    background-color: $primary;
+    pointer-events: none;
+  }
+  &.is-reordering {
+    user-select: none;
+
+    &,
+    * {
+      cursor: grabbing !important;
+    }
   }
   &-expand {
     display: inline-flex;

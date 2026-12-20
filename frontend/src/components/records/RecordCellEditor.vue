@@ -1,5 +1,8 @@
 <template>
-  <div class="record-editor" :class="[`is-${field.type}`, `is-${mode}`]" @keydown.stop="onKeydown">
+  <div
+    class="record-editor"
+    :class="[`is-${field.type}`, `is-${mode}`, { 'w-field': mode === 'form' }]"
+    @keydown.stop="onKeydown">
     <!-- ----------------------------- -->
     <!-- Text, number, link, address -->
     <!-- ----------------------------- -->
@@ -744,6 +747,36 @@ onBeforeUnmount(() => {
   &.is-cell &-textarea {
     min-width: 320px;
   }
+
+  /*
+    In the record panel a line or a long text is typed into a WInput's well (`.w-field-well`, in
+    `tailwind.css`), lit as one while it has focus -- the look of the value it opened from, which the
+    panel draws as a well too. The palette is `.w-field`, on the root in this mode, which also gives
+    it its dark values.
+  */
+  &.is-form > &-input,
+  &.is-form > &-textarea {
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 9px;
+    background-color: var(--w-field-well);
+    box-shadow: var(--w-field-well-sh);
+    color: var(--w-field-ink);
+    font-size: 14px;
+    font-weight: 500;
+    transition:
+      box-shadow 0.15s,
+      background-color 0.15s;
+
+    &:focus {
+      background-color: var(--w-field-well-focus);
+      box-shadow: var(--w-field-focus-sh);
+    }
+  }
+  &.is-form > &-textarea {
+    min-height: 120px;
+    padding-block: 8px;
+  }
   &-time {
     width: 110px;
     flex: none;
@@ -771,14 +804,11 @@ onBeforeUnmount(() => {
         0 0 0 1px rgba(255, 255, 255, 0.08);
     }
   }
+  // -> The frame of a field, in its radius and edge (`.w-field`'s palette, so dark too)
   &.is-form &-panel {
     max-width: none;
-    border-radius: 6px;
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
-
-    @at-root body.body--dark &, .w-dark-surface & {
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-    }
+    border-radius: 9px;
+    box-shadow: inset 0 0 0 1px var(--w-field-edge);
   }
 
   &-search {
