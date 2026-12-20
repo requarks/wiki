@@ -95,19 +95,28 @@ export function siteIdForRequest(req: FastifyRequest): string | undefined {
  * socket refused at the HTTP layer only reconnects), or something that is no part of a site's content
  * and has to keep working for the maintenance page to draw: the static assets, the site's logo and
  * favicon, icons, avatars, compiled blocks, `robots.txt`, the OAuth endpoints a sign-in goes through.
+ *
+ * Asked of the route the router MATCHED (`req.routeOptions.url`), never of `req.url`. The router
+ * percent-decodes a path before matching it, so `/%5Fapi/users/profile` and `/_%61pi/users/profile`
+ * reach the same handler as `/_api/users/profile` while the raw URL starts with neither — a prefix
+ * test on it is a way round the mode. A request that matched no route has no pattern and is not held
+ * back here: the not-found handlers serve nothing of a site but the app shell, which decides for itself.
  */
-function surfaceOf(urlPath: string): 'api' | 'mcp' | 'content' | null {
-  if (urlPath.startsWith('/_api/') || urlPath.startsWith('/_scim/')) {
+function surfaceOf(routePath: string | undefined): 'api' | 'mcp' | 'content' | null {
+  if (!routePath) {
+    return null
+  }
+  if (routePath.startsWith('/_api/') || routePath.startsWith('/_scim/')) {
     return 'api'
   }
-  if (urlPath === '/_mcp' || urlPath.startsWith('/_mcp/')) {
+  if (routePath === '/_mcp' || routePath.startsWith('/_mcp/')) {
     return 'mcp'
   }
   // -> Files, their thumbnails and the list of every public page: content, but never written to
   if (
-    urlPath.startsWith('/_files/') ||
-    urlPath.startsWith('/_thumb/') ||
-    urlPath === '/sitemap.xml'
+    routePath.startsWith('/_files/') ||
+    routePath.startsWith('/_thumb/') ||
+    routePath === '/sitemap.xml'
   ) {
     return 'content'
   }
@@ -124,7 +133,7 @@ function surfaceOf(urlPath: string): 'api' | 'mcp' | 'content' | null {
  * - `restricted` refuses everything it covers, except the routes declaring `config.maintenance: 'open'`.
  */
 export function maintenanceRefusal(req: FastifyRequest): Exclude<MaintenanceMode, 'off'> | null {
-  const surface = surfaceOf(req.url.split('?')[0]!)
+  const surface = surfaceOf(req.routeOptions.url)
   if (!surface) {
     return null
   }
