@@ -227,6 +227,26 @@ export function isNavLinkTarget(value: string): boolean {
 }
 
 /**
+ * Whether a value is a UUID in the one spelling the database hands out: lowercase hex, hyphenated,
+ * nothing around it.
+ *
+ * This is the `uuid` format of every schema the server validates against — the routes' (`index.ts`)
+ * and the MCP tools' (`mcp/tools/index.ts`) — replacing the one `ajv-formats` ships, which takes
+ * either case and a `urn:uuid:` prefix. A `uuid` column reads its input regardless of letter case,
+ * while JavaScript compares strings exactly, so an id the server accepted in another spelling would
+ * name the same row to the database and a different one to every `===` and `includes()` written
+ * against a stored id: an uppercase Administrators id once walked past the elevated-membership guard
+ * that way. Every id a client has comes from the server or from `uuid`, both lowercase, so refusing
+ * the rest at the edge costs nobody anything and leaves one spelling behind it.
+ */
+export function isCanonicalUuid(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+  )
+}
+
+/**
  * The origin a URL this server writes into a document is built against.
  *
  * The requester's own, and deliberately not the site's configured hostname: a site may be bound to

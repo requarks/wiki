@@ -3,6 +3,7 @@ import ajvFormats from 'ajv-formats'
 import { TOKEN_SCOPE_CATEGORIES } from '../../models/personalTokens.ts'
 import { MCP_TOOL_GROUPS } from '../../models/mcp.ts'
 import { holdsScope } from '../context.ts'
+import { isCanonicalUuid } from '../../helpers/common.ts'
 import { effectiveMaintenance } from '../../helpers/maintenance.ts'
 import { assetTools } from './assets.ts'
 import { commentTools, suggestTools } from './contribute.ts'
@@ -59,6 +60,8 @@ for (const tool of ALL_TOOLS) {
 const ajv = new Ajv({ allErrors: false, useDefaults: true, strict: false })
 // -> CJS, as in `index.ts`: the default import is `module.exports`, whose `.default` is the plugin
 ajvFormats.default(ajv)
+// -> The routes' `uuid`, not the one `ajv-formats` ships: lowercase only. See `isCanonicalUuid`.
+ajv.addFormat('uuid', isCanonicalUuid)
 const validators = new Map<string, ValidateFunction>()
 
 export function validateArguments(tool: McpTool, args: unknown): string | null {

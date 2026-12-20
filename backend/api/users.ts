@@ -1655,8 +1655,12 @@ async function routes(app: FastifyInstance) {
         refusal -- otherwise the way around every guard below would be to make a second account
         instead of editing the first. Asked of `write:users` and `manage:users` alike: neither is
         trusted to decide who administers the instance, which is `manage:system`'s to give.
+
+        The ids are taken in the database's spelling from here on, so that what is checked, written
+        and audited is the same group -- see `groups.resolveGroupIds`.
       */
-      const elevatedRefusal = await elevatedMembershipGuard(req, [], req.body.groups ?? [])
+      req.body.groups = await WIKI.models.groups.resolveGroupIds(req.body.groups ?? [])
+      const elevatedRefusal = await elevatedMembershipGuard(req, [], req.body.groups)
       if (elevatedRefusal) {
         throw elevatedRefusal
       }
@@ -1895,6 +1899,11 @@ async function routes(app: FastifyInstance) {
       // -> Group membership is replaced wholesale here, which would otherwise be a way around the
       //    guards on the groups endpoint.
       if (req.body.groups !== undefined) {
+        // -> In the database's spelling from here on, so that every comparison below -- the guest
+        //    account's, the elevated groups', the root admin group's -- is about the group the write
+        //    will land in, not the string the request sent. See `groups.resolveGroupIds`.
+        req.body.groups = await WIKI.models.groups.resolveGroupIds(req.body.groups)
+
         // -> The guest account must stay in the guests group and nowhere else. Resending the
         //    membership unchanged is allowed, so that saving another field is not blocked.
         if (user.isSystem) {

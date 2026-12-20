@@ -155,8 +155,13 @@ export function elevatedGroupGuard(
  * Groups the request leaves alone are never consulted, so a save that only renames a user still goes
  * through whatever they already belong to.
  *
- * @param current The groups the user is in now — empty when the user is being created
- * @param requested The membership being asked for, in full
+ * The requested ids are resolved against the database before anything is compared
+ * (`groups.resolveGroupIds`): the write resolves them the same way, so an id spelled differently from
+ * the stored one — upper case, say — must not read as a different, ordinary group here while naming
+ * the elevated one there.
+ *
+ * @param current The groups the user is in now, as stored — empty when the user is being created
+ * @param requested The membership being asked for, in full, as the request spelled it
  * @returns The refusal to throw, or null when the caller may proceed
  */
 export async function elevatedMembershipGuard(
@@ -167,9 +172,10 @@ export async function elevatedMembershipGuard(
   if (WIKI.models.groups.holdsSystemPermission(req)) {
     return null
   }
+  const wanted = await WIKI.models.groups.resolveGroupIds(requested)
   const moved = [
-    ...requested.filter((id) => !current.includes(id)),
-    ...current.filter((id) => !requested.includes(id))
+    ...wanted.filter((id) => !current.includes(id)),
+    ...current.filter((id) => !wanted.includes(id))
   ]
   if (moved.length < 1) {
     return null

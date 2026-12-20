@@ -1159,12 +1159,15 @@ class Users {
    */
   async setUserGroups(userId: string, groupIds: string[], req?: FastifyRequest): Promise<void> {
     const user = await this.getById(userId)
-    const allowed = groupIds.filter(
+    // -> Resolved before the guests group is looked for, so that it is recognised however the
+    //    caller spelled its id — see `groups.resolveGroupIds`
+    const known = await WIKI.models.groups.resolveGroupIds(groupIds)
+    const wantedIds = known.filter(
       (groupId) => !WIKI.models.groups.guestMembershipViolation(groupId, user)
     )
-    if (allowed.length !== groupIds.length) {
+    if (wantedIds.length !== known.length) {
       WIKI.logger.warn(
-        `Dropped ${groupIds.length - allowed.length} group assignment(s) for user ${userId} that may not be granted.`
+        `Dropped ${known.length - wantedIds.length} group assignment(s) for user ${userId} that may not be granted.`
       )
     }
     /*
@@ -1176,14 +1179,6 @@ class Users {
       return
     }
 
-    const wanted =
-      allowed.length > 0
-        ? await WIKI.db
-            .select({ id: groupsTable.id })
-            .from(groupsTable)
-            .where(inArray(groupsTable.id, allowed))
-        : []
-    const wantedIds = wanted.map((g: any) => g.id)
     const current = await this.getUserGroupIds(userId)
 
     await WIKI.db.delete(userGroups).where(eq(userGroups.userId, userId))

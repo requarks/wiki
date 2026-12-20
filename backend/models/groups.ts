@@ -1163,6 +1163,27 @@ class Groups {
   }
 
   /**
+   * The groups a list of ids names, as the database spells them. Ids naming no group are left out.
+   *
+   * A `uuid` column reads its input regardless of letter case, braces or hyphens, while JavaScript
+   * compares strings exactly: `4AB6E436-…` names the same group as `4ab6e436-…` to the database and
+   * a different one to `includes()`. So an id taken from a request is resolved here before it is
+   * compared with any id the wiki knows — an elevated group, the guests group, the root admin group.
+   * Comparing the request's own spelling lets a guard look at one group while the write lands in
+   * another.
+   */
+  async resolveGroupIds(ids: readonly string[]): Promise<string[]> {
+    if (ids.length < 1) {
+      return []
+    }
+    const rows = await WIKI.db
+      .select({ id: groupsTable.id })
+      .from(groupsTable)
+      .where(inArray(groupsTable.id, [...ids]))
+    return rows.map((row) => row.id)
+  }
+
+  /**
    * Whether a user is protected by `manage:system` — i.e. belongs to any group carrying it.
    *
    * Membership rather than the session's own list, because the question is asked ABOUT somebody who

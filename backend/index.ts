@@ -44,6 +44,7 @@ import {
   maintenanceRefusalMessage
 } from './helpers/maintenance.ts'
 import {
+  isCanonicalUuid,
   isLocalRedirectPath,
   isPageUrl,
   originOf,
@@ -324,6 +325,9 @@ async function initHTTPServer() {
       //    its `Plugin` type is not importable to state this more precisely.)
       plugins: [[ajvFormats.default, {}] as any],
       onCreate: (ajv: any) => {
+        // -> Replaces the `uuid` format `ajv-formats` registered above, which takes either case: an
+        //    id in any spelling but the stored one is refused here. See `isCanonicalUuid`.
+        ajv.addFormat('uuid', isCanonicalUuid)
         // -> Accepts the shorthand, alpha and full forms a color picker can produce:
         //    #RGB, #RGBA, #RRGGBB and #RRGGBBAA
         ajv.addFormat('hexcolor', (data: unknown) => {
