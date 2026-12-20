@@ -218,11 +218,6 @@ async function uploadRoutes(app: FastifyInstance) {
           get one; a path is already one, and is normalized here rather than trusted -- the model
           would happily create a folder called `..`.
         */
-        // -> Settled once, since the rule check and the write have to be asking about the same locale.
-        //    `||` and not `??`: an empty `locale=` is not a locale, and a reference whose locale is
-        //    empty is one no locale-scoped rule excludes
-        const locale =
-          requestedLocale || (WIKI.sites[req.params.siteId]?.config?.locales?.primary ?? 'en')
         /*
           And spelled as the tree will file it, which is what a rule names and what the model is then
           handed: the folder as the tree resolves it (an existing folder's own spelling, else the one
@@ -230,6 +225,15 @@ async function uploadRoutes(app: FastifyInstance) {
           spelled them, `HR/Private` would miss a rule over `hr` and then land in `hr/private`.
         */
         const folder = folderId ? await WIKI.models.tree.getFolderById(folderId) : null
+        if (folderId && (!folder || folder.siteId !== req.params.siteId)) {
+          throw app.httpErrors.notFound('This folder does not exist.')
+        }
+        // -> Settled once, since the rule check and the write have to be asking about the same locale:
+        //    a folder's own, since a file cannot be in another locale than the folder holding it, and
+        //    otherwise one the site offers (`localeToWrite`), since it becomes part of the stored key
+        const locale = folder
+          ? folder.locale
+          : WIKI.models.sites.localeToWrite(req.params.siteId, requestedLocale)
         const folderPath = folderId
           ? null
           : await WIKI.models.tree.folderPathAsFiled({
@@ -255,7 +259,7 @@ async function uploadRoutes(app: FastifyInstance) {
           throw app.httpErrors.forbidden('You are not allowed to upload a file here.')
         }
         // -> Asked again by the model, which every upload passes through; here it costs no body
-        WIKI.models.feedback.refuseNonIdea(req.params.siteId, folder?.locale ?? locale, {
+        WIKI.models.feedback.refuseNonIdea(req.params.siteId, locale, {
           kind: 'asset',
           parentPath: destination
         })
@@ -546,7 +550,12 @@ async function routes(app: FastifyInstance) {
         path written -- `HR/Private` asked as sent would miss a rule over `hr` and land in
         `hr/private`. The model is handed the folder as settled here.
       */
-      const locale = req.body.locale || existing.locale
+      // -> One the site offers, when it is another than the file's own: see `localeToWrite`
+      const locale = WIKI.models.sites.localeToWrite(
+        req.params.siteId,
+        req.body.locale,
+        existing.locale
+      )
       const destination = {
         folderPath:
           req.body.folderPath === undefined
@@ -574,6 +583,7 @@ async function routes(app: FastifyInstance) {
         req.params.assetId,
         {
           ...req.body,
+          locale,
           ...(req.body.folderPath === undefined ? {} : { folderPath: destination.folderPath ?? '' })
         },
         requestUserId(req) ?? undefined

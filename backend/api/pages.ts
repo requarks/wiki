@@ -1512,7 +1512,8 @@ async function routes(app: FastifyInstance) {
       const incoming = {
         siteId: req.params.siteId,
         path: pagePathToWrite(req.body.path),
-        locale: req.body.locale || WIKI.models.pages.defaultLocale(req.params.siteId),
+        // -> One the site offers, since it becomes part of where the page is stored (`localeToWrite`)
+        locale: WIKI.models.sites.localeToWrite(req.params.siteId, req.body.locale),
         tags: req.body.tags ?? []
       }
       if (!mayOnPage(req, 'write:pages', incoming)) {
@@ -1904,7 +1905,7 @@ async function routes(app: FastifyInstance) {
       const destination = {
         siteId: req.params.siteId,
         path: pagePathToWrite(req.body.path, target.path),
-        locale: req.body.locale || target.locale,
+        locale: WIKI.models.sites.localeToWrite(req.params.siteId, req.body.locale, target.locale),
         tags: target.tags
       }
       if (
@@ -2355,7 +2356,11 @@ async function routes(app: FastifyInstance) {
       //    and asked of the path the restore will write, not of the one the request spelled
       const destination = {
         path: req.body.path ? pagePathToWrite(req.body.path, deletion.path) : deletion.path,
-        locale: req.body.locale || deletion.locale,
+        locale: WIKI.models.sites.localeToWrite(
+          req.params.siteId,
+          req.body.locale,
+          deletion.locale
+        ),
         tags: deletion.meta.tags
       }
       if (

@@ -132,6 +132,34 @@ class Sites {
     return null
   }
 
+  /**
+   * The locale a write lands in, settled from the one the caller named.
+   *
+   * A locale named by a request has to be one the site offers, because nothing downstream treats it
+   * as anything but an opaque string until it is too late: a rule's path match never reads it, and a
+   * rule with no locales applies to every string, while a path-keyed storage target makes it the
+   * first segment of the file's key. `en/secret` with the name `report.pdf` is checked as the path
+   * `report.pdf` and stored as the file `secret/report.pdf` in `en`; `fr` on a site whose locale is
+   * `fr-FR` is matched by none of the rules written for `fr-FR` and stored in that locale's folder,
+   * since `fr` is its short code. Every route and tool that lets a caller choose where content goes
+   * settles the locale here, before asking any permission of it.
+   *
+   * @param requested The locale the caller named, empty or absent for none
+   * @param current Where the content is now, for a move; absent for something new, which lands in
+   *   the site's primary locale. Staying where it is is never refused, so content in a locale the site
+   *   has since stopped offering can still be renamed or restored in place.
+   */
+  localeToWrite(siteId: string, requested: string | null | undefined, current?: string): string {
+    const locales = WIKI.sites[siteId]?.config?.locales
+    if (!requested || requested === current) {
+      return current ?? locales?.primary ?? 'en'
+    }
+    if (!(locales?.active ?? []).includes(requested)) {
+      throw new CustomError('localeNotActive', 'This locale is not offered by this site.')
+    }
+    return requested
+  }
+
   async isHostnameUnique(hostname: string): Promise<boolean> {
     return (await WIKI.db.$count(sitesTable, eq(sitesTable.hostname, hostname))) === 0
   }

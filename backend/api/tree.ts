@@ -789,14 +789,17 @@ async function routes(app: FastifyInstance) {
         different locale than the one holding it, so the one the request named is not where it lands.
       */
       let parentPath = asStoredFolderPath(req.body.parentPath)
-      let locale = req.body.locale || defaultLocale(req.params.siteId)
-      if (req.body.parentId) {
-        const parent = await WIKI.models.tree.getFolderById(req.body.parentId)
-        if (parent) {
-          parentPath = folderPathOf(parent)
-          locale = parent.locale
-        }
+      const parent = req.body.parentId
+        ? await WIKI.models.tree.getFolderById(req.body.parentId)
+        : null
+      if (parent) {
+        parentPath = folderPathOf(parent)
       }
+      // -> Otherwise one the site offers, since it becomes part of every stored key under it
+      //    (`localeToWrite`)
+      const locale = parent
+        ? parent.locale
+        : WIKI.models.sites.localeToWrite(req.params.siteId, req.body.locale)
       // -> Under the name it will be created as, which is what a rule written for it names
       const target = [parentPath, normalizeNewPagePath(req.body.pathName)].filter(Boolean).join('/')
       // -> Refused by the rules below as well, but as something nobody may do here, which is not the
@@ -1008,7 +1011,11 @@ async function routes(app: FastifyInstance) {
         over: rules are granted per path AND per locale, so without this a folder full of pages is a
         way to write into a place they could not have created one.
       */
-      const destinationLocale = req.body.locale || existing.locale
+      const destinationLocale = WIKI.models.sites.localeToWrite(
+        req.params.siteId,
+        req.body.locale,
+        existing.locale
+      )
       // -> As `moveFolder` will resolve it, an existing folder's own spelling included: a rule is
       //    matched against stored paths, and `HR` asked as given would miss a rule over `hr`
       const destination = await WIKI.models.tree.folderPathAsFiled({
@@ -1137,7 +1144,11 @@ async function routes(app: FastifyInstance) {
       // -> And where the copy is going, which is a whole branch of new pages arriving somewhere the
       //    copier may have no say over
       const destination = asStoredFolderPath(normalizeFolderPath(req.body.folderPath))
-      const destinationLocale = req.body.locale || existing.locale
+      const destinationLocale = WIKI.models.sites.localeToWrite(
+        req.params.siteId,
+        req.body.locale,
+        existing.locale
+      )
       const copied = {
         path: [destination, normalizeNewPagePath(req.body.pathName)].filter(Boolean).join('/'),
         locale: destinationLocale

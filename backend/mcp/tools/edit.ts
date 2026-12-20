@@ -5,13 +5,7 @@ import { audit } from '../../helpers/audit.ts'
 import { retagRefusal } from '../../api/pages.ts'
 import { PAGE_ICON_COLORS, SOURCE_SYNTAX } from '../../models/pages.ts'
 import { mayOnPage, pageUrl } from '../context.ts'
-import {
-  loadPageRef,
-  loadReadablePage,
-  PAGE_REF_PROPERTIES,
-  pageFields,
-  primaryLocale
-} from '../content.ts'
+import { loadPageRef, loadReadablePage, PAGE_REF_PROPERTIES, pageFields } from '../content.ts'
 import { jsonResult, ToolError } from '../tool.ts'
 import type { McpContext } from '../context.ts'
 import type { PageRef } from '../content.ts'
@@ -273,7 +267,9 @@ const createPage: McpTool<{
   async run(ctx, args) {
     const actor = writerOf(ctx)
     await assertCanRender()
-    const locale = args.locale || primaryLocale(ctx)
+    // -> One the site offers, as the create route settles it: it becomes part of where the page is
+    //    stored (`localeToWrite`)
+    const locale = WIKI.models.sites.localeToWrite(ctx.siteId, args.locale)
     const path = normalizeNewPagePath(args.path)
 
     // -> Before anything else, so that the answer to "it is already there" is the page to update
