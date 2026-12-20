@@ -381,6 +381,74 @@ function isListable(unpublished: Unpublished, isLive: boolean, page: RulePageRef
 }
 
 /**
+ * Whether an actor may be shown a tree entry at all: `read:assets` for a file, `read:pages` for a
+ * page or a folder, each asked at the entry's own path.
+ *
+ * A folder is judged on its own path, so a DENY over a branch hides the branch itself rather than
+ * leaving an empty folder to walk into. The consequence worth knowing is the other way round: a
+ * folder stays listed when the rules deny everything inside it but say nothing about the folder, and
+ * a reader opening it finds it empty. Hiding those would mean resolving every descendant of every
+ * folder on every listing, which is not worth what it costs.
+ */
+function mayListEntry(actor: AccessActor, siteId: string, item: TreeItem): boolean {
+  return WIKI.models.groups.checkAccess(
+    actor,
+    item.type === 'asset' ? 'read:assets' : 'read:pages',
+    {
+      siteId,
+      path: item.folderPath ? `${item.folderPath}/${item.fileName}` : item.fileName,
+      // -> A rule may be limited to a locale, and a feedback board belongs to one (`ruleRefFor`)
+      locale: item.locale,
+      tags: item.tags
+    }
+  )
+}
+
+/**
+ * The window `offset` .. `offset + limit` of an ordered listing, counted over the rows its caller may
+ * see rather than over the rows in the table.
+ *
+ * A page rule can be a regular expression or a set of tags, so it is asked per row and cannot go in
+ * the `WHERE`. Asking it of the rows of a window the database already cut leaves that window short,
+ * or empty, wherever a row the caller may not see sorts: walked one row at a time that is a map of
+ * where hidden pages sort, and with a page of one's own renamed between requests, a spelling of what
+ * they are called. So the rows are read in batches, in order, and the window is taken from what
+ * survives -- `search.searchPages` decides before paging for the same reason. The first batch is the
+ * whole window, so a listing nothing is hidden from costs the one query it always did.
+ *
+ * @param fetch Reads `limit` rows from `offset` of the listing. Its ordering has to be total -- ending
+ *              on a unique column -- or a row could fall in two batches, or in neither.
+ * @param pick  The row as returned, in a one-element array, or an empty one when it is not the
+ *              caller's to see.
+ */
+async function visibleWindow<R, T>(
+  fetch: (limit: number, offset: number) => Promise<R[]>,
+  pick: (row: R) => T[],
+  offset: number,
+  limit: number
+): Promise<T[]> {
+  const wanted = offset + limit
+  const found: T[] = []
+  let read = 0
+  let batch = Math.min(wanted, MAX_LIMIT)
+  while (true) {
+    const rows = await fetch(batch, read)
+    for (const row of rows) {
+      found.push(...pick(row))
+      if (found.length >= wanted) {
+        return found.slice(offset)
+      }
+    }
+    if (rows.length < batch) {
+      return found.slice(offset)
+    }
+    read += batch
+    // -> Rows are being refused, so the next batch reads further ahead than what is still missing
+    batch = MAX_LIMIT
+  }
+}
+
+/**
  * Tree model
  *
  * The tree is the single index of everything addressable in a site — folders, pages and assets alike
@@ -404,6 +472,8 @@ class Tree {
    * @param unpublished Whether a page that is not live may be listed. See `pageIsVisible` — but only
    *                    its liveness half: this is the file manager's view, so a page kept out of the
    *                    reader's tree with `isBrowsable` is still listed here.
+   * @param actor Who the listing is for: only the entries they may see are listed (`mayListEntry`),
+   *              and `limit` and `offset` count those entries alone (`visibleWindow`).
    */
   async getTree({
     siteId,
@@ -419,7 +489,8 @@ class Tree {
     depth = 0,
     includeAncestors = false,
     includeRootFolders = false,
-    unpublished = false
+    unpublished = false,
+    actor
   }: {
     siteId: string
     parentId?: string | null
@@ -435,6 +506,7 @@ class Tree {
     includeAncestors?: boolean
     includeRootFolders?: boolean
     unpublished?: Unpublished
+    actor: AccessActor
   }): Promise<TreeItem[]> {
     if (offset < 0) {
       throw new CustomError('treeInvalidOffset', 'The offset cannot be negative.')
@@ -497,32 +569,43 @@ class Tree {
     }
 
     const direction = orderByDirection === 'desc' ? desc : asc
-    const rows = await WIKI.db
-      .select({
-        row: treeTable,
-        depth: sql<number>`nlevel(${treeTable.folderPath})`.mapWith(Number),
-        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
-      })
-      .from(treeTable)
-      .leftJoin(pagesTable, and(eq(treeTable.type, 'page'), eq(pagesTable.id, treeTable.id)))
-      .where(and(...conditions))
-      .orderBy(asc(sql`nlevel(${treeTable.folderPath})`), direction(treeTable[orderBy]))
-      .limit(limit)
-      .offset(offset)
-
-    return rows.flatMap(({ row, depth: rowDepth, isLive }) => {
-      const item = toTreeItem(row as TreeRow, rowDepth, path)
-      if (item.type !== 'page') {
-        return [item]
-      }
-      const ref = {
-        siteId,
-        locale: item.locale,
-        path: item.folderPath ? `${item.folderPath}/${item.fileName}` : item.fileName,
-        tags: item.tags
-      }
-      return isListable(unpublished, isLive, ref) ? [item] : []
-    })
+    return visibleWindow(
+      (batchLimit, batchOffset) =>
+        WIKI.db
+          .select({
+            row: treeTable,
+            depth: sql<number>`nlevel(${treeTable.folderPath})`.mapWith(Number),
+            isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
+          })
+          .from(treeTable)
+          .leftJoin(pagesTable, and(eq(treeTable.type, 'page'), eq(pagesTable.id, treeTable.id)))
+          .where(and(...conditions))
+          .orderBy(
+            asc(sql`nlevel(${treeTable.folderPath})`),
+            direction(treeTable[orderBy]),
+            asc(treeTable.id)
+          )
+          .limit(batchLimit)
+          .offset(batchOffset),
+      ({ row, depth: rowDepth, isLive }) => {
+        const item = toTreeItem(row as TreeRow, rowDepth, path)
+        if (!mayListEntry(actor, siteId, item)) {
+          return []
+        }
+        if (item.type !== 'page') {
+          return [item]
+        }
+        const ref = {
+          siteId,
+          locale: item.locale,
+          path: item.folderPath ? `${item.folderPath}/${item.fileName}` : item.fileName,
+          tags: item.tags
+        }
+        return isListable(unpublished, isLive, ref) ? [item] : []
+      },
+      offset,
+      limit
+    )
   }
 
   /**
@@ -578,52 +661,61 @@ class Tree {
     const pathQuery = encodedPath ? `${encodedPath}.${levels}` : levels
 
     const direction = orderByDirection === 'desc' ? desc : asc
-    const rows = await WIKI.db
-      .select({
-        id: treeTable.id,
-        folderPath: treeTable.folderPath,
-        fileName: treeTable.fileName,
-        title: treeTable.title,
-        tags: treeTable.tags,
-        updatedAt: treeTable.updatedAt,
-        description: pagesTable.description,
-        icon: pagesTable.icon,
-        iconColor: sql<string | null>`${pagesTable.config}->>'iconColor'`,
-        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
-      })
-      .from(treeTable)
-      .innerJoin(pagesTable, eq(pagesTable.id, treeTable.id))
-      .where(
-        and(
-          eq(treeTable.siteId, siteId),
-          eq(treeTable.locale, locale),
-          eq(treeTable.type, 'page'),
-          sql`${treeTable.folderPath} ~ ${pathQuery}::lquery`,
-          ...(tags && tags.length > 0 ? [sql`${treeTable.tags} @> ${sql.param(tags)}`] : []),
-          ...pageIsVisible(pagesTable, unpublished)
+    const fetch = (batchLimit: number, batchOffset: number) =>
+      WIKI.db
+        .select({
+          id: treeTable.id,
+          folderPath: treeTable.folderPath,
+          fileName: treeTable.fileName,
+          title: treeTable.title,
+          tags: treeTable.tags,
+          updatedAt: treeTable.updatedAt,
+          description: pagesTable.description,
+          icon: pagesTable.icon,
+          iconColor: sql<string | null>`${pagesTable.config}->>'iconColor'`,
+          isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
+        })
+        .from(treeTable)
+        .innerJoin(pagesTable, eq(pagesTable.id, treeTable.id))
+        .where(
+          and(
+            eq(treeTable.siteId, siteId),
+            eq(treeTable.locale, locale),
+            eq(treeTable.type, 'page'),
+            sql`${treeTable.folderPath} ~ ${pathQuery}::lquery`,
+            ...(tags && tags.length > 0 ? [sql`${treeTable.tags} @> ${sql.param(tags)}`] : []),
+            ...pageIsVisible(pagesTable, unpublished)
+          )
         )
-      )
-      .orderBy(direction(treeTable[orderBy]))
-      .limit(limit)
+        .orderBy(direction(treeTable[orderBy]), asc(treeTable.id))
+        .limit(batchLimit)
+        .offset(batchOffset)
 
-    return rows.flatMap((row) => {
-      const folderPath = decodeTreePath(row.folderPath)
-      const page = {
-        id: row.id,
-        path: folderPath ? `${folderPath}/${row.fileName}` : row.fileName,
-        title: row.title,
-        description: row.description ?? '',
-        icon: row.icon ?? '',
-        iconColor: row.iconColor ?? '',
-        tags: row.tags ?? [],
-        updatedAt: row.updatedAt
-      }
-      const ref = { siteId, locale, path: page.path, tags: page.tags }
-      return isListable(unpublished, row.isLive, ref) &&
-        WIKI.models.groups.checkAccess(actor, 'read:pages', ref)
-        ? [page]
-        : []
-    })
+    // -> `limit` counts the pages the reader may open, or a list one short of it would say where a
+    //    page they may not sorts (`visibleWindow`)
+    return visibleWindow(
+      fetch,
+      (row) => {
+        const folderPath = decodeTreePath(row.folderPath)
+        const page = {
+          id: row.id,
+          path: folderPath ? `${folderPath}/${row.fileName}` : row.fileName,
+          title: row.title,
+          description: row.description ?? '',
+          icon: row.icon ?? '',
+          iconColor: row.iconColor ?? '',
+          tags: row.tags ?? [],
+          updatedAt: row.updatedAt
+        }
+        const ref = { siteId, locale, path: page.path, tags: page.tags }
+        return isListable(unpublished, row.isLive, ref) &&
+          WIKI.models.groups.checkAccess(actor, 'read:pages', ref)
+          ? [page]
+          : []
+      },
+      0,
+      limit
+    )
   }
 
   /**

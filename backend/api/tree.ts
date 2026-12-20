@@ -109,41 +109,11 @@ const folderIdParam = {
 /**
  * A request to any route in this file, every one of which addresses a site in its path.
  *
- * The two helpers below take the site from it rather than from a parameter of their own: a page rule
+ * The helpers below take the site from it rather than from a parameter of their own: a page rule
  * may be limited to particular sites, so every check needs one, and there are a dozen call sites
  * that would each have to remember to pass the same value.
  */
 type SiteRequest = FastifyRequest<{ Params: { siteId: string } }>
-
-/**
- * The entries of a tree listing this caller may see, and the folders leading to them.
- *
- * Filtered here rather than in the query for the same reason as everywhere else: a page rule can be a
- * regular expression or a set of tags, so which rule decides an entry is only knowable per entry.
- *
- * A folder is judged on its own path, so a DENY over a branch hides the branch itself rather than
- * leaving an empty folder to walk into. The consequence worth knowing is the other way round: a
- * folder stays listed when the rules deny everything inside it but say nothing about the folder, and
- * a reader opening it finds it empty. Hiding those would mean resolving every descendant of every
- * folder on every listing, which is not worth what it costs.
- */
-function visibleTreeItems<T extends { type?: string; folderPath?: string; fileName?: string }>(
-  req: SiteRequest,
-  items: T[]
-): T[] {
-  const actor = WIKI.models.groups.actorForRequest(req)
-  return items.filter((item) => {
-    const path = item.folderPath ? `${item.folderPath}/${item.fileName}` : (item.fileName ?? '')
-    const permission = item.type === 'asset' ? 'read:assets' : 'read:pages'
-    return WIKI.models.groups.checkAccess(actor, permission, {
-      siteId: req.params.siteId,
-      path,
-      // -> A rule may be limited to a locale, and a feedback board belongs to one (`ruleRefFor`)
-      locale: (item as { locale?: string }).locale,
-      tags: (item as any).tags ?? []
-    })
-  })
-}
 
 /** A folder's own slash-separated path, which is what a rule over that branch addresses. */
 /**
@@ -310,8 +280,9 @@ async function routes(app: FastifyInstance) {
       },
       /*
         No route-level `permissions`: page permissions come from a group's RULES, and every entry is
-        filtered against them below — a caller allowed nowhere gets an empty listing rather than a
-        refusal, which is the same thing the tree would look like if the pages were not there.
+        filtered against them by the model, before the listing is paged — a caller allowed nowhere
+        gets an empty listing rather than a refusal, which is the same thing the tree would look like
+        if the pages were not there.
       */
       schema: {
         summary: 'Browse the tree',
@@ -394,7 +365,7 @@ async function routes(app: FastifyInstance) {
     },
     async (req) => {
       const q = req.query
-      const items = await WIKI.models.tree.getTree({
+      return WIKI.models.tree.getTree({
         siteId: req.params.siteId,
         parentId: q.parentId,
         parentPath: q.parentPath,
@@ -409,9 +380,9 @@ async function routes(app: FastifyInstance) {
         includeAncestors: q.includeAncestors,
         includeRootFolders: q.includeRootFolders,
         // -> A page that is not live is listed only for whoever may edit it, as the page view decides
-        unpublished: unpublishedFor(req)
+        unpublished: unpublishedFor(req),
+        actor: WIKI.models.groups.actorForRequest(req)
       })
-      return visibleTreeItems(req, items)
     }
   )
 

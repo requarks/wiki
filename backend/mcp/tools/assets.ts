@@ -110,25 +110,22 @@ const listAssets: McpTool<{ folder?: string; locale?: string }> = {
       throw new ToolError(`${locale} is not an active locale on this site.`)
     }
     const folder = normalizePagePath(args.folder)
+    // -> Only what the caller may see, judged before the 500 are counted out
     const items = await WIKI.models.tree.getTree({
       siteId: ctx.siteId,
       parentPath: folder,
       locale,
       types: ['folder', 'asset'],
-      limit: 500
+      limit: 500,
+      actor: ctx.actor
     })
     const assets = []
     const folders = []
     for (const item of items) {
       const path = item.folderPath ? `${item.folderPath}/${item.fileName}` : item.fileName
       if (item.type === 'folder') {
-        // -> A folder is judged on its own path, as the tree route judges one
-        if (mayOnPage(ctx, 'read:pages', { siteId: ctx.siteId, path, locale })) {
-          folders.push({ path, title: item.title })
-        }
-      } else if (
-        mayReadAsset(ctx, { folderPath: item.folderPath, fileName: item.fileName, locale })
-      ) {
+        folders.push({ path, title: item.title })
+      } else {
         assets.push({
           id: item.id,
           fileName: item.fileName,
