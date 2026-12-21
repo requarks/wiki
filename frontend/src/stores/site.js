@@ -38,6 +38,9 @@ function describeLocales(codes, installed) {
     try {
       name = localized.of(code) ?? code
       nativeName = new Intl.DisplayNames([code], nameOptions).of(code) ?? code
+      // -> Capitalized as the server does for a menu: Intl gives "français", the in-sentence form
+      const [first = ''] = nativeName
+      nativeName = first.toLocaleUpperCase(code) + nativeName.slice(first.length)
     } catch {
       // -> An unregistered or malformed tag throws rather than returning nothing; show the code
     }

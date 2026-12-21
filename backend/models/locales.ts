@@ -231,6 +231,19 @@ export interface LocaleUpdateResult {
 const NAME_OPTIONS = { type: 'language', languageDisplay: 'standard' } as const
 
 /**
+ * A native locale name as it reads on its own in a list or a menu, rather than inside a sentence.
+ *
+ * `Intl` gives the in-sentence form, and many languages write their own name in lowercase there —
+ * "français", "español", "русский". CLDR's context transforms say to capitalize the first word in a
+ * menu (`uiListOrMenu: titlecase-firstword`), but `Intl.DisplayNames` applies none, so it is done
+ * here, in the locale's own casing rules (`tr` dotted İ). A script without case is unchanged.
+ */
+function capitalizeName(name: string, code: string) {
+  const [first = ''] = name
+  return first.toLocaleUpperCase(code) + name.slice(first.length)
+}
+
+/**
  * Everything a locale row needs but its strings, derived from the language tag it is named for.
  *
  * The file name IS the identity — `en`, `en-US`, `zh-Hant` — and is used verbatim as the row's
@@ -314,7 +327,10 @@ function resolveDisplayNames(locales: NameableLocale[]) {
     lc.derivedCode = subject
     lc.displayCode = lc.customCode || subject
     lc.name = englishNames.of(subject) ?? lc.name
-    lc.nativeName = new Intl.DisplayNames([lc.code], NAME_OPTIONS).of(subject) ?? lc.nativeName
+    lc.nativeName = capitalizeName(
+      new Intl.DisplayNames([lc.code], NAME_OPTIONS).of(subject) ?? lc.nativeName,
+      lc.code
+    )
     lc.displayName = lc.customName || lc.nativeName
   }
 }
