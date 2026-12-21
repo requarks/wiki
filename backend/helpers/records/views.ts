@@ -308,6 +308,7 @@ export function operatorsFor(field: FieldDef): string[] {
   switch (field.type) {
     case 'text':
     case 'longText':
+    case 'markdown':
     case 'url':
     case 'email':
       return [...TEXT_OPERATORS, ...EMPTY_OPERATORS]
@@ -444,6 +445,7 @@ export function matchesCondition(
   switch (field.type) {
     case 'text':
     case 'longText':
+    case 'markdown':
     case 'url':
     case 'email': {
       const text = String(value).toLowerCase()

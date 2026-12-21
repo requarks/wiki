@@ -62,6 +62,7 @@ export function useFieldContext(explicit = null) {
 export const FIELD_TYPE_ICONS = {
   text: 'la:font',
   longText: 'la:align-left',
+  markdown: 'la:markdown',
   number: 'la:hashtag',
   checkbox: 'la:check-square',
   date: 'la:calendar',
@@ -80,7 +81,7 @@ export const FIELD_TYPE_ICONS = {
 
 /** The order field types are offered in the field editor, grouped as they are listed. */
 export const FIELD_TYPE_GROUPS = [
-  ['text', 'longText', 'number', 'checkbox', 'date'],
+  ['text', 'longText', 'markdown', 'number', 'checkbox', 'date'],
   ['singleSelect', 'multipleSelect', 'labels'],
   ['user', 'page', 'url', 'email'],
   ['createdTime', 'updatedTime', 'createdBy', 'updatedBy']

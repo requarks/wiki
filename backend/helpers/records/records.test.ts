@@ -133,9 +133,11 @@ describe('normalizeValue', () => {
     assert.equal(normalizeValue(field('number'), 0), 0)
   })
 
-  test('text is one line and trimmed, long text keeps its lines', () => {
+  test('text is one line and trimmed, long text and markdown keep their lines', () => {
     assert.equal(normalizeValue(field('text'), '  a\nb  '), 'a b')
     assert.equal(normalizeValue(field('longText'), 'a\r\nb  \n'), 'a\nb')
+    // -> Leading indentation is markdown (a code block, a nested list), so only the end is trimmed
+    assert.equal(normalizeValue(field('markdown'), '    code\r\n- item  \n'), '    code\n- item')
   })
 
   test('refuses a value of the wrong type rather than coercing it', () => {
@@ -252,6 +254,14 @@ describe('formatting', () => {
     assert.equal(formatValue(money, 1234.5, {}, { plain: true }), '1234.5')
     assert.equal(formatValue(field('date'), '2026-03-31', {}, { plain: true }), '2026-03-31')
     assert.equal(formatValue(status, 'done'), 'Done')
+  })
+
+  test("a moment is shown in the reader's zone, or in the field's own", () => {
+    const at = '2026-12-21T11:17:00.000Z'
+    const ctx = { locale: 'en-US', timeZone: 'America/New_York' }
+    assert.equal(formatValue(field('createdTime'), at, ctx), 'Dec 21, 2026, 6:17 AM')
+    const tokyo = field('date', { includeTime: true, timeZone: 'Asia/Tokyo' })
+    assert.equal(formatValue(tokyo, at, ctx), 'Dec 21, 2026, 8:17 PM')
   })
 })
 

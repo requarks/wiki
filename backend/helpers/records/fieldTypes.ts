@@ -20,6 +20,7 @@
 export const FIELD_TYPES = [
   'text',
   'longText',
+  'markdown',
   'number',
   'checkbox',
   'date',
@@ -475,7 +476,8 @@ export function normalizeValue(field: FieldDef, value: unknown): CellValue | und
       }
       return text || undefined
     }
-    case 'longText': {
+    case 'longText':
+    case 'markdown': {
       if (typeof value !== 'string') {
         throw invalid(field, 'expected text.')
       }
@@ -750,11 +752,8 @@ function formatDate(field: FieldDef, value: string, ctx: FieldContext, plain: bo
     if (plain) {
       return zoned.toPlainDateTime().toString({ smallestUnit: 'minute' }).replace('T', ' ')
     }
-    return zoned.toLocaleString(ctx.locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: zone
-    })
+    // -> No `timeZone` option: a ZonedDateTime carries its zone, and throws if it is given another
+    return zoned.toLocaleString(ctx.locale, { dateStyle: 'medium', timeStyle: 'short' })
   } catch {
     return value
   }
@@ -879,6 +878,7 @@ export function parseText(
     case 'text':
       return trimmed.replace(/\s+/g, ' ').slice(0, field.options.maxLength ?? DEFAULT_TEXT_LENGTH)
     case 'longText':
+    case 'markdown':
       return text.replace(/\r\n?/g, '\n').trimEnd().slice(0, MAX_LONG_TEXT_LENGTH)
     case 'number':
       return parseNumber(trimmed, ctx.locale) ?? undefined
@@ -1131,7 +1131,7 @@ export function convertValue(
   }
   // -> Everything else goes through text, which is what a person would retype it as
   const text = formatValue(from, value, ctx, { plain: true })
-  if (to.type === 'longText' || to.type === 'text') {
+  if (to.type === 'longText' || to.type === 'markdown' || to.type === 'text') {
     return attempt(
       to.type === 'text' ? text.slice(0, to.options.maxLength ?? DEFAULT_TEXT_LENGTH) : text
     )

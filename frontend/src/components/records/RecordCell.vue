@@ -73,6 +73,15 @@
     <span v-else-if="field.type === `longText` && !multiline" class="record-text">{{
       firstLine
     }}</span>
+    <!--
+      -> Safe to hand to v-html: `renderers/records.js` renders with raw HTML disabled, and nothing
+         stored is HTML. See `renderers/comment.js`, where that is the whole boundary.
+    -->
+    <div
+      v-else-if="field.type === `markdown` && multiline"
+      class="record-markdown"
+      v-html="markdownHtml" />
+    <span v-else-if="field.type === `markdown`" class="record-text">{{ markdownFirstLine }}</span>
     <span v-else class="record-text" :class="{ 'is-multiline': multiline }">{{ text }}</span>
   </span>
 </template>
@@ -86,6 +95,8 @@ import { collabUserColor } from '@/composables/collab'
 import { useFieldContext } from '@/composables/baseRecords'
 
 import { useRecordSource } from '@/composables/recordSource'
+
+import { recordMarkdownText, renderRecordMarkdown } from '@/renderers/records'
 
 /**
  * One value of a base record, drawn as its field type draws it: text as text, a select as coloured
@@ -109,7 +120,7 @@ const props = defineProps({
     type: Boolean,
     default: true
   },
-  /** Long text in full, with its line breaks, rather than its first line. */
+  /** Long text in full, with its line breaks, and markdown rendered, rather than a first line. */
   multiline: {
     type: Boolean,
     default: false
@@ -138,6 +149,16 @@ const text = computed(() => {
 })
 
 const firstLine = computed(() => String(props.value ?? '').split('\n', 1)[0])
+
+const markdownHtml = computed(() =>
+  props.field.type === 'markdown' && props.multiline ? renderRecordMarkdown(props.value) : ''
+)
+
+const markdownFirstLine = computed(() =>
+  props.field.type === 'markdown' && !props.multiline
+    ? recordMarkdownText(props.value).split('\n', 1)[0]
+    : ''
+)
 
 function pageHref(id) {
   const page = source.pages[id]
@@ -202,6 +223,83 @@ function initials(id) {
   &.is-multiline {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+}
+
+/*
+  A Markdown field in full: the record panel. Basic markdown's typography, as a comment and a
+  feedback board's introduction draw it (`.feedback-prose` in `FeedbackMarkdownField.vue`) -- here
+  rather than borrowed, since neither stylesheet comes with a base.
+*/
+.record-markdown {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.6;
+  /* -> Body weight, whatever the field it is drawn in uses for a value, so that bold reads as bold */
+  font-weight: 400;
+
+  > *:first-child {
+    margin-top: 0;
+  }
+  > *:last-child {
+    margin-bottom: 0;
+  }
+  p,
+  ul,
+  ol,
+  blockquote,
+  pre {
+    margin: 0 0 8px;
+  }
+  ul,
+  ol {
+    padding-left: 24px;
+    list-style: revert;
+  }
+  blockquote {
+    padding: 2px 0 2px 12px;
+    border-left: 3px solid rgba(0, 0, 0, 0.12);
+  }
+  strong {
+    font-weight: 600;
+  }
+  code {
+    font-family: var(--font-mono, monospace);
+    font-size: 0.9em;
+  }
+  :not(pre) > code {
+    padding: 1px 4px;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0.06);
+  }
+  pre {
+    padding: 8px 10px;
+    border-radius: 4px;
+    overflow-x: auto;
+    background-color: rgba(0, 0, 0, 0.06);
+    white-space: pre;
+  }
+  a {
+    color: $primary;
+    text-decoration: underline;
+    text-decoration-color: rgba(0, 0, 0, 0.2);
+  }
+
+  @at-root body.body--dark &, .w-dark-surface & {
+    blockquote {
+      border-left-color: rgba(255, 255, 255, 0.18);
+    }
+    :not(pre) > code {
+      background-color: rgba(255, 255, 255, 0.1);
+    }
+    pre {
+      background-color: rgba(255, 255, 255, 0.08);
+    }
+    a {
+      text-decoration-color: rgba(255, 255, 255, 0.25);
+    }
   }
 }
 

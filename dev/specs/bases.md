@@ -39,7 +39,7 @@ The constraints this is written against:
   on it, live, with presence (who is here, which cell each person has selected).
 - **Tabs**: several tables in one base, which can be added, renamed, reordered, coloured, duplicated
   and deleted (deleted tabs can be restored).
-- **Field types**: text, long text, number, checkbox, date, single select, multiple select, labels,
+- **Field types**: text, long text, markdown, number, checkbox, date, single select, multiple select, labels,
   page, user, URL, email, and the system fields: created/updated time and created/updated by
   ([§5](#5-field-types)).
 - **Views per table**: grid, board (kanban) and gantt (roadmap), each with its own sort, filter,
@@ -244,7 +244,8 @@ choice id as opaque strings.
 | Type | Stored as | Options | Notes |
 | --- | --- | --- | --- |
 | `text` | string | `maxLength` (default 1,000) | One line. Trimmed. |
-| `longText` | string | | Multi-line. A restricted markdown subset, rendered with `createProseMarkdown` as glossary definitions are. Never HTML. Edited in a popup. Cap 100,000 chars. |
+| `longText` | string | | Multi-line plain text, drawn with its line breaks and nothing else. Edited in a popup. Cap 100,000 chars. |
+| `markdown` | string | | Multi-line. Basic markdown, stored as typed and rendered in the reader's browser with `createProseMarkdown` (`renderers/records.js`), as glossary definitions are. Never HTML. A cell shows the first line of its text without the markup; the record panel shows it rendered. Edited in a popup. Cap 100,000 chars. |
 | `number` | JSON number | `format` (`decimal` / `integer` / `percent` / `currency`), `precision`, `currency`, `min`, `max` | Display formatting only, never rounding on store. Shown with `Intl.NumberFormat` in the reader's locale. |
 | `checkbox` | `true` | | Unchecked is absent. There is no stored `false`, so the "one empty" rule holds. |
 | `date` | `"YYYY-MM-DD"` | `includeTime: false` | A `Temporal.PlainDate`. Never an instant ([§17](#17-gotchas)). |
@@ -546,7 +547,12 @@ disappears from under the person typing.
 - Column resize, reorder, hide, freeze, and "add field" at the right edge. A field header menu holds
   sort, group, filter by this field, edit, duplicate, insert left/right, and delete.
 - A **record detail panel** (the row's "expand" button, and `?record=<id>` in the URL as a deep
-  link): every field as a form, the record's history in a second pane on request, plus its comments later
+  link), 1,280px wide where the base allows: the primary field as its heading, edited in place, and
+  every other field as a form in two columns — text, long text, markdown and URL fields in the wide
+  one, everything else in a narrower one beside it, each label above its value, one column under
+  the other on a narrow screen. The side column always ends with who created the record and when,
+  and who last modified it and when, whether or not the table has those fields (a field of one of
+  those types is shown there rather than in its own place). The record's history in a second pane on request, plus its comments later
   ([§18](#18-suggestions-and-later)).
 - A summary footer per column (count, filled, sum, average, min, max, earliest, latest), per view.
 - Grouping draws collapsible group header rows with the group's count and the footer summaries per
@@ -753,7 +759,7 @@ edits elsewhere get nothing to suggest with here: they read the base.
 ### 12.1 Search
 
 The base's `searchContent` is derived from its data: the base title, tab names, field names, and the
-text of text, long text, select, labels and email cells (not numbers, dates, users or pages), capped at a
+text of text, long text, markdown, select, labels, email and URL cells (not numbers, dates, users or pages), capped at a
 fixed size. It is rebuilt at export cadence ([§13](#13-storage-targets)), so search lags live edits by
 a few minutes, and that is acceptable. A search hit opens the base.
 
@@ -952,7 +958,7 @@ Starting values, all in `base.yml` so an administrator can raise them:
 | Records per table | 20,000 | Everything is loaded into the browser. Past this, an Airtable-sized base needs server-side paging, which is a different design. |
 | Fields per table | 200 | |
 | Tabs per base | 50 | |
-| Cell size | text 1,000, long text 100,000 characters | |
+| Cell size | text 1,000, long text and markdown 100,000 characters | |
 | Operations per batch | 10,000 | A paste of a whole sheet |
 | Batches per connection | 20 per second, as a token bucket (`helpers/tokenBucket.ts`) | A runaway client |
 

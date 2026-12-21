@@ -18,10 +18,10 @@
       @input="onTextInput" />
 
     <!-- ----------------------------- -->
-    <!-- Long text -->
+    <!-- Long text, markdown -->
     <!-- ----------------------------- -->
     <textarea
-      v-else-if="field.type === `longText`"
+      v-else-if="isMultilineText"
       ref="input"
       class="record-editor-textarea"
       :value="text"
@@ -297,6 +297,8 @@ const input = ref(null)
 // ----------------------------------------
 
 const isLineInput = computed(() => ['text', 'number', 'url', 'email'].includes(props.field.type))
+/** Typed into a box of several lines, and stored as typed. */
+const isMultilineText = computed(() => ['longText', 'markdown'].includes(props.field.type))
 
 function initialTextOf() {
   if (props.initialText !== null) {
@@ -330,7 +332,7 @@ function parsedText() {
   if (!text.value.trim()) {
     return null
   }
-  if (props.field.type === 'text' || props.field.type === 'longText') {
+  if (props.field.type === 'text' || isMultilineText.value) {
     return text.value
   }
   return parseText(props.field, text.value, ctx.value) ?? undefined
@@ -605,7 +607,7 @@ function emitCommit(value, move = null) {
 
 /** The value as edited, for whichever kind of editor this is. */
 function currentValue() {
-  if (isLineInput.value || props.field.type === 'longText') {
+  if (isLineInput.value || isMultilineText.value) {
     return parsedText()
   }
   if (props.field.type === 'date') {
@@ -658,7 +660,7 @@ function onKeydown(event) {
   }
   if (event.key === 'Enter') {
     if (
-      props.field.type === 'longText' &&
+      isMultilineText.value &&
       !event.ctrlKey &&
       !event.metaKey &&
       (event.shiftKey || props.mode === 'form')
@@ -776,6 +778,10 @@ onBeforeUnmount(() => {
   &.is-form > &-textarea {
     min-height: 120px;
     padding-block: 8px;
+  }
+  // -> Markdown is a document more often than a note: room for one
+  &.is-form.is-markdown > &-textarea {
+    min-height: 280px;
   }
   &-time {
     width: 110px;

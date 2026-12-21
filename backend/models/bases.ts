@@ -2238,9 +2238,16 @@ class Bases {
         push(field.name)
       }
       const searchable = table.fields.filter((f: BaseField) =>
-        ['text', 'longText', 'singleSelect', 'multipleSelect', 'labels', 'email', 'url'].includes(
-          f.type
-        )
+        [
+          'text',
+          'longText',
+          'markdown',
+          'singleSelect',
+          'multipleSelect',
+          'labels',
+          'email',
+          'url'
+        ].includes(f.type)
       )
       for (const record of table.records) {
         for (const field of searchable) {

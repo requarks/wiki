@@ -242,7 +242,13 @@
                   canReorder ? t('bases.record.reorder') : t('bases.record.reorderSorted')
                 }}</w-tooltip>
               </button>
-              <span class="record-grid-number">{{ rows[vrow.index].number }}</span>
+              <button
+                type="button"
+                class="record-grid-number is-link"
+                :aria-label="t('bases.record.expand')"
+                @click="emit('openRecord', rows[vrow.index].record.id)">
+                {{ rows[vrow.index].number }}
+              </button>
               <button
                 type="button"
                 class="record-grid-expand"
@@ -1152,7 +1158,7 @@ function onEditorCommit(value, { move, addChoices }) {
 function onDocumentDown(event) {
   if (
     editing.value &&
-    !event.target.closest?.('.record-grid-editor, .w-menu, .w-dialog, .main-overlay')
+    !event.target.closest?.('.record-grid-editor, .w-menu, .w-dialog-root')
   ) {
     editor.value?.commit()
   }
@@ -1989,6 +1995,22 @@ onBeforeUnmount(() => {
   }
   &-number {
     font-variant-numeric: tabular-nums;
+
+    /* -> A record's number opens it, as the expand button beside it does */
+    &.is-link {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+
+      &:hover {
+        color: $primary;
+        text-decoration: underline;
+      }
+    }
   }
   &-gutter-mark {
     opacity: 0.6;
