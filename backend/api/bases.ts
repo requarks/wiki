@@ -380,6 +380,7 @@ async function routes(app: FastifyInstance) {
         baseId: loaded.base.id,
         actor: {
           id: actor.id,
+          access: { groupIds: actor.groupIds, permissions: actor.permissions },
           mayEditStructure: loaded.mayEditStructure,
           via: req.apiKey ? 'api' : null
         },

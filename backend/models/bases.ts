@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 
 import { CustomError, htmlEscape } from '../helpers/common.ts'
+import { liveCondition, maySeeUnpublished } from '../helpers/publishing.ts'
 import {
   applyView,
   changesValueShape,
@@ -44,6 +45,8 @@ import {
   pages as pagesTable,
   users as usersTable
 } from '../db/schema.ts'
+
+import type { AccessActor } from './groups.ts'
 
 /** The database, or a transaction on it. */
 type Executor = typeof WIKI.db | Parameters<Parameters<typeof WIKI.db.transaction>[0]>[0]
@@ -173,6 +176,11 @@ export interface BaseChange {
 /** Who is committing, and what they may do. Decided by the caller — the route or the tool. */
 export interface CommitActor {
   id: string
+  /**
+   * The groups and permissions the committer reads with. What a batch derives from pages — the
+   * titles a conversion writes as text — is limited to what this actor may read
+   */
+  access: AccessActor
   mayEditStructure: boolean
   via?: string | null
 }
@@ -1470,7 +1478,7 @@ class Bases {
           )
         }
         const records = await state.loadAllRecords(table)
-        const ctx = await this.conversionContext(records, field.def)
+        const ctx = await this.conversionContext(records, field.def, state.actor.access)
         let options: FieldDef['options']
         try {
           options = conversionOptions(
@@ -1894,8 +1902,19 @@ class Bases {
     throw commitError('baseInvalidOp', `"${op.op}" is not an operation.`)
   }
 
-  /** What converting a user or page field to text needs: the names those ids are shown as. */
-  private async conversionContext(records: RecordState[], field: BaseField): Promise<FieldContext> {
+  /**
+   * What converting a user or page field to text needs: the names those ids are shown as.
+   *
+   * A conversion is the editor rewriting the base's own cells, and a cell may name a page the editor
+   * cannot read. Its title is written only when the editor may read the page — the same test
+   * `POST …/resolve` makes — and any other page becomes nothing, as a page that no longer exists does:
+   * text naming it would tell them, and every reader of the base after them, its title.
+   */
+  private async conversionContext(
+    records: RecordState[],
+    field: BaseField,
+    access: AccessActor
+  ): Promise<FieldContext> {
     if (field.type !== 'user' && field.type !== 'page') {
       return {}
     }
@@ -1910,23 +1929,40 @@ class Bases {
     const list = [...ids]
     for (let i = 0; i < list.length; i += 1000) {
       const chunk = list.slice(i, i + 1000)
-      const rows =
-        field.type === 'user'
-          ? await WIKI.db
-              .select({ id: usersTable.id, name: usersTable.name })
-              .from(usersTable)
-              .where(inArray(usersTable.id, chunk))
-          : await WIKI.db
-              .select({ id: pagesTable.id, name: pagesTable.title })
-              .from(pagesTable)
-              .where(inArray(pagesTable.id, chunk))
+      if (field.type === 'user') {
+        const rows = await WIKI.db
+          .select({ id: usersTable.id, name: usersTable.name })
+          .from(usersTable)
+          .where(inArray(usersTable.id, chunk))
+        for (const row of rows) {
+          names.set(row.id, row.name)
+        }
+        continue
+      }
+      const rows = await WIKI.db
+        .select({
+          id: pagesTable.id,
+          title: pagesTable.title,
+          siteId: pagesTable.siteId,
+          path: pagesTable.path,
+          locale: pagesTable.locale,
+          tags: pagesTable.tags,
+          isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
+        })
+        .from(pagesTable)
+        .where(inArray(pagesTable.id, chunk))
       for (const row of rows) {
-        names.set(row.id, row.name)
+        const ref = { siteId: row.siteId, path: row.path, locale: row.locale, tags: row.tags ?? [] }
+        // -> The committer is always a signed-in user, so an unpublished page is theirs to name
+        //    whenever they may edit it
+        if (
+          WIKI.models.groups.checkAccess(access, 'read:pages', ref) &&
+          (row.isLive || maySeeUnpublished(access, ref))
+        ) {
+          names.set(row.id, row.title)
+        }
       }
     }
-    // -> The name, not who may read it: a conversion is the base's editor rewriting the base's own
-    //    cells, and an editor may not see a page a cell points at. Text that names a page the editor
-    //    cannot read would tell them its title, so those stay as nothing rather than as a title
     return { nameOf: (_kind, id) => names.get(id) ?? '' }
   }
 

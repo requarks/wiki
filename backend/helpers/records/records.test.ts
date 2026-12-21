@@ -313,6 +313,13 @@ describe('conversion', () => {
     assert.deepEqual(convertValue(field('labels'), multi, ['done', 'Missing']), ['done'])
   })
 
+  test('a page to text writes only the titles it is given, leaving no gap for the rest', () => {
+    const ctx = { nameOf: (_kind: 'user' | 'page', id: string) => (id === 'p1' ? 'Readable' : '') }
+    const pages = field('page', { multiple: true })
+    assert.equal(convertValue(pages, field('text'), ['p2', 'p1', 'p3'], ctx), 'Readable')
+    assert.equal(convertValue(field('page'), field('text'), 'p2', ctx), undefined)
+  })
+
   test('anything to a checkbox is "there", except text that says no', () => {
     assert.equal(convertValue(field('text'), field('checkbox'), 'yes'), true)
     assert.equal(convertValue(field('text'), field('checkbox'), 'no'), undefined)

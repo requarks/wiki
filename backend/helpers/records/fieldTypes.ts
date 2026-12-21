@@ -731,7 +731,12 @@ export function formatValue(
     case 'updatedBy': {
       const kind = field.type === 'page' ? 'page' : 'user'
       const ids = Array.isArray(value) ? value : [value as string]
-      return ids.map((id) => ctx.nameOf?.(kind, id) ?? id).join(', ')
+      // -> A name given as nothing (a page the reader may not see, or one that is gone) leaves no
+      //    gap in the list either
+      return ids
+        .map((id) => ctx.nameOf?.(kind, id) ?? id)
+        .filter((name) => name !== '')
+        .join(', ')
     }
     default:
       return String(value)

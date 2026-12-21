@@ -69,7 +69,10 @@ editor. **`dev/specs/bases.md` is the design**; `models/bases.ts`, `api/bases.ts
 - **Readers never learn more than the page rules allow.** `POST …/resolve` names a user by display name
   (never email) and a page by title only when the caller may read it — `restricted` otherwise, in the
   grid, the history and the record panel alike. A cell may only name a user or page that exists, a page
-  on the base's own site.
+  on the base's own site. What a commit derives from a page is held to the COMMITTER's reading, by the
+  same test (`CommitActor.access`): converting a page field to text or to a select writes a title only
+  for a page they may read, and nothing for any other. Once written, a title is stored text that every
+  reader of the base sees — the same as typing it by hand.
 - **What the rest of the wiki sees is rebuilt, not kept live**: `exportBases` (every minute) takes a
   base quiet for two minutes, or unexported for thirty, and rebuilds its `searchContent`, its `render`
   (the first view of the first table as a plain table, through `postProcess` with no rights), its page
