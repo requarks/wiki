@@ -1107,6 +1107,15 @@ class Bases {
     if (!tableId) {
       return result
     }
+    // The table must be one of this base's, live or deleted: fields and records carry no base id
+    // of their own, so the table id alone would reach into any base on any site.
+    const [table] = await WIKI.db
+      .select({ id: baseTablesTable.id })
+      .from(baseTablesTable)
+      .where(and(eq(baseTablesTable.id, tableId), eq(baseTablesTable.baseId, baseId)))
+    if (!table) {
+      throw commitError('tableNotFound', 'This table does not exist in this base.', 404)
+    }
     const fields = await WIKI.db
       .select()
       .from(baseFieldsTable)
