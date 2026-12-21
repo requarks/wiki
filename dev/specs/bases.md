@@ -506,7 +506,7 @@ Each table has at least one view, and each view stores:
 **Views are shared**: whoever may change the base's structure changes a view for everyone, live, as in
 Airtable. Anybody else — a reader, or an editor while the structure is locked — can still sort, filter,
 group, hide fields and resize columns **for themselves**. Those changes stay in the browser (per view,
-in `localStorage`), are marked as theirs by a dot on the view picker, and are cleared from its menu
+in `localStorage`), are marked as theirs by a dot on the open view's segment, and are cleared from its menu
 (Reset to the Shared View). A "Save to
 view" for structure editors who would rather adjust privately first is not built (§21).
 
@@ -567,6 +567,17 @@ disappears from under the person typing.
 - If the view has a sort, manual reordering within a lane is disabled, with a hint explaining why.
 - Lanes can be collapsed, and a lane can be added from the board, which adds a choice to the field (if
   the user may edit the structure).
+- A lane's **…** menu: Collapse (Expand on a collapsed lane); for structure editors, Edit Field (the
+  field the board is laid out by) and Move Left / Move Right, which move the lane's choice past the
+  next lane that is a choice in the field's list — so only a single select's lanes move, never a
+  user's (ordered by name) or the lane of records with none (always last), and a lane hidden for being
+  empty is stepped over. Under **Items**, Remove All deletes the records the lane shows, which leaves
+  alone any the view filters out or a search hides, after a confirmation naming how many. They go to
+  the trash as any deleted record does.
+- A lane's **+** opens a card at its foot with one input, the primary field, focused. Enter commits the
+  record, with the lane's value and whatever the view's filters imply; Esc, or leaving it empty, drops
+  it, and nothing is committed until then. The record panel is the card's to open afterwards, not a step
+  of adding one.
 - A card shows the primary field plus chosen fields. A cover image is an option once attachments exist.
 - Uses `sortablejs` / `vuedraggable`, which are already dependencies.
 - **Swimlanes** (a second grouping across the lanes) are a later addition.
@@ -606,13 +617,22 @@ disappears from under the person typing.
 - The bar is drawn as the page's Article / Talk / Links strip (`.page-view-tabs`), with the tabs at the
   start of the line: a grey strip with the open table cut out of it in the colour of the view's toolbar
   below, so the table and its toolbar read as one surface. A dot in each tab carries the table's colour.
-- Under it, **one toolbar for the open view**: a **view picker** (a dropdown naming the view, listing
-  every view of the table, and for structure editors Rename, Duplicate, Delete and Add View), then the
-  view's controls, then search and Add a Record at the end. A control that is on becomes a chip naming
-  what it does ("Filtered by Status", "Sorted by 2 fields", "3 hidden fields"); one that is off is an
-  icon and a word. What is changed now and then (row height) is under a "…" View Options menu. Search
-  is a magnifier until opened, by a click or Ctrl+F from inside the base, and stays open while it holds
-  something. On a phone the controls move to a line of their own that scrolls sideways.
+- Under it, **one toolbar for the open view**, on one line: the table's **views as segments** (icon and
+  name, one click to switch), a **+** to add a view (structure editors), then the view's controls, then
+  search and Add a Record at the end. The open view is drawn as a field, with a chevron for its menu
+  (Rename, Duplicate, Delete for structure editors; Reset to the Shared View for a reader with their own
+  settings); double-clicking it renames it. Not a second row of tabs under the tables', and not a
+  dropdown, which made every switch two clicks.
+- When the line runs short it gives way in order: first the controls that are off drop their word and
+  keep their icon (named in a tooltip), then views fold from the end into a "… N" menu after the last
+  segment shown. The open view is never folded; picked from that menu, it takes the last place shown.
+  **Alt+[** and **Alt+]** step to the previous and next view, from anywhere in the base but a text
+  field. (Not Alt+1…9, which Firefox on Linux keeps for switching browser tabs.)
+- A control that is on becomes a chip naming what it does ("Filtered by Status", "Sorted by 2 fields",
+  "3 hidden fields"); one that is off is an icon and a word. What is changed now and then (row height)
+  is under a "…" View Options menu. Search is a magnifier until opened, by a click or Ctrl+F from inside
+  the base, and stays open while it holds something. On a phone the controls move to a line of their
+  own that scrolls sideways.
 - Add, rename (double-click), reorder (drag), colour, duplicate (structure only, or structure and
   records), and delete. Deleting a tab hides it and keeps everything (`deletedAt`). A **trash** in the
   History panel lists deleted tabs and records, with Restore.
@@ -889,7 +909,7 @@ change to it.
 | Grid | `components/records/RecordGrid.vue` (rows virtualized with `@tanstack/vue-virtual`), `RecordCell.vue` (every type drawn) and `RecordCellEditor.vue` (every type edited) |
 | Board | `components/records/RecordBoard.vue` (vuedraggable) |
 | Gantt | `components/records/RecordGantt.vue` (HTML bars over a virtualized list; no SVG or d3 was needed) |
-| Toolbar | The view picker, search and Add a Record in `PageBase.vue`; the controls in `components/records/RecordViewControls.vue`: fields, filter, group, sort, board and timeline settings, and View Options (row height) |
+| Toolbar | The views (segments, the "…" menu of those folded, `fitViews`), search and Add a Record in `PageBase.vue`; the controls in `components/records/RecordViewControls.vue`: fields, filter, group, sort, board and timeline settings, and View Options (row height) |
 | Record source | `composables/recordSource.js`: the views inject it, `PageBase.vue` provides the base store as it ([§19.1](#191-what-is-built-shared-from-the-start)); a dialog is handed it as a prop |
 | Panels | `components/base/BaseRecordPanel.vue`, `BaseHistoryPanel.vue` (history and trash), `BaseChangeLines.vue`, `BaseCsvImportDialog.vue` |
 | Field types | Imported as `@backend/records`: the backend's module, not a copy ([§19.1](#191-what-is-built-shared-from-the-start)). Its alias and `server.fs.allow` entry go in `vite.config.js` beside `@backend/sanitizeRender`'s. |

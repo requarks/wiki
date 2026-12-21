@@ -8,9 +8,12 @@
   -->
   <span ref="placeholderEl" class="hidden" aria-hidden="true" />
   <teleport to="body">
-    <!-- Click-away catcher; transparent, and below the menu itself -->
+    <!--
+      Click-away catcher; transparent, and below the menu itself. None for a `hover` menu: it would
+      land under the pointer as the menu opened, and the trigger would see the mouse leave at once.
+    -->
     <div
-      v-if="shown"
+      v-if="shown && !hover"
       class="fixed inset-0"
       :style="{ zIndex: catcherZ }"
       @click="hide"
@@ -24,7 +27,9 @@
         class="w-menu fixed overflow-auto rounded shadow-menu"
         :class="[surfaceClass, contentClass]"
         :style="[floatStyle, { zIndex: catcherZ + 1 }]"
-        @click="onContentClick">
+        @click="onContentClick"
+        @mouseenter="onHoverEnter"
+        @mouseleave="onHoverLeave">
         <slot />
       </div>
     </transition>
@@ -84,7 +89,7 @@ const catcherZ = 6500 + Math.min(depth - 1, 40) * 10
  *     <w-menu auto-close anchor="bottom right" self="top right"> ... </w-menu>
  *   </w-btn>
  *
- * Opens on click by default, or on right-click with `context-menu`.
+ * Opens on click by default, on right-click with `context-menu`, or on hover as well with `hover`.
  */
 const props = defineProps({
   /** Two-way open state. Omit to let the menu manage itself from its trigger. */
@@ -112,6 +117,17 @@ const props = defineProps({
   },
   /** Opens on right-click at the pointer instead of on left-click at the anchor. */
   contextMenu: {
+    type: Boolean,
+    default: false
+  },
+  /**
+   * Also opens while the pointer rests on the trigger, and closes shortly after it has left both
+   * the trigger and the panel: for a submenu, written inside a row of another menu. A click still
+   * opens it (a touch screen has no hover) but never closes it, since the pointer is already over
+   * it by then. It lays no click-away catcher of its own, so it is only for use inside another
+   * menu, whose catcher -- and closing, which unmounts this one -- covers a click outside.
+   */
+  hover: {
     type: Boolean,
     default: false
   },
@@ -294,7 +310,44 @@ function onTriggerClick(ev) {
     return
   }
   ev.stopPropagation()
+  if (props.hover) {
+    cancelHoverHide()
+    if (!shown.value) {
+      show()
+    }
+    return
+  }
   toggle()
+}
+
+/**
+ * How long a `hover` menu stays open once the pointer has left it and its trigger: long enough to
+ * cross from the row to the panel on a slight diagonal without the panel vanishing under it.
+ */
+const HOVER_HIDE_DELAY = 200
+let hoverHideTimer = null
+
+function cancelHoverHide() {
+  clearTimeout(hoverHideTimer)
+  hoverHideTimer = null
+}
+
+function onHoverEnter() {
+  if (!props.hover) {
+    return
+  }
+  cancelHoverHide()
+  if (!shown.value) {
+    show()
+  }
+}
+
+function onHoverLeave() {
+  if (!props.hover) {
+    return
+  }
+  cancelHoverHide()
+  hoverHideTimer = setTimeout(hide, HOVER_HIDE_DELAY)
 }
 
 function onTriggerContextMenu(ev) {
@@ -355,6 +408,10 @@ onMounted(() => {
   if (!isControlled()) {
     triggerEl.addEventListener('click', onTriggerClick)
     triggerEl.addEventListener('contextmenu', onTriggerContextMenu)
+    if (props.hover) {
+      triggerEl.addEventListener('mouseenter', onHoverEnter)
+      triggerEl.addEventListener('mouseleave', onHoverLeave)
+    }
   }
   document.addEventListener('keydown', onKeydown, true)
   window.addEventListener('resize', hide)
@@ -368,7 +425,10 @@ onBeforeUnmount(() => {
   if (triggerEl) {
     triggerEl.removeEventListener('click', onTriggerClick)
     triggerEl.removeEventListener('contextmenu', onTriggerContextMenu)
+    triggerEl.removeEventListener('mouseenter', onHoverEnter)
+    triggerEl.removeEventListener('mouseleave', onHoverLeave)
   }
+  cancelHoverHide()
   document.removeEventListener('keydown', onKeydown, true)
   window.removeEventListener('resize', hide)
 })

@@ -166,141 +166,231 @@
         as one piece: the table, then what is shown of it. The view is picked at its start, and what
         shapes it follows -- then search and adding a record at its end.
       -->
-      <div v-if="activeTable && activeView" class="page-base-toolbar">
+      <div v-if="activeTable && activeView" ref="toolbar" class="page-base-toolbar">
         <!--
-          The view picker: every view of the table, and for whoever may change the structure, what is
-          done to the open one and adding another. A dropdown rather than a row of tabs, which ran out
-          of room at five or six views and was a third row of buttons over the records.
+          The views, as segments: each a click away. Not a row of tabs under the tables' (a third row
+          of buttons over the records), and no longer a dropdown, which took two clicks for every
+          switch. Those the bar has no room for fold into a menu at the end of the strip, the open
+          one never (`fitViews`); before that, the controls give up their words (`compactControls`).
         -->
-        <input
-          v-if="renaming?.kind === `view` && renaming.id === activeView.id"
-          v-model="renaming.name"
-          class="page-base-rename page-base-viewpicker-rename"
-          :aria-label="t('bases.viewMenu.rename')"
-          @keydown.enter.stop="finishRename"
-          @keydown.escape.stop="renaming = null"
-          @blur="finishRename" />
-        <button
-          v-else
-          type="button"
-          class="page-base-viewpicker"
-          :aria-label="`${t('bases.views')}: ${activeView.name}`">
-          <w-icon :name="VIEW_TYPE_ICONS[activeView.type]" size="16px" />
-          <span class="page-base-viewpicker-name">{{ activeView.name }}</span>
-          <!-- -> This reader has made the view their own; reset from the menu -->
-          <span v-if="hasOverride" class="page-base-viewpicker-mark">
-            <w-tooltip>{{ t('bases.view.yours') }}</w-tooltip>
-          </span>
-          <w-icon name="la:angle-down" size="12px" class="opacity-60" />
+        <div class="page-base-views" role="tablist" :aria-label="t('bases.views')">
+          <template v-for="view of shownViews" :key="view.id">
+            <input
+              v-if="renaming?.kind === `view` && renaming.id === view.id"
+              v-model="renaming.name"
+              class="page-base-rename page-base-view-rename"
+              :aria-label="t('bases.viewMenu.rename')"
+              @keydown.enter.stop="finishRename"
+              @keydown.escape.stop="renaming = null"
+              @blur="finishRename" />
+            <div
+              v-else
+              class="page-base-view"
+              :class="{ 'is-active': view.id === activeView.id }"
+              role="tab"
+              :aria-selected="view.id === activeView.id"
+              tabindex="0"
+              @click="selectView(view.id)"
+              @keydown.enter="selectView(view.id)"
+              @dblclick="startRenameView(view)">
+              <w-icon :name="VIEW_TYPE_ICONS[view.type]" size="16px" />
+              <span class="page-base-view-name">{{ view.name }}</span>
+              <w-tooltip v-if="fit.truncated.has(view.id)">{{ view.name }}</w-tooltip>
+              <template v-if="view.id === activeView.id">
+                <!-- -> This reader has made the view their own; reset from its menu -->
+                <span v-if="hasOverride" class="page-base-view-mark">
+                  <w-tooltip>{{ t('bases.view.yours') }}</w-tooltip>
+                </span>
+                <button
+                  v-if="hasViewMenu"
+                  type="button"
+                  class="page-base-tab-menu"
+                  :aria-label="t('bases.viewMenu.menu')"
+                  @click.stop>
+                  <w-icon name="la:angle-down" size="12px" />
+                  <w-menu
+                    class="translucent-menu"
+                    auto-close
+                    anchor="bottom left"
+                    self="top left"
+                    content-class="base-menu">
+                    <w-list dense style="min-width: 220px">
+                      <w-item v-if="hasOverride" clickable @click="resetOverride">
+                        <w-item-section avatar
+                          ><w-icon name="la:undo-alt" size="16px"
+                        /></w-item-section>
+                        <w-item-section>
+                          <w-item-label>{{ t('bases.view.resetToShared') }}</w-item-label>
+                          <w-item-label caption>{{ t('bases.view.yoursHint') }}</w-item-label>
+                        </w-item-section>
+                      </w-item>
+                      <template v-if="canEditStructure">
+                        <w-item clickable @click="startRenameView(view)">
+                          <w-item-section avatar
+                            ><w-icon name="la:pen" size="16px"
+                          /></w-item-section>
+                          <w-item-section>{{ t('bases.viewMenu.rename') }}</w-item-section>
+                        </w-item>
+                        <w-item clickable @click="duplicateView(view)">
+                          <w-item-section avatar
+                            ><w-icon name="la:clone" size="16px"
+                          /></w-item-section>
+                          <w-item-section>{{ t('bases.viewMenu.duplicate') }}</w-item-section>
+                        </w-item>
+                        <w-item
+                          clickable
+                          :disabled="activeTable.views.length < 2"
+                          @click="deleteView(view)">
+                          <w-item-section avatar
+                            ><w-icon name="la:trash" size="16px" color="negative"
+                          /></w-item-section>
+                          <w-item-section class="text-negative">{{
+                            t('bases.viewMenu.delete')
+                          }}</w-item-section>
+                        </w-item>
+                      </template>
+                    </w-list>
+                  </w-menu>
+                </button>
+              </template>
+            </div>
+          </template>
+          <button
+            v-if="foldedViews.length"
+            type="button"
+            class="page-base-view page-base-views-more"
+            :aria-label="
+              t('bases.viewMenu.more', { count: foldedViews.length }, foldedViews.length)
+            ">
+            <w-icon name="la:ellipsis-h" size="16px" />
+            <span>{{ foldedViews.length }}</span>
+            <w-menu
+              class="translucent-menu"
+              auto-close
+              anchor="bottom left"
+              self="top left"
+              content-class="base-menu">
+              <w-list dense style="width: 260px">
+                <w-item
+                  v-for="view of foldedViews"
+                  :key="view.id"
+                  clickable
+                  @click="selectView(view.id)">
+                  <w-item-section avatar
+                    ><w-icon :name="VIEW_TYPE_ICONS[view.type]" size="16px"
+                  /></w-item-section>
+                  <w-item-section class="truncate">{{ view.name }}</w-item-section>
+                </w-item>
+              </w-list>
+            </w-menu>
+          </button>
+        </div>
+        <w-btn
+          v-if="canEditStructure"
+          class="page-base-views-add"
+          flat
+          dense
+          size="13px"
+          padding="4px 6px"
+          icon="la:plus"
+          :aria-label="t('bases.viewMenu.add')">
+          <w-tooltip>{{ t('bases.viewMenu.add') }}</w-tooltip>
           <w-menu
             class="translucent-menu"
             auto-close
             anchor="bottom left"
             self="top left"
             content-class="base-menu">
-            <w-list dense style="width: 280px">
-              <w-item
-                v-for="view of activeTable.views"
-                :key="view.id"
-                clickable
-                :active="view.id === activeView.id"
-                @click="selectView(view.id)">
+            <w-list dense style="min-width: 180px">
+              <div class="base-menu-heading">{{ t('bases.viewMenu.add') }}</div>
+              <w-item v-for="type of VIEW_TYPES" :key="type" clickable @click="addView(type)">
                 <w-item-section avatar
-                  ><w-icon :name="VIEW_TYPE_ICONS[view.type]" size="16px"
+                  ><w-icon :name="VIEW_TYPE_ICONS[type]" size="16px"
                 /></w-item-section>
-                <w-item-section class="truncate">{{ view.name }}</w-item-section>
+                <w-item-section>{{ t(`bases.viewTypes.${type}`) }}</w-item-section>
               </w-item>
-              <template v-if="hasOverride">
-                <w-separator class="my-2" inset />
-                <w-item clickable @click="resetOverride">
-                  <w-item-section avatar><w-icon name="la:undo-alt" size="16px" /></w-item-section>
-                  <w-item-section>
-                    <w-item-label>{{ t('bases.view.resetToShared') }}</w-item-label>
-                    <w-item-label caption>{{ t('bases.view.yoursHint') }}</w-item-label>
-                  </w-item-section>
-                </w-item>
-              </template>
-              <template v-if="canEditStructure">
-                <w-separator class="my-2" inset />
-                <w-item clickable @click="startRenameView(activeView)">
-                  <w-item-section avatar><w-icon name="la:pen" size="16px" /></w-item-section>
-                  <w-item-section>{{ t('bases.viewMenu.rename') }}</w-item-section>
-                </w-item>
-                <w-item clickable @click="duplicateView(activeView)">
-                  <w-item-section avatar><w-icon name="la:clone" size="16px" /></w-item-section>
-                  <w-item-section>{{ t('bases.viewMenu.duplicate') }}</w-item-section>
-                </w-item>
-                <w-item
-                  clickable
-                  :disabled="activeTable.views.length < 2"
-                  @click="deleteView(activeView)">
-                  <w-item-section avatar
-                    ><w-icon name="la:trash" size="16px" color="negative"
-                  /></w-item-section>
-                  <w-item-section class="text-negative">{{
-                    t('bases.viewMenu.delete')
-                  }}</w-item-section>
-                </w-item>
-                <w-separator class="my-2" inset />
-                <div class="base-menu-heading">{{ t('bases.viewMenu.add') }}</div>
-                <w-item v-for="type of VIEW_TYPES" :key="type" clickable @click="addView(type)">
-                  <w-item-section avatar
-                    ><w-icon :name="VIEW_TYPE_ICONS[type]" size="16px"
-                  /></w-item-section>
-                  <w-item-section>{{ t(`bases.viewTypes.${type}`) }}</w-item-section>
-                </w-item>
-              </template>
             </w-list>
           </w-menu>
-        </button>
+        </w-btn>
         <span class="page-base-toolbar-sep" aria-hidden="true" />
         <record-view-controls
           ref="controls"
           :table="activeTable"
           :view="activeView"
           :config="effectiveConfig"
+          :compact="compactControls"
           @update-config="updateConfig" />
         <w-space />
+        <!-- -> One piece, so that `fitViews` sees search open or close as the bar's own width changing -->
+        <div class="page-base-toolbar-end">
+          <!--
+            Search as a magnifier until it is wanted -- clicked, or Ctrl+F inside the base -- and open
+            for as long as it holds something.
+          -->
+          <w-input
+            v-if="searchOpen || search"
+            ref="searchInput"
+            v-model="search"
+            class="page-base-search"
+            dense
+            hide-bottom-space
+            clearable
+            :placeholder="t('bases.search')"
+            @blur="onSearchBlur"
+            @keydown.escape="closeSearch">
+            <template #prepend><w-icon name="la:search" size="16px" /></template>
+          </w-input>
+          <w-btn
+            v-else
+            class="page-base-search-btn"
+            flat
+            dense
+            size="13px"
+            padding="4px 6px"
+            icon="la:search"
+            :aria-label="t('bases.search')"
+            @click="openSearch">
+            <w-tooltip>{{ t('bases.search') }}</w-tooltip>
+          </w-btn>
+          <w-btn
+            v-if="canEdit && activeView.type !== `board`"
+            unelevated
+            dense
+            no-caps
+            size="13px"
+            padding="4px 12px"
+            color="primary"
+            icon="la:plus"
+            :label="t('bases.record.add')"
+            @click="addRecord" />
+        </div>
         <!--
-          Search as a magnifier until it is wanted -- clicked, or Ctrl+F inside the base -- and open
-          for as long as it holds something.
+          Every view as a segment, out of sight, for `fitViews` to measure: what is drawn above is only
+          what fits, and so cannot say how wide the rest would be.
         -->
-        <w-input
-          v-if="searchOpen || search"
-          ref="searchInput"
-          v-model="search"
-          class="page-base-search"
-          dense
-          hide-bottom-space
-          clearable
-          :placeholder="t('bases.search')"
-          @blur="onSearchBlur"
-          @keydown.escape="closeSearch">
-          <template #prepend><w-icon name="la:search" size="16px" /></template>
-        </w-input>
-        <w-btn
-          v-else
-          class="page-base-search-btn"
-          flat
-          dense
-          size="13px"
-          padding="4px 6px"
-          icon="la:search"
-          :aria-label="t('bases.search')"
-          @click="openSearch">
-          <w-tooltip>{{ t('bases.search') }}</w-tooltip>
-        </w-btn>
-        <w-btn
-          v-if="canEdit && activeView.type !== `board`"
-          unelevated
-          dense
-          no-caps
-          size="13px"
-          padding="4px 12px"
-          color="primary"
-          icon="la:plus"
-          :label="t('bases.record.add')"
-          @click="addRecord" />
+        <div class="page-base-views-measure" aria-hidden="true">
+          <div ref="viewMeasure" class="page-base-views">
+            <div
+              v-for="view of activeTable.views"
+              :key="view.id"
+              class="page-base-view"
+              :class="{ 'is-active': view.id === activeView.id }"
+              :data-view-id="view.id">
+              <w-icon :name="VIEW_TYPE_ICONS[view.type]" size="16px" />
+              <span class="page-base-view-name">{{ view.name }}</span>
+              <template v-if="view.id === activeView.id">
+                <span v-if="hasOverride" class="page-base-view-mark" />
+                <span v-if="hasViewMenu" class="page-base-tab-menu"
+                  ><w-icon name="la:angle-down" size="12px"
+                /></span>
+              </template>
+            </div>
+            <div class="page-base-view page-base-views-more">
+              <w-icon name="la:ellipsis-h" size="16px" />
+              <span>{{ activeTable.views.length }}</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- What cannot be done here, said before anybody tries -->
@@ -345,6 +435,7 @@
             :can-edit="canEdit"
             :can-edit-structure="canEditStructure"
             @open-record="openRecord"
+            @edit-field="editField"
             @update-config="updateConfig" />
           <record-gantt
             v-else-if="activeView.type === `gantt`"
@@ -441,6 +532,8 @@ const { ctx } = useFieldContext(baseStore)
 
 const grid = ref(null)
 const controls = ref(null)
+const toolbar = ref(null)
+const viewMeasure = ref(null)
 const search = ref('')
 const searchOpen = ref(false)
 const searchInput = ref(null)
@@ -848,6 +941,179 @@ function deleteView(view) {
   setQuery({ view: null })
 }
 
+/** The open view's menu: there is one to offer when it can be changed, or reset for this reader. */
+const hasViewMenu = computed(() => canEditStructure.value || hasOverride.value)
+
+/** Alt+[ and Alt+] step through the table's views, wrapping round at either end. */
+function stepView(step) {
+  const views = activeTable.value?.views ?? []
+  const at = views.findIndex((v) => v.id === activeView.value?.id)
+  if (views.length > 1 && at >= 0) {
+    selectView(views[(at + step + views.length) % views.length].id)
+  }
+}
+
+// ----------------------------------------
+// Fitting the views into the toolbar
+// ----------------------------------------
+
+/*
+  The toolbar holds every view as a segment while there is room, and there is no second line to wrap
+  onto. Short of room, it gives way in this order: first the controls drop the words of those that
+  are off (`compactControls`), then the views fold into a "…" menu from the end, the open one never
+  -- it takes the last place shown when it would otherwise be folded. `fit.ids` is what is shown,
+  null for every view.
+
+  The views' widths come from a copy of the strip drawn out of sight (`viewMeasure`), since what is
+  drawn is only what fits. The controls' width with their words cannot be measured while they are
+  compact, so it is kept from the last time they were not, and moved by whatever has changed since:
+  a guess that is right unless a control was turned on or off in between, and that corrects itself
+  -- if it lets the words back in and they do not fit, they go again, and the width is known.
+*/
+const fit = ref({ ids: null, truncated: new Set() })
+const compactControls = ref(false)
+let controlsFull = 0
+let controlsCompact = null
+
+const shownViews = computed(() => {
+  const views = activeTable.value?.views ?? []
+  const ids = fit.value.ids
+  // -> The open view even before the next fit has caught up with picking it from the menu
+  return ids ? views.filter((v) => ids.has(v.id) || v.id === activeView.value?.id) : views
+})
+const foldedViews = computed(() => {
+  const shown = new Set(shownViews.value.map((v) => v.id))
+  return (activeTable.value?.views ?? []).filter((v) => !shown.has(v.id))
+})
+
+/** As wide as `.page-base-view-rename`: a view being renamed is drawn as the input. */
+const RENAME_WIDTH = 160
+
+function fitViews() {
+  const bar = toolbar.value
+  const measure = viewMeasure.value
+  const views = activeTable.value?.views
+  const strip = bar?.querySelector(':scope > .page-base-views')
+  if (!strip || !measure || !views) {
+    return
+  }
+  const barStyle = getComputedStyle(bar)
+  const gap = Number.parseFloat(barStyle.columnGap) || 0
+  const innerGap = Number.parseFloat(getComputedStyle(strip).columnGap) || 0
+
+  // -> What shares the strip's line: on a phone the controls have one of their own
+  const line = strip.getBoundingClientRect()
+  const middle = line.top + line.height / 2
+  const onLine = [...bar.children].filter((el) => {
+    const box = el.getBoundingClientRect()
+    return el !== measure.parentElement && box.top <= middle && box.bottom >= middle
+  })
+  let room =
+    bar.clientWidth -
+    Number.parseFloat(barStyle.paddingLeft) -
+    Number.parseFloat(barStyle.paddingRight) -
+    gap * (onLine.length - 1)
+  for (const el of onLine) {
+    if (el !== strip && !el.classList.contains('w-space')) {
+      room -= el.getBoundingClientRect().width
+    }
+  }
+
+  const widths = new Map()
+  const truncated = new Set()
+  for (const el of measure.children) {
+    const id = el.dataset.viewId
+    if (id) {
+      const width = el.getBoundingClientRect().width
+      widths.set(id, renaming.value?.id === id ? Math.max(width, RENAME_WIDTH) : width)
+      const name = el.querySelector('.page-base-view-name')
+      if (name.scrollWidth > name.clientWidth) {
+        truncated.add(id)
+      }
+    }
+  }
+  const moreWidth = measure.lastElementChild.getBoundingClientRect().width
+  const all =
+    views.reduce((sum, v) => sum + (widths.get(v.id) ?? 0), 0) + innerGap * (views.length - 1)
+
+  const controlsEl = controls.value?.$el
+  if (controlsEl && onLine.includes(controlsEl)) {
+    const now = controlsEl.getBoundingClientRect().width
+    if (!compactControls.value) {
+      controlsFull = now
+      if (all > room) {
+        compactControls.value = true
+        controlsCompact = null
+        nextTick(fitViews)
+        return
+      }
+    } else {
+      controlsCompact ??= now
+      const full = controlsFull + (now - controlsCompact)
+      if (all <= room - (full - now)) {
+        compactControls.value = false
+        nextTick(fitViews)
+        return
+      }
+    }
+  } else {
+    compactControls.value = false
+  }
+
+  let ids = null
+  if (all > room) {
+    const active = activeView.value?.id
+    ids = new Set([active])
+    let used = (widths.get(active) ?? 0) + innerGap + moreWidth
+    for (const view of views) {
+      if (view.id === active) {
+        continue
+      }
+      const width = (widths.get(view.id) ?? 0) + innerGap
+      if (used + width > room) {
+        break
+      }
+      used += width
+      ids.add(view.id)
+    }
+  }
+  const same = (a, b) => a === b || (a && b && a.size === b.size && [...a].every((x) => b.has(x)))
+  if (!same(ids, fit.value.ids) || !same(truncated, fit.value.truncated)) {
+    fit.value = { ids, truncated }
+  }
+}
+
+// -> Measured once the browser has laid out what changed, once a frame however much changed
+let fitFrame = 0
+function scheduleFit() {
+  cancelAnimationFrame(fitFrame)
+  fitFrame = requestAnimationFrame(fitViews)
+}
+
+const fitObserver = new ResizeObserver(scheduleFit)
+watch(
+  [toolbar, viewMeasure, () => controls.value?.$el],
+  (elements) => {
+    fitObserver.disconnect()
+    const [bar, measure, controlsEl] = elements
+    for (const el of [bar, measure, controlsEl, bar?.querySelector('.page-base-toolbar-end')]) {
+      if (el) {
+        fitObserver.observe(el)
+      }
+    }
+  },
+  { flush: 'post' }
+)
+// -> Not a change of size: which view is open, and whether one is being renamed, decide what is shown
+watch(
+  () => [activeView.value?.id, renaming.value?.kind === 'view' ? renaming.value.id : null],
+  () => nextTick(fitViews)
+)
+onBeforeUnmount(() => {
+  fitObserver.disconnect()
+  cancelAnimationFrame(fitFrame)
+})
+
 // ----------------------------------------
 // Fields
 // ----------------------------------------
@@ -971,7 +1237,16 @@ function onKeydown(event) {
     openSearch()
     return
   }
-  if (event.target.closest?.('input, textarea, [contenteditable], .record-grid-scroller')) {
+  if (event.target.closest?.('input, textarea, [contenteditable]')) {
+    return
+  }
+  // -> From the grid too: it takes no Alt shortcut of its own. `code`, since macOS types a quote with Alt+[
+  if (event.altKey && !mod && (event.code === 'BracketLeft' || event.code === 'BracketRight')) {
+    event.preventDefault()
+    stepView(event.code === 'BracketRight' ? 1 : -1)
+    return
+  }
+  if (event.target.closest?.('.record-grid-scroller')) {
     return
   }
   if (mod && event.key.toLowerCase() === 'z') {
@@ -1145,8 +1420,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     /* -> Its height is its own: the records below take what is left, never the other way round */
     flex: none;
     align-items: center;
-    flex-wrap: wrap;
+    /* -> One line: what does not fit is folded away by `fitViews`, not wrapped onto another */
+    flex-wrap: nowrap;
     gap: 6px;
+    /* -> What `fitViews` positions its out-of-sight copy of the views against */
+    position: relative;
     min-height: 48px;
     padding: 6px 8px;
     border-bottom: 1px solid var(--base-line);
@@ -1165,41 +1443,103 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     margin: 0 4px;
     background-color: rgba(128, 128, 128, 0.3);
   }
-  /* -> Drawn as a field, which is what it is: the one choice the rest of the bar depends on */
-  &-viewpicker {
+  &-toolbar > .record-view-controls,
+  &-toolbar-end {
+    flex: none;
+  }
+  &-toolbar-end {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* -- The views -- */
+
+  /*
+    Shrinks rather than overflowing the bar for the moment between a resize and the next fit, and
+    clips what is past its end then -- but not the open view's focus ring.
+  */
+  &-views {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+  }
+  &-view {
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 8px;
-    max-width: 280px;
+    gap: 6px;
     height: 32px;
     padding: 0 10px;
     border-radius: 6px;
-    box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.35);
     font-size: 0.85rem;
     font-weight: 600;
+    white-space: nowrap;
+    opacity: 0.7;
     cursor: pointer;
+    user-select: none;
 
     &:hover {
       background-color: rgba(128, 128, 128, 0.08);
+      opacity: 1;
+    }
+    &:focus-visible {
+      outline: 2px solid $primary;
+      outline-offset: -2px;
+    }
+    /* -> Drawn as a field, which is what it is: the one choice the rest of the bar depends on */
+    &.is-active {
+      box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.35);
+      opacity: 1;
+    }
+    /* -> Room for the open view's menu chevron, which brings its own padding */
+    &.is-active:has(.page-base-tab-menu) {
+      padding-inline-end: 6px;
     }
   }
-  &-viewpicker-name {
-    min-width: 0;
+  &-view-name {
+    max-width: 160px;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
-  &-viewpicker-mark {
+  &-view-mark {
     flex: none;
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background-color: $primary;
   }
-  &-viewpicker-rename {
-    width: 200px;
+  &-view-rename {
+    width: 160px;
     height: 32px;
+  }
+  &-views-more {
+    gap: 4px;
+    padding: 0 8px;
+  }
+  /*
+    Laid out to be measured and nothing else: never seen, never in the way of a click, and no wider
+    than nothing, so that a long list of views cannot give the page a sideways scroll. Its segments
+    keep their own widths regardless of what the box is: the strip inside it is as wide as they are,
+    which is the size `fitObserver` watches.
+  */
+  &-views-measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+
+    > .page-base-views {
+      width: max-content;
+    }
   }
   &-search {
     width: 220px;
@@ -1210,10 +1550,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   }
 
   /*
-    A phone: the picker, search and Add a Record on the first line, and the controls under them on a
+    A phone: the views, search and Add a Record on the first line, and the controls under them on a
     line of their own that scrolls sideways rather than wrapping into a third and fourth.
   */
   @media (max-width: $breakpoint-xs-max) {
+    &-toolbar {
+      flex-wrap: wrap;
+    }
     &-toolbar-sep {
       display: none;
     }

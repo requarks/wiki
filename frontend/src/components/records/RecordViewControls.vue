@@ -10,12 +10,10 @@
       size="13px"
       padding="4px 8px"
       icon="la:eye-slash"
-      :label="
-        hiddenCount
-          ? t('bases.view.hiddenFields', { count: hiddenCount }, hiddenCount)
-          : t('bases.view.fields')
-      "
+      :label="shown(fieldsLabel, hiddenCount > 0)"
+      :aria-label="fieldsLabel"
       :class="{ 'is-on': hiddenCount > 0 }">
+      <w-tooltip v-if="compact && hiddenCount < 1">{{ fieldsLabel }}</w-tooltip>
       <w-menu class="translucent-menu" anchor="bottom left" self="top left">
         <div class="record-view-panel" style="width: 300px">
           <w-input
@@ -69,8 +67,10 @@
       size="13px"
       padding="4px 8px"
       icon="la:filter"
-      :label="filterLabel"
+      :label="shown(filterLabel, activeFilters > 0)"
+      :aria-label="filterLabel"
       :class="{ 'is-on': activeFilters > 0 }">
+      <w-tooltip v-if="compact && activeFilters < 1">{{ filterLabel }}</w-tooltip>
       <!--
         Bound to its button like the other menus here -- a `v-model` would leave opening it to this
         component, and the button never did. Opened from code by `addCondition`, through `show()`.
@@ -179,8 +179,10 @@
       size="13px"
       padding="4px 8px"
       icon="la:layer-group"
-      :label="groupLabel"
+      :label="shown(groupLabel, config.groups.length > 0)"
+      :aria-label="groupLabel"
       :class="{ 'is-on': config.groups.length > 0 }">
+      <w-tooltip v-if="compact && config.groups.length < 1">{{ groupLabel }}</w-tooltip>
       <w-menu class="translucent-menu" anchor="bottom left" self="top left">
         <div class="record-view-panel" style="width: 380px">
           <div v-if="config.groups.length < 1" class="record-view-empty">
@@ -245,8 +247,10 @@
       size="13px"
       padding="4px 8px"
       icon="la:sort-amount-down"
-      :label="sortLabel"
+      :label="shown(sortLabel, config.sorts.length > 0)"
+      :aria-label="sortLabel"
       :class="{ 'is-on': config.sorts.length > 0 }">
+      <w-tooltip v-if="compact && config.sorts.length < 1">{{ sortLabel }}</w-tooltip>
       <w-menu class="translucent-menu" anchor="bottom left" self="top left">
         <div class="record-view-panel" style="width: 380px">
           <div v-if="config.sorts.length < 1" class="record-view-empty">
@@ -312,7 +316,9 @@
       size="13px"
       padding="4px 8px"
       icon="la:columns"
-      :label="t('bases.view.lanes', { name: fieldById(config.board.fieldId)?.name ?? '—' })">
+      :label="shown(lanesLabel, false)"
+      :aria-label="lanesLabel">
+      <w-tooltip v-if="compact">{{ lanesLabel }}</w-tooltip>
       <w-menu class="translucent-menu" anchor="bottom left" self="top left">
         <div class="record-view-panel" style="width: 320px">
           <w-select
@@ -355,7 +361,9 @@
       size="13px"
       padding="4px 8px"
       icon="la:calendar"
-      :label="t('bases.view.timeline')">
+      :label="shown(t('bases.view.timeline'), false)"
+      :aria-label="t('bases.view.timeline')">
+      <w-tooltip v-if="compact">{{ t('bases.view.timeline') }}</w-tooltip>
       <w-menu class="translucent-menu" anchor="bottom left" self="top left">
         <div class="record-view-panel" style="width: 320px">
           <w-select
@@ -476,6 +484,14 @@ const props = defineProps({
   config: {
     type: Object,
     required: true
+  },
+  /**
+   * Short of room: a control that is off is drawn as its icon alone, named in a tooltip. One that is
+   * on keeps its words, since they say what is being done to the records.
+   */
+  compact: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -558,6 +574,19 @@ const activeFilters = computed(() => props.config.filters.conditions.length)
   there is one, a count past that. A control that is on reads as a chip (see the stylesheet), so the
   toolbar says why a record is missing or where it went without opening anything.
 */
+/** A control's words, unless the bar is short of room and the control is off. */
+function shown(label, on) {
+  return props.compact && !on ? null : label
+}
+
+const fieldsLabel = computed(() =>
+  hiddenCount.value
+    ? t('bases.view.hiddenFields', { count: hiddenCount.value }, hiddenCount.value)
+    : t('bases.view.fields')
+)
+const lanesLabel = computed(() =>
+  t('bases.view.lanes', { name: fieldById(props.config.board.fieldId)?.name ?? '—' })
+)
 const filterLabel = computed(() => {
   const conditions = props.config.filters.conditions
   if (conditions.length === 1) {

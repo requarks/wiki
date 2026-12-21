@@ -47,16 +47,67 @@
           <span v-else class="record-board-lane-name">{{ lane.label }}</span>
           <span class="record-board-count">{{ lane.cards.length }}</span>
           <w-space />
+          <!--
+            The lane's menu. Moving a lane is moving its choice in the field's list, which is everybody's
+            order and so needs the structure, as editing the field does; removing its records needs no
+            more than editing them.
+          -->
           <button
             type="button"
             class="record-board-icon"
-            :aria-label="
-              lane.collapsed ? t('bases.board.expandLane') : t('bases.board.collapseLane')
-            "
-            @click.stop="toggleLane(lane)">
-            <w-icon
-              :name="lane.collapsed ? `la:expand-arrows-alt` : `la:compress-arrows-alt`"
-              size="14px" />
+            :aria-label="t('bases.board.laneMenu')"
+            @click.stop>
+            <w-icon name="la:ellipsis-h" size="14px" />
+            <w-menu
+              class="translucent-menu"
+              auto-close
+              anchor="bottom right"
+              self="top right"
+              content-class="base-menu">
+              <w-list dense style="min-width: 200px">
+                <w-item clickable @click="toggleLane(lane)">
+                  <w-item-section avatar
+                    ><w-icon
+                      :name="lane.collapsed ? `la:expand-arrows-alt` : `la:compress-arrows-alt`"
+                      size="16px"
+                  /></w-item-section>
+                  <w-item-section>{{
+                    lane.collapsed ? t('bases.board.expand') : t('bases.board.collapse')
+                  }}</w-item-section>
+                </w-item>
+                <template v-if="canEditStructure">
+                  <w-item clickable @click="emit('editField', laneField)">
+                    <w-item-section avatar><w-icon name="la:pen" size="16px" /></w-item-section>
+                    <w-item-section>{{ t('bases.field.edit') }}</w-item-section>
+                  </w-item>
+                  <w-item clickable :disabled="!neighbourOf(lane, -1)" @click="moveLane(lane, -1)">
+                    <w-item-section avatar
+                      ><w-icon name="la:arrow-left" size="16px"
+                    /></w-item-section>
+                    <w-item-section>{{ t('bases.board.moveLeft') }}</w-item-section>
+                  </w-item>
+                  <w-item clickable :disabled="!neighbourOf(lane, 1)" @click="moveLane(lane, 1)">
+                    <w-item-section avatar
+                      ><w-icon name="la:arrow-right" size="16px"
+                    /></w-item-section>
+                    <w-item-section>{{ t('bases.board.moveRight') }}</w-item-section>
+                  </w-item>
+                </template>
+                <template v-if="canEdit">
+                  <w-separator class="my-2" inset />
+                  <!-- -> `.base-menu-heading` is declared with the menus it heads, in `PageBase.vue` -->
+                  <div class="base-menu-heading">{{ t('bases.board.items') }}</div>
+                  <w-item clickable :disabled="lane.cards.length < 1" @click="removeAll(lane)">
+                    <w-item-section avatar
+                      ><w-icon name="la:trash" size="16px" color="negative"
+                    /></w-item-section>
+                    <w-item-section class="text-negative">{{
+                      t('bases.board.removeAll')
+                    }}</w-item-section>
+                  </w-item>
+                </template>
+              </w-list>
+            </w-menu>
           </button>
           <button
             v-if="canEdit && !lane.collapsed"
@@ -102,6 +153,27 @@
             </div>
           </template>
         </draggable>
+        <!--
+          The card being added: its title typed in place, and the record committed on Enter -- not
+          before, so a card abandoned empty leaves nothing behind in the base or its history. Outside
+          the draggable list, so Sortable never takes it for a card, and at the lane's foot, where an
+          unsorted lane puts the new record.
+        -->
+        <div v-if="draft?.laneKey === lane.key && !lane.collapsed" class="record-board-draft">
+          <div class="record-board-card is-draft" :class="{ 'is-invalid': draft.invalid }">
+            <input
+              :ref="focusDraft"
+              v-model="draft.text"
+              class="record-board-draft-input"
+              :placeholder="primaryField?.name"
+              :aria-label="`${t('bases.record.add')}: ${primaryField?.name ?? ''}`"
+              :aria-invalid="draft.invalid || undefined"
+              @input="draft.invalid = false"
+              @keydown.enter.prevent="onDraftEnter"
+              @keydown.escape.stop="cancelDraft"
+              @blur="saveDraft" />
+          </div>
+        </div>
       </div>
 
       <!-- A new lane is a new choice -->
@@ -120,7 +192,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import draggable from 'vuedraggable'
 
@@ -130,6 +202,7 @@ import {
   formatValue,
   isEmptyValue,
   mayGroupBoardBy,
+  parseText,
   positionAt,
   positionBetween,
   valueOf,
@@ -147,6 +220,7 @@ import {
   useFieldContext
 } from '@/composables/baseRecords'
 
+import { confirm } from '@/composables/dialog'
 import { useRecordSource } from '@/composables/recordSource'
 
 /**
@@ -185,7 +259,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['openRecord', 'updateConfig'])
+const emit = defineEmits(['openRecord', 'updateConfig', 'editField'])
 
 const { t } = useI18n()
 const source = useRecordSource()
@@ -307,6 +381,73 @@ function toggleLane(lane) {
   emit('updateConfig', { board: { ...props.config.board, collapsedLanes: [...set] } })
 }
 
+/**
+  The lane a lane would move past, `step` along: the nearest one that is a choice, since only a
+  single select's lanes have an order of their own -- a user's are by name, and the lane of records
+  with no value is always last. Lanes hidden for being empty are stepped over, so that a move is
+  always one that can be seen.
+*/
+function neighbourOf(lane, step) {
+  if (!lane.choice) {
+    return null
+  }
+  const shown = lanes.value
+  for (let i = shown.indexOf(lane) + step; i >= 0 && i < shown.length; i += step) {
+    if (shown[i].choice) {
+      return shown[i]
+    }
+  }
+  return null
+}
+
+/** Moves a lane's choice past its neighbour's in the field's list, which is the lanes' order. */
+function moveLane(lane, step) {
+  const target = neighbourOf(lane, step)
+  const field = laneField.value
+  if (!target || !field) {
+    return
+  }
+  const choices = field.options.choices.filter((c) => c.id !== lane.choice.id)
+  const at = choices.findIndex((c) => c.id === target.choice.id)
+  choices.splice(step < 0 ? at : at + 1, 0, lane.choice)
+  source.commit([
+    {
+      op: 'field.update',
+      tableId: props.table.id,
+      fieldId: field.id,
+      options: { ...field.options, choices }
+    }
+  ])
+}
+
+function laneName(lane) {
+  return lane.choice?.name ?? (lane.userId ? source.nameOf('user', lane.userId) : lane.label)
+}
+
+/**
+ * Deletes the lane's records -- the ones it shows, so a record the view filters out, or a search
+ * hides, is left alone -- once asked, naming how many. They go to the trash, as any record does.
+ */
+function removeAll(lane) {
+  const ids = lane.cards.map((r) => r.id)
+  if (ids.length < 1) {
+    return
+  }
+  confirm({
+    title: t('bases.board.removeAllTitle'),
+    cancel: true,
+    message: t(
+      'bases.board.removeAllMessage',
+      { count: ids.length, name: laneName(lane) },
+      ids.length
+    ),
+    color: 'negative',
+    okLabel: t('bases.board.removeAll')
+  }).onOk(() => {
+    source.commit([{ op: 'record.delete', tableId: props.table.id, recordIds: ids }])
+  })
+}
+
 /** A key for a card put at `index` among `cards`, between its new neighbours in the table's order. */
 function positionInLane(cards, index) {
   const before = cards[index - 1]?.position ?? null
@@ -348,23 +489,78 @@ function onChange(lane, event) {
   source.commit(ops)
 }
 
+/**
+ * The card being added, if any: the lane it goes in, the lane's value at the time, and the primary
+ * field's text so far. `invalid` once the text has been offered and the field could not read it -- a
+ * number or a date field as the primary one.
+ */
+const draft = ref(null)
+let draftEl = null
+
+/** Opens a card in `lane` with its title to type, rather than the record panel to fill in. */
 function addCard(lane) {
-  const order = source.recordsOf(props.table.id)
-  const cells = defaultCellsFor(props.table.fields, props.config)
-  if (lane.value !== null) {
-    cells[laneField.value.id] = lane.value
+  draft.value = { laneKey: lane.key, laneValue: lane.value, text: '', invalid: false }
+}
+
+/**
+ * Focuses the draft's input once, as it appears: a function ref is called on every render. After the
+ * render, not in the ref itself, which Vue calls while the new card is still outside the document --
+ * where `focus()` does nothing.
+ */
+function focusDraft(el) {
+  if (el && el !== draftEl) {
+    nextTick(() => el.focus())
   }
-  const id = newId()
+  draftEl = el
+}
+
+function cancelDraft() {
+  draft.value = null
+}
+
+function onDraftEnter(ev) {
+  // -> An IME's Enter picks a candidate; it does not finish the title
+  if (!ev.isComposing) {
+    saveDraft()
+  }
+}
+
+/**
+ * Commits the draft as a record, on Enter or as focus leaves it. Empty, it is dropped; text the
+ * primary field cannot read keeps the card open and marked rather than losing what was typed.
+ */
+function saveDraft() {
+  const current = draft.value
+  const field = primaryField.value
+  if (!current || !field) {
+    return
+  }
+  if (!current.text.trim()) {
+    draft.value = null
+    return
+  }
+  const value = parseText(field, current.text, ctx.value)
+  if (value === undefined) {
+    current.invalid = true
+    return
+  }
+  const cells = defaultCellsFor(props.table.fields, props.config)
+  if (current.laneValue !== null && laneField.value) {
+    cells[laneField.value.id] = current.laneValue
+  }
+  cells[field.id] = value
+  // -> Cleared first: committing re-renders the lane, and the input going away must not save twice
+  draft.value = null
+  const order = source.recordsOf(props.table.id)
   source.commit([
     {
       op: 'record.insert',
       tableId: props.table.id,
-      recordId: id,
+      recordId: newId(),
       position: positionAt(order, order.length - 1),
       cells
     }
   ])
-  emit('openRecord', id)
 }
 
 function addLane() {
@@ -503,30 +699,64 @@ function addStatusField() {
     overflow-y: auto;
   }
 
+  // -> A real border, so hover can colour it. Dark mode changes only the custom properties, never
+  //    the border colour itself: its selector outranks `:hover` and `.is-draft`, which would lose
   &-card {
-    padding: 10px 12px;
+    --card-edge: rgba(0, 0, 0, 0.08);
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+
+    padding: 9px 11px;
+    border: 1px solid var(--card-edge);
     border-radius: 6px;
     background-color: #fff;
-    box-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.1),
-      0 0 0 1px rgba(0, 0, 0, 0.04);
+    box-shadow: var(--card-shadow);
     cursor: pointer;
+    transition: border-color 0.12s var(--ease-standard);
 
     &:hover {
-      box-shadow:
-        0 2px 8px rgba(0, 0, 0, 0.12),
-        0 0 0 1px rgba($primary, 0.4);
+      border-color: var(--color-primary);
     }
     &.is-ghost {
       opacity: 0.4;
     }
 
     @at-root body.body--dark &, .w-dark-surface & {
+      --card-edge: rgba(255, 255, 255, 0.08);
+      --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+
       background-color: $dark-3;
-      box-shadow:
-        0 1px 2px rgba(0, 0, 0, 0.4),
-        0 0 0 1px rgba(255, 255, 255, 0.06);
     }
+  }
+  // -> The card being added follows the cards as one more of them: the list gives up the height it
+  //    keeps for a drop into an empty lane, and its padding below, while the draft stands under it
+  &-cards:has(+ .record-board-draft) {
+    min-height: 0;
+    padding-bottom: 0;
+  }
+  &-draft {
+    padding: 8px 8px 12px;
+  }
+  &-cards:empty + &-draft {
+    padding-top: 0;
+  }
+  &-card.is-draft {
+    border-color: var(--color-primary);
+    cursor: text;
+
+    &.is-invalid {
+      border-color: var(--color-negative);
+    }
+  }
+  &-draft-input {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 500;
+    font-size: 0.875rem;
   }
   &-card-title {
     font-weight: 500;
