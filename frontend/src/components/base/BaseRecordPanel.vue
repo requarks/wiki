@@ -289,6 +289,11 @@ const props = defineProps({
   config: {
     type: Object,
     default: null
+  },
+  /** A record just added: its primary field is focused on opening, to be typed into at once. */
+  autofocus: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -514,6 +519,14 @@ function onDocumentClick(event) {
 onMounted(() => {
   document.addEventListener('mousedown', onDocumentDown, true)
   document.addEventListener('click', onDocumentClick, true)
+  // -> The heading's input where it is one; any other primary field (a date, say) opens its editor
+  if (props.autofocus && record.value && primaryField.value) {
+    if (titleTyped.value) {
+      titleInput.value?.focus()
+    } else {
+      startEdit(primaryField.value)
+    }
+  }
 })
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentDown, true)

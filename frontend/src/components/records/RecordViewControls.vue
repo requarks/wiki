@@ -14,7 +14,7 @@
       :aria-label="fieldsLabel"
       :class="{ 'is-on': hiddenCount > 0 }">
       <w-tooltip v-if="compact && hiddenCount < 1">{{ fieldsLabel }}</w-tooltip>
-      <w-menu class="translucent-menu" anchor="bottom left" self="top left">
+      <w-menu ref="fieldsMenu" class="translucent-menu" anchor="bottom left" self="top left">
         <div class="record-view-panel" style="width: 300px">
           <w-input
             v-model="fieldSearch"
@@ -35,7 +35,20 @@
                 @update:model-value="setHidden(field.id, !$event)" />
             </label>
           </div>
-          <div class="record-view-footer justify-between">
+          <div class="record-view-footer">
+            <!-- -> The fields themselves, for whoever may change them: the tab menu's Manage Fields -->
+            <w-btn
+              v-if="source.rights.canEditStructure"
+              flat
+              dense
+              round
+              size="13px"
+              icon="la:pen"
+              :aria-label="t('bases.field.manage')"
+              @click="manageFields">
+              <w-tooltip>{{ t('bases.field.manage') }}</w-tooltip>
+            </w-btn>
+            <w-space />
             <w-btn
               flat
               dense
@@ -44,6 +57,7 @@
               padding="4px 8px"
               :label="t('bases.view.hideAll')"
               @click="setAllHidden(true)" />
+            <w-separator vertical class="my-1" />
             <w-btn
               flat
               dense
@@ -469,7 +483,8 @@ import { useRecordSource } from '@/composables/recordSource'
  * grid's rows are).
  *
  * Each emits `updateConfig` with the part of the configuration that changed. Whether that is the view
- * everybody sees or this reader's own adjustment is the page's decision (`PageBase.vue`).
+ * everybody sees or this reader's own adjustment is the page's decision (`PageBase.vue`). The Fields
+ * menu also emits `manageFields`, for the page to open the table's Manage Fields dialog.
  */
 
 const props = defineProps({
@@ -495,12 +510,13 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['updateConfig'])
+const emit = defineEmits(['updateConfig', 'manageFields'])
 
 const { t } = useI18n()
 const source = useRecordSource()
 const dark = useDark()
 
+const fieldsMenu = ref(null)
 const filterMenu = ref(null)
 const fieldSearch = ref('')
 
@@ -525,6 +541,12 @@ const filteredFields = computed(() => {
   const needle = fieldSearch.value.trim().toLowerCase()
   return props.table.fields.filter((f) => !needle || f.name.toLowerCase().includes(needle))
 })
+
+/** Out of the way first: the dialog opens over the page, not over this menu. */
+function manageFields() {
+  fieldsMenu.value?.hide()
+  emit('manageFields')
+}
 
 const hiddenCount = computed(
   () => props.config.fields.filter((e) => e.hidden && fieldsById.value.has(e.id)).length

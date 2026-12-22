@@ -36,7 +36,7 @@ The constraints this is written against:
 **Goals (the first release)**
 
 - A new page kind, created from New Page → **Base**, edited in place by everyone with `write:pages`
-  on it, live, with presence (who is here, which cell each person has selected).
+  on it, live, with presence (who is here).
 - **Tabs**: several tables in one base, which can be added, renamed, reordered, coloured, duplicated
   and deleted (deleted tabs can be restored).
 - **Field types**: text, long text, markdown, number, checkbox, date, single select, multiple select, labels,
@@ -220,13 +220,12 @@ see each other's work:
   broadcast. That is tens of milliseconds on the same instance, plus one NOTIFY hop on the other
   replica. A Yjs update between instances takes the same relay path, so the difference is the commit,
   which is small.
-- **Cursors, selections, who is in which tab, and what someone is typing** travel over awareness.
-  That is just as instant as it is in a live note ([§6.4](#64-presence)). A cell's committed value
-  changes when its editor closes, but the characters show up in other people's grids as they are
-  typed, as a preview.
+- **Who is here** travels over awareness, just as instantly as in a live note
+  ([§6.4](#64-presence)). A cell's value changes for everyone else when its editor closes and the
+  commit lands; what someone is typing is not shown as they type it.
 - **The one thing a CRDT would do better** is two people typing into the *same* cell at the same moment
-  and having their characters interleave. Here the later commit wins. Since the preview marks the cell
-  as "Alex is editing", this is rare in practice, and it is the same trade Airtable makes.
+  and having their characters interleave. Here the later commit wins, which is the same trade Airtable
+  makes.
 
 ---
 
@@ -380,18 +379,14 @@ without corrupting anyone's copy, which it cannot do for a live note.
 
 ### 6.4 Presence
 
-Awareness carries `{ user: { id, name, color, avatar }, tableId, viewId, selection }`, where
-`selection` is a cell `{ recordId, fieldId }` or a range. The grid draws other people's selections as
-coloured cell borders with their name on hover, and the tab bar shows avatars on the tab each person
-is in. A reader (read-only connection) shares their presence so editors can see who is watching.
-Guests share none, as in live notes.
+Awareness carries `{ user: { id, name, color, hasAvatar } }` and nothing else. The base's header
+shows everybody else who has it open, one avatar per person however many tabs they have, up to six and
+then a count. A reader (read-only connection) shares their presence so editors can see who is
+watching. Guests share none, as in live notes.
 
-**Typing previews.** While a cell editor is open, awareness also carries
-`editing: { recordId, fieldId, draft }`, the uncommitted text, throttled to about 10 updates a second
-and capped at 1,000 characters. Other people's grids draw the draft in that cell, in the typist's
-colour, marked as being edited. The draft is never stored and never validated. It disappears when the
-editor closes, and the committed value then arrives as an ordinary change. This is what makes text
-entry feel live, as in a live note, without committing per keystroke.
+Where each person is — their table, their selected cell, what they are typing — is deliberately not
+shared: drawn on the tabs, the grid's cells and the board's cards it proved more distracting than
+useful.
 
 ### 6.5 Undo and redo
 
@@ -1155,7 +1150,7 @@ dialog, dark mode).
 **Built**
 
 - Storage, the commit path, the change log, and the REST API (§4, §6.2, §12.6 without MCP).
-- The live room: changes, presence with cell selections and typing previews, gap fill, reload on refusal.
+- The live room: changes, presence, gap fill, reload on refusal.
 - Every field type in §5, conversions with the loss counted before they are made, removed choices
   cleared from cells.
 - Grid, board and timeline (§8), with sorting, filtering, grouping, summaries, hidden and resized and

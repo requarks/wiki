@@ -248,9 +248,6 @@ import { useRecordSource } from '@/composables/recordSource'
  * grid's cursor goes next (Enter down, Tab right), and choices to add to the field in the same change.
  * Nothing is validated here beyond parsing what was typed: the server normalizes every value, and the
  * grid shows what it stored.
- *
- * Emits `draft` with the text as it is typed, which the grid shares with everybody else as a preview
- * of the cell being edited (`dev/specs/bases.md` §6.4).
  */
 
 const props = defineProps({
@@ -284,7 +281,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['commit', 'cancel', 'draft'])
+const emit = defineEmits(['commit', 'cancel'])
 
 const { t } = useI18n()
 const source = useRecordSource()
@@ -324,7 +321,6 @@ const text = ref(initialTextOf())
 
 function onTextInput(event) {
   text.value = event.target.value
-  emit('draft', text.value)
 }
 
 /** What was typed, as a value of the field. */
@@ -493,7 +489,6 @@ const filteredOptions = computed(() => {
 function onQueryInput(event) {
   query.value = event.target.value
   activeIndex.value = 0
-  emit('draft', query.value)
 }
 
 function toggle(key) {
@@ -708,9 +703,6 @@ onMounted(() => {
     // -> Typed over the cell: the caret after what was typed, not the whole text selected
     if (el?.setSelectionRange && props.initialText === null && isLineInput.value) {
       el.select()
-    }
-    if (props.initialText) {
-      emit('draft', props.initialText)
     }
   })
 })

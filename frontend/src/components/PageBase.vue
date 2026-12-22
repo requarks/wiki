@@ -82,14 +82,6 @@
               @keydown.escape.stop="renaming = null"
               @blur="finishRename" />
             <span v-else class="page-base-tab-name">{{ table.name }}</span>
-            <w-avatar
-              v-for="peer of peersIn(table.id)"
-              :key="peer.user.id"
-              size="16px"
-              class="page-base-tab-peer"
-              :style="{ backgroundColor: peer.user.color }">
-              {{ (peer.user.name || '?')[0].toUpperCase() }}
-            </w-avatar>
             <button
               v-if="canEditStructure"
               type="button"
@@ -102,6 +94,10 @@
                   <w-item clickable @click="startRenameTable(table)">
                     <w-item-section avatar><w-icon name="la:pen" size="16px" /></w-item-section>
                     <w-item-section>{{ t('bases.table.rename') }}</w-item-section>
+                  </w-item>
+                  <w-item clickable @click="manageFields(table)">
+                    <w-item-section avatar><w-icon name="la:th-list" size="16px" /></w-item-section>
+                    <w-item-section>{{ t('bases.field.manage') }}</w-item-section>
                   </w-item>
                   <w-item>
                     <w-item-section avatar><w-icon name="la:palette" size="16px" /></w-item-section>
@@ -319,7 +315,8 @@
           :view="activeView"
           :config="effectiveConfig"
           :compact="compactControls"
-          @update-config="updateConfig" />
+          @update-config="updateConfig"
+          @manage-fields="manageFields(activeTable)" />
         <w-space />
         <!-- -> One piece, so that `fitViews` sees search open or close as the bar's own width changing -->
         <div class="page-base-toolbar-end">
@@ -455,6 +452,7 @@
           :table-id="activeTable.id"
           :record-id="openRecordId"
           :config="effectiveConfig"
+          :autofocus="openRecordId === addedRecordId"
           @close="closeRecord" />
         <base-history-panel
           v-else-if="panel === `history`"
@@ -601,12 +599,17 @@ function selectView(id) {
   setQuery({ view: id, record: null })
 }
 
+/** The record just added from the toolbar, whose panel opens ready to name it. */
+const addedRecordId = ref(null)
+
 function openRecord(id) {
   panel.value = null
+  addedRecordId.value = null
   setQuery({ table: activeTableId.value, record: id })
 }
 
 function closeRecord() {
+  addedRecordId.value = null
   setQuery({ record: null })
 }
 
@@ -622,18 +625,6 @@ watch(activeTableId, (id) => {
     baseStore.ensureTable(id)
   }
 })
-
-watch([activeTableId, activeView], () => {
-  baseStore.setPresence({
-    tableId: activeTableId.value,
-    viewId: activeView.value?.id ?? null,
-    selection: null
-  })
-})
-
-function peersIn(tableId) {
-  return baseStore.peopleIn(tableId).slice(0, 3)
-}
 
 // ----------------------------------------
 // Opening
@@ -1119,6 +1110,9 @@ onBeforeUnmount(() => {
 // ----------------------------------------
 
 const FieldDialog = defineAsyncComponent(() => import('@/components/records/FieldDialog.vue'))
+const ManageFieldsDialog = defineAsyncComponent(
+  () => import('@/components/records/ManageFieldsDialog.vue')
+)
 
 function addField({ after = null } = {}) {
   const table = activeTable.value
@@ -1147,6 +1141,19 @@ function editField(field) {
   dialog({
     component: FieldDialog,
     componentProps: { tableId: activeTable.value.id, field, source: baseStore }
+  })
+}
+
+/**
+ * Every field of a table, in one dialog: there is no other way to them for a table read only as a
+ * board or a timeline. Any table's, from its tab: its records are loaded first, which the warnings of
+ * a change of type or of a select's choices count.
+ */
+function manageFields(table) {
+  baseStore.ensureTable(table.id)
+  dialog({
+    component: ManageFieldsDialog,
+    componentProps: { tableId: table.id, source: baseStore }
   })
 }
 
@@ -1188,6 +1195,7 @@ function addRecord() {
     }
   ])
   openRecord(id)
+  addedRecordId.value = id
 }
 
 // ----------------------------------------
@@ -1349,10 +1357,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  &-tab-peer {
-    color: #fff;
-    font-size: 0.55rem;
   }
   &-tab-menu {
     display: inline-flex;

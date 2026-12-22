@@ -240,7 +240,7 @@ const { canDuplicate, canRename, canDelete, duplicatePage, renamePage, deletePag
 
 const canEdit = computed(() => baseStore.rights.canEdit)
 /** Who else is here, one face per person. */
-const people = computed(() => baseStore.peopleIn())
+const people = computed(() => baseStore.people)
 
 // -> What Edit on any other page asks: `write:pages` here, which the page's save checks
 const mayWritePage = computed(() => userStore.pagePermissions.includes('write:pages'))

@@ -116,6 +116,7 @@
             :aria-label="t('bases.record.add')"
             @click.stop="addCard(lane)">
             <w-icon name="la:plus" size="14px" />
+            <w-tooltip>{{ t('bases.record.add') }}</w-tooltip>
           </button>
         </div>
         <draggable
@@ -140,15 +141,6 @@
                   <div class="record-board-card-label">{{ field.name }}</div>
                   <record-cell :field="field" :value="valueOf(field, element)" :links="false" />
                 </template>
-              </div>
-              <div v-if="peersOn(element.id).length" class="record-board-card-peers">
-                <span
-                  v-for="peer of peersOn(element.id)"
-                  :key="peer.clientId"
-                  class="record-board-card-peer"
-                  :style="{ backgroundColor: peer.user.color }"
-                  >{{ peer.user.name }}</span
-                >
               </div>
             </div>
           </template>
@@ -363,12 +355,6 @@ function titleOf(record) {
   const field = primaryField.value
   const text = field ? formatValue(field, record.cells[field.id], ctx.value) : ''
   return text || t('bases.record.untitled')
-}
-
-function peersOn(recordId) {
-  return source.peers.filter(
-    (p) => p.tableId === props.table.id && p.selection?.recordId === recordId
-  )
 }
 
 function toggleLane(lane) {
@@ -679,7 +665,7 @@ function addStatusField() {
   }
   &-icon {
     display: inline-flex;
-    padding: 3px;
+    padding: 3px 8px;
     border-radius: 4px;
     opacity: 0.5;
     cursor: pointer;
@@ -779,18 +765,6 @@ function addStatusField() {
     margin-bottom: 2px;
     opacity: 0.55;
     font-size: 0.7rem;
-  }
-  &-card-peers {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 6px;
-  }
-  &-card-peer {
-    padding: 0 6px;
-    border-radius: 8px;
-    color: #fff;
-    font-size: 0.65rem;
   }
 
   &-new {

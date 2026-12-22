@@ -15,7 +15,6 @@ import { inject, provide } from 'vue'
  * - `undo()`, `redo()`, `revert(ops)`
  * - `users`, `pages`, `nameOf(kind, id)`, `requestNames({ users, pages })` — how references are named,
  *   a page the reader may not open as "restricted"
- * - `peers`, `setPresence(fields)` — who else is here, and where this reader is
  * - `rights` — `{ canEdit, canEditStructure, canManage, canReadHistory }`
  */
 const RECORD_SOURCE = Symbol('recordSource')

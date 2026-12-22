@@ -303,18 +303,13 @@
               :key="field.id"
               class="record-grid-cell"
               :class="cellClass(rows[vrow.index], field, ci)"
-              :style="cellStyle(ci, peerAt(rows[vrow.index].record.id, field.id))"
+              :style="cellStyle(ci)"
               role="gridcell"
               @mousedown="onCellDown($event, rows[vrow.index], ci)"
               @mouseenter="onCellEnter($event, rows[vrow.index], ci)"
               @dblclick="startEdit()">
-              <span
-                v-if="draftAt(rows[vrow.index].record.id, field.id) !== null"
-                class="record-grid-draft"
-                >{{ draftAt(rows[vrow.index].record.id, field.id) }}</span
-              >
               <button
-                v-else-if="field.type === `checkbox`"
+                v-if="field.type === `checkbox`"
                 type="button"
                 class="record-grid-checkbox"
                 :class="{ 'is-checked': rows[vrow.index].record.cells[field.id] === true }"
@@ -332,9 +327,6 @@
                 :field="field"
                 :value="valueOf(field, rows[vrow.index].record)"
                 :links="isActiveCell(rows[vrow.index], field.id)" />
-              <span v-if="peerAt(rows[vrow.index].record.id, field.id)" class="record-grid-peer">{{
-                peerAt(rows[vrow.index].record.id, field.id).user.name
-              }}</span>
             </div>
             <!--
               Deleting the row, under the header's + and shown on hover: the one other way was the
@@ -367,8 +359,7 @@
             :can-add-choices="canEditStructure"
             :suggestions="labelSuggestions(editing.field)"
             @commit="onEditorCommit"
-            @cancel="stopEdit"
-            @draft="onDraft" />
+            @cancel="stopEdit" />
         </div>
 
         <!-- Where a row dragged by its grip would land -->
@@ -618,14 +609,11 @@ const totalWidth = computed(() => {
   return end + (props.canEditStructure || props.canEdit ? 48 : 0) + 80
 })
 
-function cellStyle(ci, peer = null) {
+function cellStyle(ci) {
   const field = fields.value[ci]
   const style = { width: `${widthOf(field)}px` }
   if (ci < frozenCount.value) {
     style.left = `${offsets.value[ci]}px`
-  }
-  if (peer) {
-    style['--peer-color'] = peer.user.color
   }
   return style
 }
@@ -844,7 +832,6 @@ function cellClass(row, field, ci) {
     'is-active': isActiveCell(row, field.id),
     'is-in-range': inRange,
     'is-readonly': !props.canEdit || isComputedType(field.type),
-    'has-peer': Boolean(peerAt(row.record.id, field.id)),
     'is-col-hover': hoverFieldId.value === field.id
   }
 }
@@ -860,12 +847,6 @@ function select(rowKey, fieldId, { extend = false } = {}) {
   if (leavingRow && held.value && !editing.value) {
     held.value = null
   }
-  const row = rows.value[rowIndexByKey.value.get(rowKey)]
-  source.setPresence({
-    tableId: props.table.id,
-    viewId: props.view.id,
-    selection: row?.record ? { recordId: row.record.id, fieldId } : null
-  })
 }
 
 function onCellDown(event, row, ci) {
@@ -1087,34 +1068,8 @@ function startEdit(initialText = null) {
   scrollToActive()
 }
 
-let draftTimer = null
-let lastDraft = null
-
-function onDraft(text) {
-  lastDraft = text
-  if (draftTimer) {
-    return
-  }
-  draftTimer = setTimeout(() => {
-    draftTimer = null
-    if (editing.value) {
-      source.setPresence({
-        editing: {
-          tableId: props.table.id,
-          recordId: editing.value.recordId,
-          fieldId: editing.value.field.id,
-          draft: String(lastDraft ?? '').slice(0, 1000)
-        }
-      })
-    }
-  }, 100)
-}
-
 function stopEdit() {
   editing.value = null
-  clearTimeout(draftTimer)
-  draftTimer = null
-  source.setPresence({ editing: null })
   nextTick(() => scroller.value?.focus({ preventScroll: true }))
 }
 
@@ -1195,39 +1150,6 @@ function labelSuggestions(field) {
 }
 
 // ----------------------------------------
-// Presence
-// ----------------------------------------
-
-/** Who else has this cell selected, for its border in their colour. */
-const peerCells = computed(() => {
-  const map = new Map()
-  for (const peer of source.peers) {
-    if (peer.tableId === props.table.id && peer.selection) {
-      map.set(`${peer.selection.recordId}:${peer.selection.fieldId}`, peer)
-    }
-  }
-  return map
-})
-
-const peerDrafts = computed(() => {
-  const map = new Map()
-  for (const peer of source.peers) {
-    if (peer.editing?.tableId === props.table.id) {
-      map.set(`${peer.editing.recordId}:${peer.editing.fieldId}`, peer.editing.draft)
-    }
-  }
-  return map
-})
-
-function peerAt(recordId, fieldId) {
-  return peerCells.value.get(`${recordId}:${fieldId}`) ?? null
-}
-
-function draftAt(recordId, fieldId) {
-  return peerDrafts.value.get(`${recordId}:${fieldId}`) ?? null
-}
-
-// ----------------------------------------
 // Records
 // ----------------------------------------
 
@@ -1253,6 +1175,8 @@ function addRecord(groupValues = {}) {
     if (row) {
       select(row.key, fields.value[0].id)
       scrollToActive()
+      // -> Typing goes to the new cell: focus left on the button clicked would never reach `onKeydown`
+      scroller.value?.focus({ preventScroll: true })
     }
   })
 }
@@ -1789,7 +1713,6 @@ watch(
 
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentDown, true)
-  clearTimeout(draftTimer)
   cancelReorder?.()
 })
 </script>
@@ -2106,9 +2029,6 @@ onBeforeUnmount(() => {
     &.is-active {
       box-shadow: inset 0 0 0 2px $primary;
     }
-    &.has-peer:not(.is-active) {
-      box-shadow: inset 0 0 0 2px var(--peer-color);
-    }
   }
   .is-medium &-cell,
   .is-tall &-cell {
@@ -2121,25 +2041,6 @@ onBeforeUnmount(() => {
     }
   }
 
-  &-peer {
-    position: absolute;
-    top: 0;
-    right: 0;
-    padding: 0 4px;
-    border-bottom-left-radius: 3px;
-    background-color: var(--peer-color);
-    color: #fff;
-    font-size: 0.6rem;
-    line-height: 13px;
-    pointer-events: none;
-  }
-  &-draft {
-    color: rgba(128, 128, 128, 1);
-    font-style: italic;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
 
   /*
     The rows' delete buttons, in a column of their own under the header's +. Out of sight until the

@@ -139,31 +139,23 @@ export const useBaseStore = defineStore('base', {
     users: {},
     /** pageId -> `{ status, title, path, locale, icon }`, as far as resolved. */
     pages: {},
-    /**
-     * Every other browser tab with the base open: `{ clientId, user, tableId, viewId, selection,
-     * editing }`. Per tab, which is what a selection or a draft belongs to; `peopleIn` is per person.
-     */
+    /** Every other browser tab with the base open: `{ clientId, user }`. `people` is per person. */
     peers: []
   }),
   getters: {
     tableById: (state) => (id) => state.tables.find((t) => t.id === id) ?? null,
     isLoaded: (state) => (tableId) => state.loadedTables.includes(tableId),
     /**
-     * Who else has the base open -- or a table of it, given one: one entry per person rather than per
-     * tab, which is what the header and the table tabs show. Two tabs are still one face, and the
-     * reader's own other tabs are not somebody else.
+     * Who else has the base open: one entry per person rather than per tab, which is what the header
+     * shows. Two tabs are still one face, and the reader's own other tabs are not somebody else.
      */
-    peopleIn:
-      (state) =>
-      (tableId = null) => {
-        const self = useUserStore().id
-        return uniqBy(
-          state.peers.filter(
-            (peer) => peer.user.id !== self && (tableId === null || peer.tableId === tableId)
-          ),
-          (peer) => peer.user.id
-        )
-      }
+    people: (state) => {
+      const self = useUserStore().id
+      return uniqBy(
+        state.peers.filter((peer) => peer.user.id !== self),
+        (peer) => peer.user.id
+      )
+    }
   },
   actions: {
     // ----------------------------------------
@@ -846,8 +838,8 @@ export const useBaseStore = defineStore('base', {
       internal.doc = new Y.Doc()
       internal.awareness = new awarenessProtocol.Awareness(internal.doc)
       /*
-        The whole state at once: `setLocalStateField` does nothing while the state is null, which is
-        what a guest's stays -- a guest shares no presence, and every field set later is dropped too.
+        The whole state at once, and all of it: who this is, for everybody else's header. A guest's
+        stays null -- a guest shares no presence.
       */
       internal.awareness.setLocalState(
         userStore.authenticated
@@ -912,16 +904,6 @@ export const useBaseStore = defineStore('base', {
       this.send([...bytes, ...update])
     },
 
-    /** Where this person is in the base, for everybody else's screen. */
-    setPresence(fields) {
-      if (!internal.awareness || !useUserStore().authenticated) {
-        return
-      }
-      for (const [key, value] of Object.entries(fields)) {
-        internal.awareness.setLocalStateField(key, value)
-      }
-    },
-
     refreshPeers() {
       if (!internal.awareness) {
         return
@@ -932,14 +914,7 @@ export const useBaseStore = defineStore('base', {
         if (clientId === own || !state?.user) {
           continue
         }
-        peers.push({
-          clientId,
-          user: state.user,
-          tableId: state.tableId ?? null,
-          viewId: state.viewId ?? null,
-          selection: state.selection ?? null,
-          editing: state.editing ?? null
-        })
+        peers.push({ clientId, user: state.user })
       }
       this.peers = peers
     },
