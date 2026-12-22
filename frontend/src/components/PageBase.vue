@@ -84,7 +84,7 @@
             <span v-else class="page-base-tab-name">{{ table.name }}</span>
             <w-avatar
               v-for="peer of peersIn(table.id)"
-              :key="peer.clientId"
+              :key="peer.user.id"
               size="16px"
               class="page-base-tab-peer"
               :style="{ backgroundColor: peer.user.color }">
@@ -632,7 +632,7 @@ watch([activeTableId, activeView], () => {
 })
 
 function peersIn(tableId) {
-  return baseStore.peers.filter((p) => p.tableId === tableId).slice(0, 3)
+  return baseStore.peopleIn(tableId).slice(0, 3)
 }
 
 // ----------------------------------------

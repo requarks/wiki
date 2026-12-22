@@ -35,8 +35,8 @@
       <!-- Who is here, and whether it is live -->
       <div class="base-page-header-presence">
         <w-avatar
-          v-for="peer of baseStore.peers.slice(0, 6)"
-          :key="peer.clientId"
+          v-for="peer of people.slice(0, 6)"
+          :key="peer.user.id"
           size="26px"
           class="base-page-header-peer"
           :style="{ backgroundColor: peer.user.color }">
@@ -44,9 +44,7 @@
           <template v-else>{{ (peer.user.name || '?')[0].toUpperCase() }}</template>
           <w-tooltip>{{ peer.user.name }}</w-tooltip>
         </w-avatar>
-        <span v-if="baseStore.peers.length > 6" class="base-page-header-more"
-          >+{{ baseStore.peers.length - 6 }}</span
-        >
+        <span v-if="people.length > 6" class="base-page-header-more">+{{ people.length - 6 }}</span>
       </div>
       <div class="base-page-header-status" :class="`is-${statusKey}`">
         <span class="base-page-header-dot" />
@@ -241,6 +239,8 @@ const { canDuplicate, canRename, canDelete, duplicatePage, renamePage, deletePag
   usePageActions()
 
 const canEdit = computed(() => baseStore.rights.canEdit)
+/** Who else is here, one face per person. */
+const people = computed(() => baseStore.peopleIn())
 
 // -> What Edit on any other page asks: `write:pages` here, which the page's save checks
 const mayWritePage = computed(() => userStore.pagePermissions.includes('write:pages'))

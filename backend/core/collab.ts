@@ -605,8 +605,19 @@ export default {
         // -> Remember whose cursors these are, so that a disconnect can retract exactly them
         const owner = room.conns.get(origin as WebSocket)
         if (owner) {
-          for (const clientId of added) {
-            owner.clients.add(clientId)
+          /*
+            `updated` too: a client that reconnects keeps its id, and the server still holds that id's
+            clock, so its state comes back as updated rather than added. Taken from any other socket
+            still holding it -- one not yet found dead -- whose close would otherwise retract it from
+            under the live one.
+          */
+          for (const clientId of [...added, ...updated]) {
+            if (!owner.clients.has(clientId)) {
+              for (const other of room.conns.values()) {
+                other.clients.delete(clientId)
+              }
+              owner.clients.add(clientId)
+            }
           }
           for (const clientId of removed) {
             owner.clients.delete(clientId)
