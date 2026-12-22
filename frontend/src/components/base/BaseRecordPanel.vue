@@ -112,11 +112,10 @@
           class="base-record-column"
           :class="`is-${column.key}`">
           <div
-            v-for="(field, index) of column.fields"
+            v-for="field of column.fields"
             :key="field.id"
             class="base-pane-field"
             :class="{
-              'is-system-start': field.system && index > 0 && !column.fields[index - 1].system,
               'is-checkbox': field.type === `checkbox`,
               'is-multiline': field.type === `longText` || field.type === `markdown`
             }">
@@ -139,18 +138,6 @@
               <div v-if="field.type === `markdown`" class="base-pane-hint">
                 <w-icon name="la:markdown" size="14px" />{{ t('bases.record.markdownHint') }}
               </div>
-            </div>
-            <!-- Who made or last changed the record, and when, under it -->
-            <div v-else-if="field.system" class="base-pane-value base-pane-stamp">
-              <record-cell
-                v-if="!isEmptyValue(valueOf(field, record))"
-                :field="field"
-                :value="valueOf(field, record)"
-                multiline />
-              <span v-else class="opacity-40">—</span>
-              <span class="base-pane-stamp-time">{{
-                formatValue(field.time, valueOf(field.time, record), ctx)
-              }}</span>
             </div>
             <!-- A checkbox is ticked in place -->
             <div v-else-if="field.type === `checkbox`" class="base-pane-check">
@@ -178,6 +165,32 @@
                 t('bases.record.emptyEditable')
               }}</span>
               <span v-else class="opacity-40">—</span>
+            </div>
+          </div>
+          <!-- Who made the record and who changed it last, each with when, at the column's foot -->
+          <div v-if="column.key === `side`" class="base-record-stamps">
+            <div v-for="stamp of stamps" :key="stamp.key" class="base-record-stamp">
+              <record-user-avatar v-if="stamp.userId" :id="stamp.userId" size="32px" />
+              <w-avatar v-else size="32px" icon="la:user" class="base-record-stamp-nobody" />
+              <div class="base-record-stamp-text">
+                <div
+                  class="base-record-stamp-name"
+                  :class="{ 'is-inactive': stamp.userId && !userActive(stamp.userId) }">
+                  {{
+                    stamp.userId
+                      ? baseStore.nameOf('user', stamp.userId)
+                      : t('bases.history.someone')
+                  }}
+                </div>
+                <div class="base-record-stamp-when">
+                  <w-icon :name="stamp.icon" size="13px" />
+                  <span>{{ stamp.label }}</span>
+                  <span v-if="stamp.at" class="base-record-stamp-dot">·</span>
+                  <time v-if="stamp.at" :datetime="stamp.at" :title="when(stamp.at)">{{
+                    stamp.time
+                  }}</time>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -245,6 +258,7 @@ import {
 import BaseChangeLines from './BaseChangeLines.vue'
 import RecordCell from '@/components/records/RecordCell.vue'
 import RecordCellEditor from '@/components/records/RecordCellEditor.vue'
+import RecordUserAvatar from '@/components/records/RecordUserAvatar.vue'
 
 import { notify } from '@/composables/notify'
 import { FIELD_TYPE_ICONS, useFieldContext } from '@/composables/baseRecords'
@@ -310,35 +324,58 @@ const MAIN_COLUMN_TYPES = ['text', 'longText', 'markdown', 'url']
 
 /**
  * Who made the record and when, and who changed it last and when: at the foot of the side column for
- * every record, whether or not the table has fields for them, each as its author with the moment
- * under it. Read off the record itself, as those field types are (`valueOf`), so a definition made up
- * here draws them; a field of one of these types that the table does have is left out, rather than
- * shown twice under two names.
+ * every record, whether or not the table has fields for them, each as its author's avatar and name
+ * with the moment under it. Read off the record itself rather than through fields; a field of one of
+ * these types that the table does have is left out of the columns, rather than shown twice.
  */
 const SYSTEM_FIELD_TYPES = ['createdBy', 'createdTime', 'updatedBy', 'updatedTime']
 
-function systemField(type) {
-  return { id: `system:${type}`, name: t(`bases.types.${type}`), type, options: {}, system: true }
+const TIME_FIELDS = {
+  created: { id: 'system:createdTime', type: 'createdTime', options: {} },
+  updated: { id: 'system:updatedTime', type: 'updatedTime', options: {} }
 }
 
-const systemFields = computed(() => [
-  { ...systemField('createdBy'), time: systemField('createdTime') },
-  { ...systemField('updatedBy'), time: systemField('updatedTime') }
-])
+const stamps = computed(() => {
+  const r = record.value
+  if (!r) {
+    return []
+  }
+  return [
+    {
+      key: 'created',
+      icon: 'la:calendar-plus',
+      label: t('bases.record.stampCreated'),
+      userId: r.createdBy,
+      at: r.createdAt
+    },
+    {
+      key: 'updated',
+      icon: 'la:calendar-check',
+      label: t('bases.record.stampUpdated'),
+      userId: r.updatedBy,
+      at: r.updatedAt
+    }
+  ].map((stamp) => ({
+    ...stamp,
+    time: stamp.at ? formatValue(TIME_FIELDS[stamp.key], stamp.at, ctx.value) : ''
+  }))
+})
+
+function userActive(id) {
+  return baseStore.users[id]?.isActive !== false
+}
 
 const columns = computed(() =>
   [
     { key: 'main', fields: bodyFields.value.filter((f) => MAIN_COLUMN_TYPES.includes(f.type)) },
     {
       key: 'side',
-      fields: [
-        ...bodyFields.value.filter(
-          (f) => !MAIN_COLUMN_TYPES.includes(f.type) && !SYSTEM_FIELD_TYPES.includes(f.type)
-        ),
-        ...systemFields.value
-      ]
+      fields: bodyFields.value.filter(
+        (f) => !MAIN_COLUMN_TYPES.includes(f.type) && !SYSTEM_FIELD_TYPES.includes(f.type)
+      )
     }
-  ].filter((column) => column.fields.length > 0)
+    // -> The side column always stands, for the record's authors at its foot
+  ].filter((column) => column.key === 'side' || column.fields.length > 0)
 )
 
 const title = computed(
@@ -769,12 +806,118 @@ function loadHistoryLater() {
       margin: 2px 0 0;
     }
   }
-  /* -> The record's own facts, set off by a rule from the fields the table defines */
-  &-column.is-side .base-pane-field.is-system-start {
-    margin-top: 20px;
-    padding-top: 16px;
-    border-top: 1px solid rgba(128, 128, 128, 0.15);
+  /*
+    The record's authors as a card at the foot of the side column, set off from the fields the table
+    defines by its own shade rather than by a rule: one row per author, their avatar beside their
+    name and, under it, what they did and when.
+  */
+  &-stamps {
+    overflow: hidden;
+    border: 1px solid rgba(128, 128, 128, 0.18);
+    border-radius: 10px;
+    background-color: rgba(0, 0, 0, 0.02);
+
+    @at-root body.body--dark &, .w-dark-surface & {
+      background-color: rgba(255, 255, 255, 0.03);
+    }
   }
+  /* -> A little more room above it when it follows fields than the fields keep between them */
+  &-column .base-pane-field + &-stamps {
+    margin-top: 28px;
+  }
+  &-stamp {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+
+    & + & {
+      border-top: 1px solid rgba(128, 128, 128, 0.15);
+    }
+  }
+  /* -> Nobody to name (made by the wiki itself, say): a neutral disc in place of an avatar */
+  &-stamp-nobody {
+    background-color: rgba(128, 128, 128, 0.18);
+    opacity: 0.7;
+  }
+  &-stamp-text {
+    flex: 1;
+    min-width: 0;
+  }
+  &-stamp-name {
+    overflow: hidden;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &.is-inactive {
+      opacity: 0.5;
+    }
+  }
+  &-stamp-when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: 2px;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    opacity: 0.65;
+  }
+  &-stamp-dot {
+    opacity: 0.6;
+  }
+}
+
+/*
+  The panel's fields filled rather than sunken. A form's well -- off-white, an inset shadow, a
+  hairline edge -- stacked down a white pane reads as a form to fill in, where this is a record to
+  read. Here a field is a flat tint of the ink instead, darker under the pointer, and white with the
+  accent's ring and halo while it has focus, so the one being edited lifts out of the rest.
+
+  Done through `.w-field`'s palette, so the value waiting to be edited, the line or text typed into
+  once it is (`RecordCellEditor.vue`) and the heading's hover all follow. The palette is declared in
+  a layer (`tailwind.css`) and this stylesheet is not, so this wins over its dark values too: they
+  are restated below.
+*/
+.base-record .w-field {
+  --w-field-well: rgb(24 28 36 / 0.05);
+  --w-field-well-hover: rgb(24 28 36 / 0.08);
+  --w-field-well-focus: #fff;
+  /* -> A hairline in light, barely there: enough to give the tint an edge against the white pane */
+  --w-field-well-sh: inset 0 0 0 1px rgb(24 28 36 / 0.06);
+  --w-field-well-sh-hover: inset 0 0 0 1px rgb(24 28 36 / 0.09);
+  --w-field-focus-sh:
+    0 0 0 1.5px var(--w-field-edge-focus),
+    0 0 0 5px color-mix(in srgb, var(--color-primary) 15%, transparent);
+}
+body.body--dark .base-record .w-field,
+.w-dark-surface .base-record .w-field {
+  --w-field-well: rgb(255 255 255 / 0.055);
+  --w-field-well-hover: rgb(255 255 255 / 0.085);
+  --w-field-well-focus: rgb(0 0 0 / 0.25);
+  --w-field-well-sh: none;
+  --w-field-well-sh-hover: none;
+  --w-field-focus-sh:
+    0 0 0 1.5px var(--w-field-edge-focus),
+    0 0 0 5px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+/* -> The tint deepened under the pointer, and its edge with it */
+.base-record .base-pane-value.is-editable:hover:not(:focus),
+.base-record .record-editor.is-form > .record-editor-input:hover:not(:focus),
+.base-record .record-editor.is-form > .record-editor-textarea:hover:not(:focus) {
+  background-color: var(--w-field-well-hover);
+  box-shadow: var(--w-field-well-sh-hover);
+}
+/*
+  -> A list or a calendar opened in place is being edited from the moment it opens: framed by the
+     focus ring rather than a hairline, so it reads as the field it replaced.
+*/
+.base-record .record-editor.is-form .record-editor-panel {
+  box-shadow: var(--w-field-focus-sh);
 }
 
 /* -> Too narrow for two columns: the facts under what is read, the rule above them instead */
@@ -926,16 +1069,6 @@ function loadHistoryLater() {
     gap: 6px;
     margin-top: 6px;
     font-size: 0.72rem;
-    opacity: 0.6;
-  }
-  /* -> An author and, on a line of its own under them, when */
-  &-stamp {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-  }
-  &-stamp-time {
-    font-size: 0.8rem;
     opacity: 0.6;
   }
   /* -> The height of a field beside it, so a form of mixed fields keeps an even rhythm */

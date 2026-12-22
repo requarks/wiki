@@ -2975,6 +2975,8 @@
   "bases.record.panel": "Record",
   "bases.record.reorder": "Drag to Reorder",
   "bases.record.reorderSorted": "This view is sorted. Remove its sort to reorder records by hand.",
+  "bases.record.stampCreated": "Created",
+  "bases.record.stampUpdated": "Last modified",
   "bases.record.untitled": "Untitled",
   "bases.record.updated": "last modified {when}",
   "bases.redo": "Redo (Ctrl+Shift+Z)",

@@ -23,13 +23,7 @@
         :key="id"
         class="record-user"
         :class="{ 'is-inactive': !userActive(id) }">
-        <w-avatar
-          size="18px"
-          class="record-user-avatar"
-          :style="{ backgroundColor: avatarColor(id) }">
-          <img v-if="source.users[id]?.hasAvatar" :src="`/_user/${id}/avatar`" alt="" />
-          <template v-else>{{ initials(id) }}</template>
-        </w-avatar>
+        <record-user-avatar :id="id" />
         <span class="record-user-name">{{ source.nameOf('user', id) }}</span>
       </span>
     </template>
@@ -91,7 +85,8 @@ import { computed } from 'vue'
 
 import { formatValue, isEmptyValue, isSafeUrl } from '@backend/records'
 
-import { collabUserColor } from '@/composables/collab'
+import RecordUserAvatar from './RecordUserAvatar.vue'
+
 import { useFieldContext } from '@/composables/baseRecords'
 
 import { useRecordSource } from '@/composables/recordSource'
@@ -167,23 +162,6 @@ function pageHref(id) {
 
 function userActive(id) {
   return source.users[id]?.isActive !== false
-}
-
-function avatarColor(id) {
-  return collabUserColor(id)
-}
-
-function initials(id) {
-  const name = source.users[id]?.name ?? ''
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0])
-      .join('')
-      .toUpperCase() || '?'
-  )
 }
 </script>
 
