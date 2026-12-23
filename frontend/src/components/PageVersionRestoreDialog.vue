@@ -156,7 +156,10 @@ const parts = computed(() => {
   }
   const was = versionParts(props.version)
   /** Why a part is not offered, or null when it is. */
-  const unavailable = (same, permission) => {
+  const unavailable = (same, permission, recorded = true) => {
+    if (!recorded) {
+      return t('history.restoreNotRecorded')
+    }
     if (same) {
       return t('history.restoreUnchanged')
     }
@@ -176,13 +179,18 @@ const parts = computed(() => {
       label: t('history.restoreScripts'),
       unavailable: unavailable(
         was.scriptJsLoad === now.scriptJsLoad && was.scriptJsUnload === now.scriptJsUnload,
-        'write:scripts'
+        'write:scripts',
+        was.scriptJsLoad !== null
       )
     },
     {
       key: 'styles',
       label: t('history.restoreStyles'),
-      unavailable: unavailable(was.scriptCss === now.scriptCss, 'write:styles')
+      unavailable: unavailable(
+        was.scriptCss === now.scriptCss,
+        'write:styles',
+        was.scriptCss !== null
+      )
     }
   ]
 })

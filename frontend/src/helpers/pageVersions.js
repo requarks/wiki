@@ -229,17 +229,23 @@ export function versionPageProps(version) {
  * are part of that, since a script change that broke the page is exactly the kind of thing somebody
  * reaches for the history to undo.
  *
- * The keys inside `meta.scripts` may be absent, since the page's column defaults to `{}`.
+ * The keys inside `meta.scripts` may be absent, since the page's column defaults to `{}`, and read as
+ * empty. `meta.scripts` itself may be absent too: the importers write a version's `meta` with only
+ * what the source had to say (`models/import*.ts`), and no source records per-page scripts. Such a
+ * version does not know what the scripts were, which is not the same as knowing there were none, so
+ * the three script parts come back `null` and are not offered -- restoring them as empty would delete
+ * whatever the page has gained since.
  *
  * @param {object} version A version WITH its `content` and `meta`.
+ * @returns {{ content: string, scriptJsLoad: ?string, scriptJsUnload: ?string, scriptCss: ?string }}
  */
 export function versionParts(version) {
-  const scripts = version.meta.scripts
+  const scripts = version.meta?.scripts
   return {
     content: version.content ?? '',
-    scriptJsLoad: scripts.jsLoad ?? '',
-    scriptJsUnload: scripts.jsUnload ?? '',
-    scriptCss: scripts.css ?? ''
+    scriptJsLoad: scripts ? (scripts.jsLoad ?? '') : null,
+    scriptJsUnload: scripts ? (scripts.jsUnload ?? '') : null,
+    scriptCss: scripts ? (scripts.css ?? '') : null
   }
 }
 

@@ -4724,6 +4724,7 @@
   "history.restoreDeletedConfirmHint": "Its whole history comes back with it.",
   "history.restoreFailed": "Failed to restore this version.",
   "history.restoreNotAllowed": "You may not change this on this page",
+  "history.restoreNotRecorded": "Not recorded in this version",
   "history.restoreParts": "What to restore",
   "history.restoreReason": "Restored from the version of {date}",
   "history.restoreScripts": "Page scripts (JavaScript)",
