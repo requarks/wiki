@@ -458,13 +458,13 @@ export class MarkdownRenderer {
       nothing else, every render in the app would have died instead. 4.2.3 is the last release of the
       plugin (Aug 2023) and there is no fixed version to move to.
 
-      `md.utils` is one object shared by every markdown-it instance, so this restores the helper
-      process-wide rather than for this renderer. That is as narrow as it can be made and it is benign:
-      the removed helper WAS this, minus a guard against non-object sources that the one call site
-      cannot hit.
+      Since 15.2 `md.utils` is markdown-it's module namespace object, shared by every instance and not
+      extensible -- adding the helper to it throws. So this instance gets its own copy with the helper
+      added, which `use()` below reads; nothing outside this renderer sees it. The removed helper WAS
+      `Object.assign`, minus a guard against non-object sources that the one call site cannot hit.
     */
     if (config.multimdTable) {
-      this.md.utils.assign ??= Object.assign
+      this.md.utils = { ...this.md.utils, assign: Object.assign }
       this.md.use(mdMultiTable, { multiline: true, rowspan: true, headerless: true })
 
       /*
