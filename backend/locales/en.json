@@ -3645,6 +3645,8 @@
   "editor.base.summaryCopy": "The new base starts as a copy of the other one's tables, fields and views. Everything after that is edited right on the page.",
   "editor.base.summaryNew": "Once created, the base opens with one table. Add fields, records, tables and views right on the page: everything is saved as you make it and seen by everyone who has the base open.",
   "editor.base.title": "Base",
+  "editor.blockContent.applyFailed": "The block's editor could not hand back its content, so nothing was applied.",
+  "editor.blockContent.customFailed": "This block's editor could not be loaded.",
   "editor.blockContent.drawioInvalidServer": "This block's Server is not one the draw.io editor can be loaded from. It has to be an http or https address on a host other than this wiki.",
   "editor.blockContent.drawioLoading": "Loading the draw.io editor...",
   "editor.blockContent.drawioTitle": "Draw.io editor",

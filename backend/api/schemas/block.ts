@@ -101,6 +101,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           'Names an editor for the block\'s body, which the markdown editor offers as an "Edit Content" lens above the block alongside "Edit Block Parameters". A key the frontend resolves to a component, for a block whose body is a fenced source the props form cannot describe. Empty for a block that names none, which is most of them.'
       },
+      contentBody: {
+        type: 'string',
+        enum: ['canvas', 'text', ''],
+        description:
+          "What the body `contentEditor` edits is to the page source. `canvas`: drawn, never read — the source editors fold it away, and inserting the block opens its editor at once. `text`: read and typed in place, left as it is. Resolved: the block's own declaration, or else `text` for the `code` editor and `canvas` for any other. Empty for a block with no `contentEditor`."
+      },
       attributes: {
         type: 'array',
         description:

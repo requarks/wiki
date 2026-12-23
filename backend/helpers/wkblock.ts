@@ -193,6 +193,10 @@ function readDefinition(raw: any, block: string): BlockDefinition {
   }
   if (raw.contentEditor) {
     definition.contentEditor = text(raw.contentEditor, 'contentEditor', 64)
+    // -> Only beside an editor, and only one of the two answers: it says what that editor's body is
+    if (raw.contentBody === 'canvas' || raw.contentBody === 'text') {
+      definition.contentBody = raw.contentBody
+    }
   }
   // -> Kept to named https origins and `{{origin:prop}}`, dropping anything broader in silence: a
   //    package's sources are added to the policy of every page on the site

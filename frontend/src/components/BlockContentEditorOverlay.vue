@@ -26,6 +26,7 @@
           :label="t(`common.actions.apply`)"
           :aria-label="t(`common.actions.apply`)"
           icon="la:check"
+          :loading="state.applying"
           @click="apply" />
       </w-btn-group>
     </w-header>
@@ -38,11 +39,14 @@
         <component
           :is="editorComponent"
           v-if="editorComponent"
+          ref="editorRef"
           v-model="state.source"
           :params="params"
           :block="block"
           :lang="lang"
-          @save="apply" />
+          v-bind="editorAttrs"
+          @save="apply"
+          @unavailable="markUnavailable" />
         <div v-else class="p-6">
           <w-card class="bg-negative rounded text-white" flat>
             <w-card-section class="items-center" horizontal>
@@ -62,9 +66,10 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, reactive } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useNotify } from '@/composables/notify'
 import { useSiteStore } from '@/stores/site'
 
 import LoadingGeneric from './LoadingGeneric.vue'
@@ -78,6 +83,10 @@ import LoadingGeneric from './LoadingGeneric.vue'
  * is adding one component and one line to that map, and nothing anywhere else has to know what it
  * edits.
  *
+ * A key the registry does not hold is the block's own: `BlockContentCustom` asks the block's component
+ * class for it (`static createEditor`), which is how a block installed as a package brings an editor
+ * the wiki was never built with. Only when the block has no such hook either is the key unknown.
+ *
  * What an editor component has to be, and the whole of it:
  *
  *   - a `modelValue` of the block's body as text, and `update:modelValue` when it changes;
@@ -89,7 +98,9 @@ import LoadingGeneric from './LoadingGeneric.vue'
  *     highlights it. Both editors declare all four whether or not they read them, so the contract is
  *     one shape rather than four combinations of it;
  *   - optionally `@save`, for an editor with a save gesture of its own, which applies and closes.
- *     An editor without one is applied by the button up here, which is always there either way.
+ *     An editor without one is applied by the button up here, which is always there either way;
+ *   - optionally an exposed `flush()`, awaited before Apply reads the model, for an editor that only
+ *     produces its text when asked. A `flush()` that throws stops Apply and leaves the overlay open.
  *
  * Text in and text out: the fence it lives in, the line it goes back on and the undo it lands in are
  * the markdown editor's, and it receives the result over the event bus the way the table editor and
@@ -113,6 +124,12 @@ const EDITORS = {
   })
 }
 
+/** What every other key resolves to: the editor the block's own component provides. */
+const CUSTOM_EDITOR = defineAsyncComponent({
+  loader: () => import('./BlockContentCustom.vue'),
+  loadingComponent: LoadingGeneric
+})
+
 // STORES
 
 const siteStore = useSiteStore()
@@ -135,12 +152,37 @@ const lang = siteStore.overlayOpts?.lang ?? ''
 const replace = siteStore.overlayOpts?.replace ?? null
 
 const state = reactive({
-  source: siteStore.overlayOpts?.source ?? ''
+  source: siteStore.overlayOpts?.source ?? '',
+  unavailable: false,
+  applying: false
 })
+
+const editorRef = ref(null)
+
+// COMPOSABLES
+
+const notify = useNotify()
 
 // COMPUTED
 
-const editorComponent = computed(() => EDITORS[editorKey] ?? null)
+/*
+  Built-in keys first: a block naming `code` or `drawio` gets the wiki's editor even when it has a
+  hook of its own. Any other key goes to the block, as long as there is a block to ask.
+*/
+const isBuiltIn = Object.hasOwn(EDITORS, editorKey)
+
+const editorComponent = computed(() => {
+  if (state.unavailable || !editorKey) {
+    return null
+  }
+  if (isBuiltIn) {
+    return EDITORS[editorKey]
+  }
+  return block.block ? CUSTOM_EDITOR : null
+})
+
+// -> Only the block's own editor is told which key it was opened for; the built-in ones take none
+const editorAttrs = computed(() => (isBuiltIn ? {} : { editor: editorKey }))
 
 // METHODS
 
@@ -151,9 +193,26 @@ const editorComponent = computed(() => EDITORS[editorKey] ?? null)
   Apply did nothing at all on that side: the only block with a body editor was draw.io, where the
   drawing came back and was then dropped on the floor.
 */
-function apply() {
+async function apply() {
+  if (state.applying) {
+    return
+  }
+  state.applying = true
+  try {
+    await editorRef.value?.flush?.()
+  } catch (err) {
+    console.warn(err)
+    notify.negative(t('editor.blockContent.applyFailed'), err?.message ?? String(err))
+    state.applying = false
+    return
+  }
   EVENT_BUS.emit('replaceBlockContent', { source: state.source, replace })
   close()
+}
+
+/** The block defines no editor for the key it named: the same card as a key nothing answers to. */
+function markUnavailable() {
+  state.unavailable = true
 }
 
 function close() {

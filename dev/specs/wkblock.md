@@ -16,7 +16,7 @@ immediately — nothing on the instance is rebuilt and nothing is restarted.
 >
 > If an implementation disagrees with this document, **the implementation is wrong** — with the single
 > exception that a stated limit found to be unsafe should be tightened in code first and written down
-> immediately after. See [Changing the format](#9-changing-the-format).
+> immediately after. See [Changing the format](#10-changing-the-format).
 
 ---
 
@@ -159,7 +159,8 @@ tag — an unknown key would travel all of that way meaning nothing.
 | `container` | Kept only when exactly `true`. A block whose body is always page content, edited in place in the Visual editor, even when it is empty or a single code block. |
 | `template` | Optional string, ≤ 8192. For an inline block, the value between the brackets an editor starts it with. |
 | `asciidocTemplate` | Optional string, ≤ 8192. |
-| `contentEditor` | Optional string, ≤ 64. |
+| `contentEditor` | Optional string, ≤ 64. The editor authors get for the block's body: `code` or `drawio` for one of the wiki's own, any other key for one the block provides itself. See [§9](#9-content-editors). |
+| `contentBody` | Optional, kept only when exactly `'canvas'` or `'text'` and only beside a `contentEditor`. Whether the body is drawn or read — see [§9](#9-content-editors). Absent means `'text'` for `contentEditor: 'code'` and `'canvas'` for any other key. |
 | `csp` | Optional object, fetch directive (`script-src`, `img-src`, `frame-src`, …; not `default-src`) to a list of at most 20 sources, added to the Content-Security-Policy of a site that has the block switched on. A source is kept only when it is an `https://` or `wss://` host source, or `{{origin:prop}}` — the origin of the URL in that prop as the site configures it, else its default. Anything else, a keyword or a scheme included, is dropped without refusing the package: a block may widen a policy by a named host and by nothing broader. |
 
 Each prop:
@@ -305,9 +306,218 @@ query is deliberately not cached: a definition it misses is a block stripped out
 Everything else is identical to a built-in, the enable toggle included — a custom block that is
 switched off is stripped from a page being saved exactly as a built-in one is.
 
+## 9. Content editors
+
+A block whose body is something drawn rather than typed — a diagram, a chart, a map — can give
+authors an editor for it. This is not part of the container format: a package carries no file for
+it and the reader checks nothing about it. It is a contract between the block's component and the
+wiki's editor, and it is written here because this is the document a block author reads.
+
+### What the author sees
+
+A block that declares `contentEditor` gets an **Edit Content** action beside **Edit Block
+Parameters**: a lens above the block in the Markdown and AsciiDoc editors, a button on it in the
+Visual editor. It opens a full-screen overlay with the block's editor in the middle and **Cancel** and
+**Apply** above it. Apply writes the body back into the page; Cancel leaves the page as it was.
+
+### Declaring it
+
+```js
+static definition = {
+  block: 'bpmn',
+  version: '1.0.0',
+  name: 'BPMN Diagram',
+  template: '```xml\n<?xml version="1.0" encoding="UTF-8"?>\n<bpmn:definitions …/>\n```',
+  contentEditor: 'block-bpmn',
+  props: [ /* … */ ]
+}
+```
+
+- **`code` and `drawio` are the wiki's own editors**, and a block naming one of them gets it
+  whether or not it provides an editor of its own. `code` is a source pane beside a live preview of
+  the block, for a body that is text meant to be read — a formula, a Mermaid chart.
+- **Any other key means the block's own editor**, provided by the hook below. **Name it after the
+  block** (`block-bpmn` for `block-bpmn`): the wiki's own editors are never given a key starting with
+  `block-`, so such a key cannot be taken over by one added later. The key is handed to the hook,
+  so a block could serve more than one, but a block only ever names one.
+
+### Canvas or text: `contentBody`
+
+Whether the body is something a person reads in the page source is a question of its own, and
+`contentBody` answers it:
+
+- **`'canvas'`** — the body is drawn, never read: a diagram's XML, a drawing. The Markdown and
+  AsciiDoc editors fold it away when the page opens and again after Apply writes it back, since it
+  can run to hundreds of lines nobody reads, and every editor opens the overlay the moment the block
+  is inserted, since an empty drawing has nothing to show until it is drawn.
+- **`'text'`** — the body is text a person reads and may type in place: a formula, a data table, a
+  YAML list an editor puts a form over. It is left unfolded, and inserting the block leaves the caret
+  in the page; **Edit Content** is there for whoever wants the editor.
+
+**Leave it out unless the default is wrong.** Absent, `contentEditor: 'code'` means `'text'` and any
+other key means `'canvas'` — which is right for `block-drawio` and for most blocks bringing an editor
+of their own, which exist because their body is not for reading. A block whose own editor works over
+readable text says `contentBody: 'text'`. The key means nothing without a `contentEditor` and is
+dropped there.
+
+```js
+contentEditor: 'block-dataset',
+contentBody: 'text'
+```
+
+The answer is the definition's, not the component's, because the editors need it before the block's
+code has loaded — when a page opens and when the block is picked to be inserted. It is the same in
+every editor and for every author; anybody can still unfold a canvas from the gutter.
+
+### The body is one fenced source
+
+**Edit Content is offered only for a body that is a single fenced source** — in Markdown a
+```` ``` ```` fence, in AsciiDoc a `[source,lang]` block over `----`. Anything else in the body (a
+second fence, prose around it) and the action is not offered at all. So the block's `template`
+starts it that way, as above: the fence is what keeps markdown from reading a diagram's `<`, `_` and
+indented lines as markup, and its info string (`xml`) is what gets the source highlighted for an
+author reading the page source.
+
+**The editor deals in the text inside the fence and nothing else.** The fence, the line it goes
+back on and the undo history are the wiki's, in whichever syntax the page is written: it lengthens
+the fence when the text comes back holding a run of backticks (or hyphens, in AsciiDoc) as long as
+it. The block reads the same text at render time, from the `<pre>` the renderer puts inside it.
+
+### The hook
+
+The wiki asks the block's own component class. Before opening the editor it loads
+`/_blocks/block-<key>.js` — which a page or a preview showing the block has usually loaded already —
+and calls a static method on the custom element it defines:
+
+```js
+export class BlockBpmn extends LitElement {
+  static definition = { /* … */ }
+
+  /*
+    Kept out of the component's own bundle: `import()` here is a chunk the build puts under
+    `block-bpmn/`, which nothing fetches until an author opens the editor. A reader viewing a
+    page never downloads the modeler.
+  */
+  static async createEditor(container, options) {
+    const { createEditor } = await import('./editor.js')
+    return createEditor(container, options)
+  }
+}
+```
+
+**This is all it takes to ship an editor**: `npm run package` already builds the dynamic import into
+a chunk under the block's own folder (`block-<key>/[name]-[hash].js`, §4), the package carries it,
+and the server serves it from there. There is no file name to match, no build setting, and nothing
+in the definition beyond the key. A built-in block may use the same hook; the wiki's own editors
+are the only ones that live in the wiki instead.
+
+`createEditor(container, options)` may be `async`. It is called once each time the overlay opens.
+
+| `options` | |
+| --- | --- |
+| `value` | String. The body: the text inside the fence, empty when the fence is. |
+| `params` | Object. The block's props as the page has them, with any value the administrator locked under **Content Blocks** in place of the page's. For an editor configured by one — the server it talks to, say. A copy: changing it changes nothing. |
+| `block` | Object. The block as the API describes it — `block` (the key), `name`, `version`, `props`, `isCustom`, … A copy. |
+| `lang` | String. The fence's info string (`xml`), or empty. |
+| `editor` | String. The `contentEditor` key it was opened for. |
+| `locale` | String. The wiki's interface language for this author (`en`, `fr`, …), for an editor with translations of its own. |
+| `dark` | Boolean. Whether the wiki is in dark mode as the overlay opens. To follow a change while it is open, watch the `body--dark` class on `<body>`, which is the wiki's source of truth. |
+| `onChange(text)` | Call with the whole new body whenever it changes. What Apply writes is the last text given here, unless `getValue` below says otherwise. |
+| `onApply(text?)` | Call for a save gesture of the editor's own — a Save button, Ctrl+S — to apply and close, exactly as the wiki's Apply button does. With `text`, that text is applied; without, the last `onChange`. |
+
+It returns (or resolves to) a handle:
+
+| Handle | |
+| --- | --- |
+| `destroy()` | **Required.** Called when the overlay closes, whichever way. Tear down everything the editor made: listeners on `window` or `document`, observers, workers, timers. The container is removed after it returns. |
+| `getValue()` | Optional, may be `async`. Called when the author presses Apply, before the body is read. For an editor that produces its text on request rather than on every change — serializing a large model on each keystroke is waste. Return the text, or `undefined` to keep the last `onChange`. **If it throws or rejects, nothing is applied** and the overlay stays open with the error shown, so the author does not lose what is on the canvas. |
+
+The **container** is an empty `<div>` filling the overlay below its header, edge to edge, with a
+definite size: an editor sized `100%` fills it. It lives in the wiki's own document, not in a shadow
+root. While the hook runs, the wiki shows a spinner over it.
+
+**When it goes wrong**: a hook that throws or rejects, or returns something without `destroy`,
+shows the author that the block's editor could not be loaded, with the error's message, and leaves
+the page untouched. A class with no `createEditor` at all shows that the block named an editor the
+wiki does not have. Either way the message is all the author gets — log what a block developer would
+need to the console.
+
+### A complete editor
+
+```js
+// blocks/block-bpmn/editor.js
+import Modeler from 'bpmn-js/lib/Modeler'
+import diagramCss from 'bpmn-js/dist/assets/diagram-js.css'
+import bpmnCss from 'bpmn-js/dist/assets/bpmn-js.css'
+
+export async function createEditor(container, { value, onChange, onApply }) {
+  // -> A shadow root of its own, so the library's stylesheet cannot restyle the wiki around it
+  const root = container.attachShadow({ mode: 'open' })
+  const style = document.createElement('style')
+  style.textContent = diagramCss + bpmnCss
+  const canvas = document.createElement('div')
+  canvas.style.cssText = 'position:absolute;inset:0'
+  root.append(style, canvas)
+
+  const modeler = new Modeler({ container: canvas })
+  if (value.trim()) {
+    await modeler.importXML(value)
+  } else {
+    await modeler.createDiagram()
+  }
+
+  const save = async () => (await modeler.saveXML({ format: true })).xml
+  const onKey = async (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') {
+      ev.preventDefault()
+      onApply(await save())
+    }
+  }
+  window.addEventListener('keydown', onKey)
+
+  return {
+    getValue: save,
+    destroy() {
+      window.removeEventListener('keydown', onKey)
+      modeler.destroy()
+    }
+  }
+}
+```
+
+This one never calls `onChange`: it hands its text over only when asked, through `getValue`. An
+editor that already has its text in hand on every change calls `onChange` instead and needs no
+`getValue`. An `import` of a `.css` file is a string in a block's build (the `css-as-string` plugin
+in `rollup.config.mjs`), with the files it references inlined.
+
+### Things the editor has to get right
+
+- **Keep the library out of the component's bundle.** Import it from the module the hook loads
+  dynamically, never at the top of `component.js`: every reader of every page showing the block
+  downloads `component.js`, and only authors opening the editor need the editor.
+- **Keep its CSS to itself.** The container is in the wiki's document, so a stylesheet appended to
+  `document.head` restyles the wiki — and stays after the overlay closes. Attach a shadow root to the
+  container, as above, unless the library cannot work inside one.
+- **Text in, text out.** Whatever the editor works on, what it hands back is the body as it is to be
+  stored in the page, and what it is given is what the block renders from. It must accept anything
+  an author could have typed into the fence by hand, and say so rather than throw it away: a body
+  the editor cannot read is better refused (throw from `createEditor`, and the page is left alone)
+  than replaced by an empty drawing on Apply.
+- **Anything loaded from another host has to be declared in `csp`**, the same as the block's own
+  loads, or every site enforcing a policy blocks it. Only named `https:` and `wss:` origins can be
+  declared — so a library that needs `eval` or `new Function` cannot work on such a site at all,
+  and nothing the block declares can change that.
+- **Trust is the block's, unchanged** ([§7](#7-trust-boundary)). The editor runs in the author's
+  browser, on the wiki's origin, with their session — exactly as the block's component already does
+  in every reader's. It may call the wiki's API as the author can; it must not show a prop's value
+  as HTML any more than the component may (`blocks/CLAUDE.md`), since props are written by whoever
+  wrote the page.
+- **A new version reaches authors on their next page load.** Custom files are revalidated rather
+  than cached, but a browser keeps a module it has imported for as long as the page is open.
+
 ---
 
-## 9. Changing the format
+## 10. Changing the format
 
 This document is the contract. Both implementations follow it, and neither is a place to decide
 something new about the format.
@@ -329,7 +539,7 @@ drifting from a file the writer actually produced, which is the failure that mat
 
 ---
 
-## 10. Known gaps
+## 11. Known gaps
 
 - **No signature or publisher identity.** Anyone who can reach the import screen can install any
   block, and nothing about the file says where it came from. That is consistent with the trust

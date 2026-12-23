@@ -134,6 +134,21 @@ function isPagePath(value: string): boolean {
   )
 }
 
+/** What a block's body is to the page source: drawn and folded away, or read in place. */
+export type ContentBody = 'canvas' | 'text'
+
+/**
+ * What a block's body is, for the API: the definition's own `contentBody` when it says, otherwise
+ * `text` for the wiki's code editor and `canvas` for any other — a body somebody wrote an editor of
+ * its own for is, as a rule, not one anybody reads. Empty for a block with no body editor.
+ */
+export function contentBodyOf(definition: BlockDefinition | undefined): ContentBody | '' {
+  if (!definition?.contentEditor) {
+    return ''
+  }
+  return definition.contentBody ?? (definition.contentEditor === 'code' ? 'text' : 'canvas')
+}
+
 /** A block as declared by its component's `static definition`. */
 export interface BlockDefinition {
   block: string
@@ -207,6 +222,12 @@ export interface BlockDefinition {
    */
   contentEditor?: string
   /**
+   * Whether the body `contentEditor` edits is drawn (`canvas`) or read (`text`) — which decides
+   * whether the source editors fold it away and whether inserting the block opens its editor at once.
+   * Absent is the usual answer, and `contentBodyOf` says what it means.
+   */
+  contentBody?: ContentBody
+  /**
    * The sources outside the wiki the block loads from, by CSP directive — a public diagram server, a
    * video host, map tiles — added to the Content-Security-Policy of every site that has it switched
    * on. `{{origin:prop}}` is the origin of the URL in that prop as the site configured it, or as the
@@ -268,6 +289,8 @@ export interface SiteBlock {
   asciidocTemplate: string
   /** Empty for a block that names no body editor, which is most of them. */
   contentEditor: string
+  /** What that editor's body is, resolved — `contentBodyOf`. Empty with no `contentEditor`. */
+  contentBody: ContentBody | ''
   /**
    * Whether this block only ever appears inside another one — `block-tab` inside `block-tabs`.
    *
@@ -669,6 +692,7 @@ class Blocks {
         template: definition?.template ?? '',
         asciidocTemplate: definition?.asciidocTemplate ?? '',
         contentEditor: definition?.contentEditor ?? '',
+        contentBody: contentBodyOf(definition),
         isChild: false,
         inline: definition?.inline === true,
         container: definition?.container === true
@@ -703,6 +727,7 @@ class Blocks {
         template: definition.template ?? '',
         asciidocTemplate: definition.asciidocTemplate ?? '',
         contentEditor: definition.contentEditor ?? '',
+        contentBody: contentBodyOf(definition),
         isChild: true,
         inline: definition.inline === true,
         container: definition.container === true,
