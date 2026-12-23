@@ -60,6 +60,11 @@ reports views on its own (`gtag`'s page_view, Plausible's automatic pageview) wi
 navigation. There is no per-provider client-side layer dispatching a view per route change, and
 adding one means writing a dispatch for each provider's own API.
 
+PostHog is the exception, by its own doing: under the `defaults` snapshot its snippet pins, it
+records the app's route changes as pageviews itself. That would carry it into `/_admin` after an
+in-app walk there, so its `code.yml` passes a `before_send` that drops every event while the path is
+under `/_admin` — the same prefix as `ADMIN_PATH_PREFIX` in `helpers/appShell.ts`.
+
 **Configuration lives in the site's config blob**, under `analytics.providers`, keyed by module —
 not in a table. Every request that produces a document needs it, `WIKI.sites` already holds the site
 configurations in memory on every instance, and `sites.updateSite` already reloads them across the

@@ -1,0 +1,27 @@
+head: |
+  <!-- PostHog -->
+  <script>
+    !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagResult isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+    posthog.init('{{js:projectToken}}', {
+      api_host: '{{js:apiHost}}',
+      defaults: '2026-08-30',
+      // The administration area is served without this tag, but walking into it through the app
+      // keeps the tag the document started with, and PostHog counts the app's route changes itself.
+      // So events raised there are dropped here rather than reported as a reader's traffic.
+      before_send: function (event) {
+        var path = window.location.pathname
+        return path === '/_admin' || path.indexOf('/_admin/') === 0 ? null : event
+      }
+    })
+  </script>
+  <!-- End PostHog -->
+# The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
+# while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
+# PostHog Cloud loads its scripts from a sibling assets host (us-assets.i.posthog.com for
+# us.i.posthog.com) and asks for its subdomains to be allowed by wildcard, as they change over
+# time; the API host's own origin covers a reverse proxy or a self-hosted instance. Session replay
+# also compresses in a `blob:` worker, which a module may not declare: a policy restricting
+# `worker-src` (or `script-src` with no `worker-src`) has to allow `blob:` itself for replays.
+csp:
+  script-src: ['{{origin:apiHost}}', 'https://*.posthog.com']
+  connect-src: ['{{origin:apiHost}}', 'https://*.posthog.com']

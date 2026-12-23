@@ -1,0 +1,20 @@
+title: PostHog
+description: PostHog is an open source product analytics platform. Alongside page views it can record sessions, build heatmaps and run surveys, and it is available as US or EU Cloud or self-hosted.
+website: https://posthog.com
+icon: '/_assets/icons/ultraviolet-posthog.svg'
+requires: ['projectToken', 'apiHost']
+props:
+  projectToken:
+    type: String
+    title: Project Token
+    default: ''
+    hint: The project token, starting with phc_, shown under Settings > Project > General in PostHog. It is meant to be public, since every reader's browser sends it.
+    icon: key
+    order: 1
+  apiHost:
+    type: String
+    title: API Host
+    default: 'https://us.i.posthog.com'
+    hint: Where events are sent, with the scheme and without a trailing slash. https://us.i.posthog.com for US Cloud, https://eu.i.posthog.com for EU Cloud, or the URL of your own reverse proxy or instance.
+    icon: dns
+    order: 2
