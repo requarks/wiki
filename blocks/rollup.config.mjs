@@ -324,8 +324,9 @@ export function buildConfig({ only, outputDir = 'compiled' } = {}) {
       //    runs from a bare `npm run build` with no NODE_ENV set. Unstated, lit resolves to its
       //    development entry and every block ships the dev-mode warnings and asserts.
       resolve({ exportConditions: ['production'] }),
-      // -> A block's own code is ESM, but a library it pulls in need not be: mermaid reaches for dayjs,
-      //    which ships as UMD, and rollup has no notion of `module.exports` without this
+      // -> A block's own code is ESM, but a library it pulls in need not be: mermaid's ELK layout
+      //    reaches for elkjs, which ships as CommonJS, and rollup has no notion of `module.exports`
+      //    without this
       commonjs(),
       terser({
         ecma: 2019,

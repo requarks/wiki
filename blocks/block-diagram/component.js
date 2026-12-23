@@ -1,42 +1,22 @@
 import { LitElement, html, css } from 'lit'
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js'
-import mermaid from 'mermaid'
+/*
+  `mermaid-max` rather than plain `mermaid`: since v13 the ELK layout, the hand-drawn look, math,
+  icons and the tidy-tree and grid layouts are plugins, which plain `mermaid` leaves out, so a diagram
+  asking for one would quietly draw without it. `mermaid-max` registers them all lazily, so a diagram
+  that needs none of them loads no more than it would with `mermaid`.
+*/
+import mermaid from '@mermaid-js/mermaid-max'
 import { DarkMode } from '../shared/theme.js'
 
 /**
  * A number for the next drawing, so every one of them gets an id of its own.
  *
- * Mermaid names the SVG it produces and writes that name into the CSS it embeds in it, so two
- * diagrams sharing an id would style each other. A counter rather than a random name: the ids are
- * scoped to one page load, and a run of them is easier to recognise in the inspector.
+ * Mermaid writes the id on the SVG it produces and starts every id inside it with it. A counter
+ * rather than a random name: the ids are scoped to one page load, and a run of them is easier to
+ * recognise in the inspector.
  */
 let drawingCount = 0
-
-/**
- * The drawing in progress, so that only ever one of them is.
- *
- * Mermaid is configured globally — `initialize` sets the library up, not a call to it — so two
- * diagrams on a page asking for different themes would each set theirs and then be drawn in whichever
- * one was set last. Queued, a diagram has the library to itself from the moment it configures it to
- * the moment it is handed back an SVG.
- */
-let queue = Promise.resolve()
-
-/**
- * Configure mermaid and draw one diagram with it, once whatever is ahead of it is done.
- */
-function drawInTurn(config, id, source) {
-  const drawing = queue.then(() => {
-    mermaid.initialize(config)
-    return mermaid.render(id, source)
-  })
-  // -> Whether it worked or not, since a diagram that could not be drawn must not hold up the rest
-  queue = drawing.then(
-    () => {},
-    () => {}
-  )
-  return drawing
-}
 
 /**
  * Block Diagram
@@ -221,21 +201,27 @@ flowchart LR
    */
   async _draw() {
     const drawing = ++this._drawing
+    /*
+      Handed to this one drawing rather than set with `initialize`, which configures the library for
+      every diagram on the page: two diagrams in different themes, drawn at once, keep a theme each.
+    */
     const config = {
-      startOnLoad: false,
       // -> A page is authored by whoever may edit it, so the text in a diagram is treated as text:
-      //    HTML in a label is escaped and `click` directives do nothing
+      //    labels are drawn as SVG text, never HTML, and `click` callbacks do nothing
       securityLevel: 'strict',
-      // -> Mermaid's own answer to a broken diagram is to append a drawing of a bomb to the body,
-      //    outside this element and past the page's styling. The message below is this block's job.
-      suppressErrorRendering: true,
       theme: this._theme(),
-      // -> The page's own font, so a diagram reads as part of the text around it. Mermaid measures
-      //    its labels in the same font, so the boxes come out the right size for it.
-      fontFamily: 'inherit'
+      /*
+        The page's own font, so a diagram reads as part of the text around it -- and named, not
+        `inherit`. Mermaid measures each label in this font on a canvas to size its box, and a canvas
+        has nothing to inherit from: it ignores a font it cannot read and measures in its own 10px
+        default, so every box would come out sized for text smaller than what is drawn in it.
+      */
+      fontFamily: getComputedStyle(this).fontFamily
     }
     try {
-      const { svg } = await drawInTurn(config, `block-diagram-${++drawingCount}`, this._source)
+      const { svg } = await mermaid.render(`block-diagram-${++drawingCount}`, this._source, {
+        config
+      })
       // -> A theme toggle can start a second drawing while this one is still going
       if (drawing !== this._drawing) {
         return
