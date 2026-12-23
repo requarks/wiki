@@ -302,7 +302,7 @@ function lineRows(lineCount, lineStart, highlights) {
  * The fence languages that are a diagram's source rather than code: left for the block holding them to
  * draw, and given none of a code block's furniture.
  */
-export const DIAGRAM_LANGUAGES = ['kroki', 'mermaid', 'plantuml']
+export const DIAGRAM_LANGUAGES = ['abc', 'kroki', 'mermaid', 'plantuml', 'wavedrom']
 
 /**
  * The blocks able to typeset a TeX formula, by the name a site's editor settings choose one with —
@@ -323,7 +323,8 @@ export function codeBlock(str, lang, attributes) {
   if (DIAGRAM_LANGUAGES.includes(lang)) {
     /*
       Left as source, deliberately: a diagram is drawn by the block whose body it is —
-      `block-diagram` for mermaid, `block-plantuml` and `block-kroki` for the others — and each
+      `block-diagram` for mermaid, `block-music` for abc, `block-wavedrom` for wavedrom,
+      `block-plantuml` and `block-kroki` for the others — and each
       reads the text out of this `pre`. A fence on its own outside a block keeps the panel the
       stylesheet gives it, which says "a diagram nobody has drawn" rather than pretending to be
       a code sample.

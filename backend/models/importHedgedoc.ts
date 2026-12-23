@@ -316,7 +316,8 @@ function escapeRegExp(value: string): string {
  * **HedgeDoc's own syntax is converted** to what this wiki writes ({@link convertHedgedocSyntax}),
  * in the note and in every revision: a ```` ```mermaid ````, ```` ```sequence ```` or ```` ```flow ````
  * fence becomes a `block-diagram`, the last two translated into Mermaid, a ```` ```graphviz ```` one a
- * `block-kroki`, and `{%youtube %}` and `{%pdf %}` a `block-youtube` and a `block-pdf`. A sequence
+ * `block-kroki`, an ```` ```abc ```` one a `block-music`, and `{%youtube %}` and `{%pdf %}` a
+ * `block-youtube` and a `block-pdf`. A sequence
  * diagram or flowchart HedgeDoc could not draw either is left as code, and reported for the note as
  * it is now.
  *

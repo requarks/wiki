@@ -476,7 +476,7 @@ Use the installers, or WSL.
   {
     path: 'sample/blocks/diagrams',
     title: 'Diagrams',
-    description: 'Mermaid and Kroki, rendered in the page.',
+    description: 'Mermaid, Kroki, sheet music and WaveDrom, rendered in the page.',
     icon: 'mdi:sitemap-outline',
     tags: ['blocks'],
     content: `# Diagrams
@@ -524,6 +524,61 @@ digraph G {
   Storage -> Disk
   Storage -> Git
 }
+\`\`\`
+::
+
+## Music notation
+
+::block-music{caption="Two tunes in one source, the first with a guitar tablature" tablature="guitar"}
+\`\`\`abc
+X:1
+T:Speed the Plough
+M:4/4
+L:1/8
+K:G
+|:GABc dedB|dedB dedB|c2ec B2dB|c2A2 A2BA|
+GABc dedB|dedB dedB|c2ec B2dB|A2F2 G4:|
+X:2
+T:Twinkle, Twinkle
+M:4/4
+L:1/4
+K:C
+C C G G | A A G2 | F F E E | D D C2 |]
+w:Twin-kle twin-kle lit-tle star, how I won-der what you are
+\`\`\`
+::
+
+## WaveDrom
+
+::block-wavedrom{caption="A request and its acknowledgement"}
+\`\`\`wavedrom
+{ signal: [
+  { name: 'clk',  wave: 'p.....|...' },
+  { name: 'data', wave: 'x.345x|=.x', data: ['head', 'body', 'tail', 'data'] },
+  { name: 'req',  wave: '0.1..0|1.0' },
+  {},
+  { name: 'ack',  wave: '1.....|01.' }
+]}
+\`\`\`
+::
+
+::block-wavedrom{caption="An I-type instruction" align="center"}
+\`\`\`wavedrom
+{ reg: [
+  { bits: 7,  name: 'opcode', attr: 'OP-IMM' },
+  { bits: 5,  name: 'rd', attr: 'dest' },
+  { bits: 3,  name: 'func3', attr: ['ADDI', 'SLTI'], type: 4 },
+  { bits: 5,  name: 'rs1', attr: 'src', type: 3 },
+  { bits: 12, name: 'imm[11:0]', attr: 'I-immediate', type: 5 }
+]}
+\`\`\`
+::
+
+::block-wavedrom{caption="Exclusive or, from its gates"}
+\`\`\`wavedrom
+{ assign: [
+  ['out', ['|', ['&', ['~', 'a'], 'b'], ['&', ['~', 'b'], 'a']]]
+]}
 \`\`\`
 ::
 

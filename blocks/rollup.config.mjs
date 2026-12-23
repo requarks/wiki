@@ -5,6 +5,7 @@ import summary from 'rollup-plugin-summary'
 import terser from '@rollup/plugin-terser'
 import resolve from '@rollup/plugin-node-resolve'
 import commonjs from '@rollup/plugin-commonjs'
+import json from '@rollup/plugin-json'
 
 import * as glob from 'glob'
 
@@ -328,6 +329,9 @@ export function buildConfig({ only, outputDir = 'compiled' } = {}) {
       //    reaches for elkjs, which ships as CommonJS, and rollup has no notion of `module.exports`
       //    without this
       commonjs(),
+      // -> A library may `require()` data shipped as JSON: WaveDrom measures its labels against a
+      //    table of character widths in `char-width.json`
+      json(),
       terser({
         ecma: 2019,
         module: true

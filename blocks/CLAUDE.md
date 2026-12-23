@@ -49,6 +49,13 @@ stored XSS reachable by any account through a feedback idea, until it was handed
 string. A block whose whole point is markup an author wrote (`block-include`, the math blocks) renders
 something the server sanitized or a library produced from a non-HTML input, never a prop's raw value.
 
+**A block's body is read as data, never run as code**, for the same reason. Some libraries' own
+loaders evaluate their source — WaveDrom's `eva`/`evaSource` hand it to `eval` / `new Function` so a
+diagram can be computed — which would run the page author's text in every reader's browser, and the
+CSP refuses it anyway. `block-wavedrom` parses with `json5` and calls `renderAny` itself. A library
+that draws markup from the body must also drop what could run: `block-wavedrom` relies on
+`renderAny`'s own sanitizing of label trees, `block-music` reads abcjs's HTML warnings back as text.
+
 **A prop that addresses a file is `type: 'file'`**, not a `string` flagged `url: true` —
 `block-pdf`, `block-media-player` and `block-asciinema`'s `src`, `block-infobox`'s `image`. The form
 puts a File Manager button on the end of the field, which writes the picked file's `/_files/` URL, and

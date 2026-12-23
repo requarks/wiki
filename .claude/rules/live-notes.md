@@ -118,8 +118,8 @@ under its `noteKey` prop. The site switch is `features.liveNotes` (on by default
   **Diagram fences become `block-diagram`s** (`helpers/hedgedocSyntax.ts`), in revisions too:
   ```` ```mermaid ```` is wrapped as it is, ```` ```sequence ```` (js-sequence-diagrams) and
   ```` ```flow ```` (flowchart.js) are translated into Mermaid; ```` ```graphviz ```` becomes a
-  `block-kroki{type="graphviz"}` with the DOT unchanged. `abc` is the one HedgeDoc diagram left as
-  code. HedgeDoc 1.x never drew `plantuml` or `vega` (CodiMD does), so those fences are code there
+  `block-kroki{type="graphviz"}` with the DOT unchanged, and ```` ```abc ```` (sheet music, which
+  HedgeDoc engraved with abcjs) a `block-music` with the ABC unchanged. HedgeDoc 1.x never drew `plantuml` or `vega` (CodiMD does), so those fences are code there
   and stay code here. Each translator is a port of that
   library's own parser, quirks included (jison's first-match lexer, flowchart.js's untrimmed keys and
   its walk from the first symbol named), so what HedgeDoc drew converts and what it showed an error

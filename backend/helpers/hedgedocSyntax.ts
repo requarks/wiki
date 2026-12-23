@@ -24,10 +24,12 @@ export function convertHedgedocSyntax(source: string): { text: string; failed: n
  * HedgeDoc's diagram fences.
  *
  * HedgeDoc 1.x draws a fenced code block as a diagram by the first word of its info string, exactly
- * and case-sensitively, the way its `highlightRender` compares it. Four of the five it draws are
- * converted here; `abc` (sheet music) has no block to go to and stays a code block.
+ * and case-sensitively, the way its `highlightRender` compares it. All five it draws are converted
+ * here.
  *
  * - ```` ```mermaid ```` is already Mermaid, and only needs a `block-diagram` around it.
+ * - ```` ```abc ```` is ABC notation, which HedgeDoc engraved with abcjs, and is handed as it is to a
+ *   `block-music`, which engraves it with the same library.
  * - ```` ```sequence ```` is js-sequence-diagrams, translated into a Mermaid `sequenceDiagram`
  *   ({@link sequenceToMermaid}) in a `block-diagram`.
  * - ```` ```flow ```` is flowchart.js, translated into a Mermaid `flowchart`
@@ -39,11 +41,12 @@ export function convertHedgedocSyntax(source: string): { text: string; failed: n
  * so a diagram HedgeDoc drew comes across and one it showed an error for is left as the code block it
  * was. What is translated is the diagram's meaning, not its picture: Mermaid lays the result out by
  * its own rules, so a flowchart's arrows may leave a box from a different side than they did. The
- * Mermaid and DOT sources are not checked, as both blocks show the error themselves.
+ * Mermaid, DOT and ABC sources are not checked, as each block shows the error itself.
  */
 
 /** A source holding no fence in one of the languages, which is most of them, needs no closer look. */
-const MAY_HOLD_DIAGRAM = /^[ \t]*(?:`{3,}|~{3,})[ \t]*(?:mermaid|sequence|flow|graphviz)(?:\s|$)/m
+const MAY_HOLD_DIAGRAM =
+  /^[ \t]*(?:`{3,}|~{3,})[ \t]*(?:mermaid|sequence|flow|graphviz|abc)(?:\s|$)/m
 
 /**
  * Every HedgeDoc diagram fence in a note turned into the block that draws it.
@@ -70,6 +73,8 @@ function convertHedgedocDiagrams(source: string): { text: string; failed: number
       block = wrap(fence, '::block-diagram', 'mermaid', body)
     } else if (language === 'graphviz') {
       block = wrap(fence, '::block-kroki{type="graphviz"}', 'kroki', body)
+    } else if (language === 'abc') {
+      block = wrap(fence, '::block-music', 'abc', body)
     } else if (language === 'sequence' || language === 'flow') {
       const text = dedent(body, fence.indent.length).join('\n')
       const translated =
