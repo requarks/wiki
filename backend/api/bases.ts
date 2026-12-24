@@ -121,7 +121,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get a base',
         description:
-          'The structure of a base — its tables, each with its fields and views — and the live records of the tables asked for, all as of one change number (`seq`). Every change after it can be had from `changes?since=`, and arrives on the base’s socket as it is made.\n\nNeeds `read:pages` on the base’s page. `rights` says what else the caller may do.',
+          'The structure of a base — its tables, each with its fields and views — and the live records of the tables asked for, all as of one change number (`seq`). Every change after it arrives on the base’s socket as it is made, and can be had from `changes?since=` by a caller who may read the history. The values of a deleted field are not included.\n\nNeeds `read:pages` on the base’s page. `rights` says what else the caller may do.',
         tags: ['Bases'],
         params,
         querystring: {
@@ -410,7 +410,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'List the changes made to a base after a given one',
         description:
-          'What a client that missed some changes — a socket that dropped, a message lost on the way — asks for to catch up: every change after `since`, in order. When there are too many, `complete` is false and the client loads the base again instead.\n\nNeeds `read:pages` on the base’s page.',
+          'What a client that missed some changes — a socket that dropped, a message lost on the way — asks for to catch up: every change after `since`, in order. When there are too many, `complete` is false and the client loads the base again instead.\n\nNeeds `read:pages` on the base’s page. The changes themselves say what was replaced and deleted, so they are only listed with `read:history` as well: without it `changes` is always empty, and `complete` says whether anything was missed.',
         tags: ['Bases'],
         params,
         querystring: {
@@ -433,6 +433,11 @@ async function routes(app: FastifyInstance) {
       const loaded = await loadBase(req, reply)
       if (!loaded) {
         return
+      }
+      // -> `since` is the caller's to choose, so the changes are the history by another name. Without
+      //    the right to it, only whether there is anything to reload for
+      if (!mayOnPage(req, 'read:history', loaded.page)) {
+        return { changes: [], complete: req.query.since >= loaded.base.seq }
       }
       return WIKI.models.bases.changesSince(loaded.base.id, req.query.since)
     }

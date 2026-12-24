@@ -686,7 +686,10 @@ export const useBaseStore = defineStore('base', {
       }, GAP_WAIT)
     },
 
-    /** Fetch the changes after the last one applied, or reload when there are too many. */
+    /**
+     * Fetch the changes after the last one applied, or reload when there are too many — or when they
+     * are not this reader's to see, which takes `read:history`.
+     */
     async fillGap() {
       if (internal.closed || !this.pageId) {
         return
@@ -696,6 +699,8 @@ export const useBaseStore = defineStore('base', {
           searchParams: { since: this.seq }
         }).json()
         if (!data.complete) {
+          // -> A reload already under way may have been read before what was missed
+          await internal.reloading
           await this.reload()
           return
         }

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { pickBy } from 'es-toolkit/object'
 
 import { CustomError, htmlEscape } from '../helpers/common.ts'
 import { liveCondition, maySeeUnpublished } from '../helpers/publishing.ts'
@@ -284,6 +285,12 @@ class CommitState {
   /** References written by this batch, checked to exist before it is committed. */
   userRefs = new Set<string>()
   pageRefs = new Set<string>()
+  /**
+   * Operations sent out otherwise than they are logged: without the values they replaced in deleted
+   * records. Those take `read:history`, which neither the sender nor anybody with the base open need
+   * have — and an undo putting them back would be refused, since a deleted record cannot be updated.
+   */
+  sent = new Map<BaseOp, BaseOp>()
 
   constructor(tx: Executor, base: BaseRow, actor: CommitActor) {
     this.tx = tx
@@ -438,6 +445,11 @@ class CommitState {
     }
     this.fullyLoaded.add(table.row.id)
     return [...this.records.values()].filter((record) => record.tableId === table.row.id)
+  }
+
+  /** Of values keyed by record id, those of records that are not deleted. */
+  ofLiveRecords<T>(values: Record<string, T>): Record<string, T> {
+    return pickBy(values, (_value, id) => !this.records.get(id)?.deleted) as Record<string, T>
   }
 
   record(table: TableState, recordId: unknown): RecordState {
@@ -850,7 +862,7 @@ class Bases {
       )
     }
     if (withRecords) {
-      const records = await this.loadRecords(table.id, tx)
+      const records = await this.loadRecords(table, tx)
       for (let i = 0; i < records.length; i += WRITE_CHUNK) {
         await tx.insert(baseRecordsTable).values(
           records.slice(i, i + WRITE_CHUNK).map((record) => {
@@ -929,13 +941,29 @@ class Bases {
       .sort(comparePositioned)
   }
 
-  /** A table's live records, in the table's order. */
-  async loadRecords(tableId: string, executor: Executor = WIKI.db): Promise<BaseRecord[]> {
+  /**
+   * A table's live records, in the table's order, with the cells of its live fields.
+   *
+   * A deleted field keeps its cells in the database, for `field.restore` to bring back, and they stop
+   * here: what is read is sent to anybody who may read the base, and written to storage. So never a
+   * source to write records back from, which would lose them — a commit loads its own (`CommitState`).
+   */
+  async loadRecords(
+    table: Pick<BaseTable, 'id' | 'fields'>,
+    executor: Executor = WIKI.db
+  ): Promise<BaseRecord[]> {
     const rows = await executor
       .select()
       .from(baseRecordsTable)
-      .where(and(eq(baseRecordsTable.tableId, tableId), isNull(baseRecordsTable.deletedAt)))
-    return rows.map(recordOf).sort(comparePositioned)
+      .where(and(eq(baseRecordsTable.tableId, table.id), isNull(baseRecordsTable.deletedAt)))
+    const live = new Set(table.fields.map((field) => field.id))
+    return rows
+      .map((row) => {
+        const record = recordOf(row)
+        const cells = pickBy(record.cells, (_value, fieldId) => live.has(fieldId)) as Cells
+        return { ...record, cells }
+      })
+      .sort(comparePositioned)
   }
 
   /**
@@ -966,8 +994,9 @@ class Bases {
       const tables = await this.loadStructure(baseId, tx)
       const records: Record<string, BaseRecord[]> = {}
       for (const tableId of tableIds) {
-        if (tables.some((table) => table.id === tableId)) {
-          records[tableId] = await this.loadRecords(tableId, tx)
+        const table = tables.find((t) => t.id === tableId)
+        if (table) {
+          records[tableId] = await this.loadRecords(table, tx)
         }
       }
       const [last] =
@@ -1007,6 +1036,9 @@ class Bases {
   /**
    * The changes after `since`, for a client that missed some — a relay message lost, a socket that
    * dropped. Too many, and the client is told to reload instead (`complete: false`).
+   *
+   * This is the history, replaced values and deleted records included: only for a caller who may read
+   * that (`read:history`), which the route checks.
    */
   async changesSince(
     baseId: string,
@@ -1235,7 +1267,7 @@ class Bases {
       //    while the broadcast tells everybody else only what to reload (`collab.baseChanged`)
       return {
         ...this.changeOf(row),
-        ops: applied,
+        ops: applied.map((op) => state.sent.get(op) ?? op),
         ...(bulk ? { tableIds: [...new Set([...tableIds, ...state.bulkTables])] } : {})
       }
     })
@@ -1465,6 +1497,9 @@ class Bases {
         }
         field.dirty = true
         result.before = before
+        if (result.cleared) {
+          state.sent.set(result, { ...result, cleared: state.ofLiveRecords(result.cleared) })
+        }
         return result
       }
       case 'field.convert': {
@@ -1535,7 +1570,7 @@ class Bases {
         field.dirty = true
         state.bulk = true
         state.bulkTables.add(table.row.id)
-        return {
+        const result: BaseOp = {
           op: op.op,
           tableId: table.row.id,
           fieldId: field.def.id,
@@ -1543,6 +1578,11 @@ class Bases {
           options,
           before
         }
+        state.sent.set(result, {
+          ...result,
+          before: { ...before, cells: state.ofLiveRecords(beforeCells) }
+        })
+        return result
       }
       case 'field.move': {
         state.requireStructure()
@@ -1600,6 +1640,9 @@ class Bases {
         }
         field.deletedAt = null
         field.dirty = true
+        // -> Its values come back with it, and no client was sent them while it was deleted
+        state.bulk = true
+        state.bulkTables.add(table.row.id)
         // -> Restored as it was, so a client that never had it needs its definition
         const { position, ...def } = field.def
         return { op: op.op, tableId: table.row.id, fieldId: field.def.id, field: def, position }
@@ -2145,7 +2188,7 @@ class Bases {
     const userIds = new Set<string>()
     const pageIds = new Set<string>()
     for (const table of snapshot.tables) {
-      const records = await this.loadRecords(table.id)
+      const records = await this.loadRecords(table)
       const refFields = table.fields.filter((f) => f.type === 'user' || f.type === 'page')
       for (const record of records) {
         if (record.createdBy) {

@@ -344,8 +344,8 @@ What the server does with a batch, in one transaction:
 5. After commit: answers the sender with the change as applied — `{ seq, userId, at, ops, client }`,
    ops included even for a bulk change, since undoing it needs them — and broadcasts it to the room on
    this instance and, through the relay, on the other ones. A bulk change (a conversion, a duplicated
-   or restored table, more than 1,000 operations or 64 kB) is broadcast as `{ bulk, tableIds }`, and
-   clients reload those tables.
+   or restored table, a restored field, more than 1,000 operations or 64 kB) is broadcast as
+   `{ bulk, tableIds }`, and clients reload those tables.
 
 **A batch is all or nothing.** A paste of 300 cells is one batch and one change, so it is one undo
 step and one history line. If any operation in it is invalid, the batch is refused with the reason,
@@ -374,8 +374,9 @@ broadcast:
   on top. That is a rebase, and it is cheap because operations are per cell.
 
 A gap in `seq` (a missed broadcast, or a relay message lost) is detected by the client, which fetches
-`GET …/bases/:baseId/changes?since=<seq>` and fills it in. The relay can therefore lose a message
-without corrupting anyone's copy, which it cannot do for a live note.
+`GET …/bases/:baseId/changes?since=<seq>` and fills it in. A reader without `read:history`
+is not given the changes, only told that there are some, and reloads the base instead. The relay can
+therefore lose a message without corrupting anyone's copy, which it cannot do for a live note.
 
 ### 6.4 Presence
 
@@ -653,7 +654,8 @@ needed**, and none is proposed.
 
 | Action | Needs (on the base page) |
 | --- | --- |
-| See the base, follow it live, see its history | `read:pages` (and, while it is not live, `write:pages` or `manage:pages`, as for any unpublished page) |
+| See the base, follow it live | `read:pages` (and, while it is not live, `write:pages` or `manage:pages`, as for any unpublished page) |
+| See its history and its trash | `read:history` as well, as for page history |
 | Edit records (cells, add, delete, reorder, restore records) | `write:pages` |
 | Edit structure (tabs, fields, field types, choices, views) | `write:pages`, unless the base's **structure lock** is on, in which case `manage:pages` |
 | Turn the structure lock on or off | `manage:pages` |
@@ -811,7 +813,9 @@ REST, under `/_api/sites/:siteId/bases/:baseId`, page rules checked in the handl
 - `POST …/changes`, which takes the same operation batches the socket does, and goes through the same
   commit path, so the API cannot do anything the editor cannot and live rooms see API writes
   immediately.
-- `GET …/changes?since=` for history and gap fill.
+- `GET …/changes?since=` for gap fill. The changes are the history, so they are listed only with
+  `read:history`; without it the answer is empty and says whether anything was missed (`complete`), and
+  the client reloads.
 - `GET …/tables/:tableId/export.csv`, `POST …/tables/:tableId/import` (CSV, with a dry-run).
 
 MCP: `list_bases`, `get_base` (structure), `query_records` (read), `update_records` / `add_records`
@@ -976,8 +980,9 @@ Starting values, all in `base.yml` so an administrator can raise them:
   differs from Postgres collation. Server-side sorting is therefore done in JS on the fetched rows, not in
   SQL `ORDER BY`, at least for text.
 - **A deleted field keeps its cells.** `field.delete` only sets `deletedAt`, so restoring it brings its
-  values back. The cells are removed by the retention purge, or never. A CSV export, the API and search
-  ignore cells of deleted fields.
+  values back. The cells are removed by the retention purge, or never. A CSV export, the API, storage and
+  search ignore cells of deleted fields (`loadRecords` leaves them out), so a client cannot be
+  counted on to hold them, and `field.restore` is a bulk change: everybody reloads the table.
 - **A field id reused across a duplicate.** Duplicating a tab or a base makes new ids for everything and
   rewrites the cell keys and the view configs that name them. Missing one leaves a view pointing at
   another table's field.
@@ -986,10 +991,10 @@ Starting values, all in `base.yml` so an administrator can raise them:
 - **Restoring a page version does not restore the base.** Say so in the UI ([§7.5](#75-relation-to-page-history)).
 - **Leaking through references.** Page titles in page cells, user emails anywhere, and counts in
   embedded views. Also in **history**: a before/after value in a page cell is drawn under the same rule.
-- **Leaking through history after access changes?** No: history is the base's, and readers of the base may
-  read it. But a record copied in from elsewhere stays in history after it is deleted, which a careful
-  administrator may want to purge. A "purge record from history" action under `manage:pages` is a
-  possible addition.
+- **Leaking through history.** History holds what was overwritten and deleted, so every way of reading it
+  asks `read:history`, `changes?since=` included. A record copied in from elsewhere stays in history
+  after it is deleted, which a careful administrator may want to purge. A "purge record from history"
+  action under `manage:pages` is a possible addition.
 - **The structure lock and the API.** The API commit path has to apply the same check as the socket. Since
   both go through one commit function, put the check there, not in the socket handler.
 - **Undoing a type conversion** restores every cell's `before`, which on a big table is a big batch. It
