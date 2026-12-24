@@ -18,6 +18,7 @@ import {
   type FeedbackBoardContent,
   type FeedbackSort
 } from './pages.ts'
+import { searchableVector } from './search.ts'
 
 /**
  * Where an idea stands, in the order an idea usually moves through them. `open` is also what an idea
@@ -764,9 +765,7 @@ class Feedback {
     const terms = q?.trim()
     if (terms) {
       const tsQuery = await WIKI.models.search.tsQueryFor(board.locale, terms)
-      conditions.push(
-        sql`(${pagesTable.ts} @@ ${tsQuery} AND (${pagesTable.password} IS NULL OR ts_filter(${pagesTable.ts}, '{a,b}') @@ ${tsQuery}))`
-      )
+      conditions.push(sql`${searchableVector(pagesTable)} @@ ${tsQuery}`)
     }
     return conditions
   }

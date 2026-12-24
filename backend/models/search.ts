@@ -1,4 +1,4 @@
-import { sql, type SQL } from 'drizzle-orm'
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import { uniq } from 'es-toolkit/array'
 import {
   liveCondition,
@@ -222,6 +222,22 @@ function regconfig(name: string): SQL {
   return sql`${name}::regconfig`
 }
 
+/**
+ * The part of a page's search vector a query may be asked about: all of it, or the title and
+ * description alone when the page has a password.
+ *
+ * `indexPage` stores the three parts of a page under distinct weights — title `A`, description `B`,
+ * body `C` — so `ts_filter` can drop the body.
+ *
+ * Every match and every rank goes through this, and none may test the full vector of a protected page
+ * beside it. ANDing `ts @@ query` with a second test on the filtered vector looks equivalent and is
+ * not: for `title -word` the full vector fails exactly when the body has the word, so the page
+ * dropping out of the results says what is behind the password.
+ */
+export function searchableVector(page: { ts: SQLWrapper; password: SQLWrapper }): SQL {
+  return sql`(CASE WHEN ${page.password} IS NULL THEN ${page.ts} ELSE ts_filter(${page.ts}, '{a,b}') END)`
+}
+
 /** Escape the LIKE wildcards, so that what was typed is matched as text rather than as a pattern. */
 function escapeLike(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')
@@ -416,10 +432,9 @@ class Search {
       : this.dictionaryExpression([], [])
     const tsQuery = sql`to_tsquery(${dict}, ${toTsQueryText(terms)})`
 
+    const vector = searchableVector({ ts: sql`p.ts`, password: sql`p.password` })
+
     const conditions = [sql`p."siteId" = ${siteId}`, sql`p."isSearchable" = true`]
-    if (hasQuery) {
-      conditions.push(sql`p.ts @@ ${tsQuery}`)
-    }
     /*
       Matches what the page view shows, so that search cannot surface a page that could not then be
       opened. Who may see a page that is not live is a page rule's answer, so it is settled per row
@@ -440,17 +455,12 @@ class Search {
         whoever could open it without the password: a search result is not the page, and one rule for
         everybody is what keeps the results from depending on who is asking.
 
-        `indexPage` stores the three parts of a page under distinct weights — title `A`, description
-        `B`, body `C` — so `ts_filter` can drop the body and ask whether the query still matches. A
-        protected page therefore surfaces when the terms are in its title or description, both of which
-        it shows to everyone anyway, and stays out when they are only in the text behind the password.
-        Otherwise a search for a distinctive phrase would confirm the phrase is in there, which is the
-        thing the password is for.
-
-        Written with the cheap test first: for a page with no password the OR short-circuits and
-        `ts_filter` never runs.
+        A protected page therefore surfaces when the query matches its title and description, both of
+        which it shows to everyone anyway, and its body has no say either way: not in finding it, and
+        not in a negated term leaving it out. Otherwise a search for a distinctive phrase would confirm
+        the phrase is in there, which is the thing the password is for.
       */
-      conditions.push(sql`(p.password IS NULL OR ts_filter(p.ts, '{a,b}') @@ ${tsQuery})`)
+      conditions.push(sql`${vector} @@ ${tsQuery}`)
     }
     if (publishState) {
       conditions.push(sql`p."publishState" = ${publishState}`)
@@ -517,9 +527,7 @@ class Search {
       on them: a rank lifted by a term in its body would say the term is in there. Decided per row, so
       a page with no password is ranked on everything, as before.
     */
-    const relevancy = hasQuery
-      ? sql`ts_rank(CASE WHEN p.password IS NULL THEN p.ts ELSE ts_filter(p.ts, '{a,b}') END, ${tsQuery})`
-      : sql`0`
+    const relevancy = hasQuery ? sql`ts_rank(${vector}, ${tsQuery})` : sql`0`
 
     /*
       Which pages this searcher may read is decided BEFORE the results are paged, never after.
