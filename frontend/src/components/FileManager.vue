@@ -1336,6 +1336,11 @@ const askedFolder = computed(() =>
   props.picker ? props.startFolder : (siteStore.overlayOpts?.folderPath ?? null)
 )
 
+/** The locale they asked for it in, null when they did not say. */
+const askedLocale = computed(() =>
+  props.picker ? props.startLocale : (siteStore.overlayOpts?.locale ?? null)
+)
+
 /**
  * Whether the folder tree is a panel over the list rather than a column beside it.
  *
@@ -1871,10 +1876,12 @@ function insertItem(item) {
         : (item.folderPath ?? ''),
     locale: state.locale
   }
+  // -> With the locale it was picked in, which the listing does not hold and an address needs
+  const picked = { ...toRaw(item), locale: state.locale }
   if (props.picker) {
-    emit('pick', { ...toRaw(item), locale: state.locale })
+    emit('pick', picked)
   } else {
-    EVENT_BUS.emit('insertAsset', toRaw(item))
+    EVENT_BUS.emit('insertAsset', picked)
   }
   close()
 }
@@ -2996,6 +3003,11 @@ function pageUrl(item) {
   return `${siteStore.localeUrlPrefix(state.locale)}/${pagePath}`
 }
 
+/** Where a file in this listing is served from, in the locale being browsed -- as `pageUrl`. */
+function fileUrl(item) {
+  return assetUrl(siteStore.assetLocalePrefix(state.locale), item.folderPath, item.fileName)
+}
+
 function openItem(item) {
   switch (item.type) {
     case 'folder': {
@@ -3016,7 +3028,7 @@ function openItem(item) {
       } else {
         // -> Nothing here can display it, so the browser is given the chance: it opens what it knows
         //    -- a PDF, a video -- and downloads the rest, which is what View means for those
-        window.open(assetUrl(item.folderPath, item.fileName), '_blank', 'noopener')
+        window.open(fileUrl(item), '_blank', 'noopener')
       }
       break
     }
@@ -3054,9 +3066,7 @@ async function copyItemURL(item) {
       case 'asset': {
         // -> Under `/_files/`, which is where a file is served from: the page tree it is listed
         //    alongside in here is not a place a browser can fetch it from
-        await navigator.clipboard.writeText(
-          `${window.location.origin}${assetUrl(item.folderPath, item.fileName)}`
-        )
+        await navigator.clipboard.writeText(`${window.location.origin}${fileUrl(item)}`)
         break
       }
       default: {
@@ -3505,9 +3515,9 @@ onMounted(async () => {
   if (lastInsert) {
     state.locale = lastInsert.locale
   }
-  // -> A picker told which locale its value is in opens there, if the site still has it
-  if (props.picker && props.startLocale && siteStore.isActiveLocale(props.startLocale)) {
-    state.locale = props.startLocale
+  // -> Told which locale the current value is in, it opens there, if the site still has it
+  if (askedLocale.value && siteStore.isActiveLocale(askedLocale.value)) {
+    state.locale = askedLocale.value
   }
   const startPath =
     askedFolder.value ?? lastInsert?.folderPath ?? pageStore.path.split('/').slice(0, -1).join('/')

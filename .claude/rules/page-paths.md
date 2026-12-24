@@ -6,9 +6,12 @@ paths:
   - "backend/api/tree.ts"
   - "backend/api/pages.ts"
   - "backend/api/assets.ts"
+  - "backend/models/assets.ts"
+  - "backend/controllers/files.ts"
   - "backend/helpers/pageRules.ts"
   - "backend/models/groups.ts"
   - "frontend/src/helpers/pagePaths.js"
+  - "frontend/src/helpers/assets.js"
   - "frontend/src/components/Tree*.vue"
 ---
 
@@ -48,6 +51,11 @@ concatenated into a link or a file path without escaping.
   same value to the model. The same goes for a
   locale the model would default. Rule paths are stored in page-path spelling for the same reason
   (`normalizeRulePath` in `helpers/pageRules.ts`, on every group save).
+- **A file's address names its locale too, unless that is the primary one**: `/_files/ja/docs/a.png`,
+  and `/ja/docs/a.png` in a page's source. `assets.urlFor` writes it on the server, and `assetPath` /
+  `assetUrl` with `siteStore.assetLocalePrefix` on the frontend — `forcePrefix` plays no part. An
+  address with no locale reaches the primary locale's file first and any other locale's failing that.
+  `assets.fileAddresses` is how one is read, and falls back to a folder that merely has a locale's name.
 - **ltree labels are hex, never the name.** `tree.folderPath` is an ltree whose every label is
   `encodeTreeLabel(name)`, the hex of the name's UTF-8 bytes, while `fileName` holds the name itself.
   This is because ltree accepts in a label only what the database's locale calls alphanumeric (ASCII

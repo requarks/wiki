@@ -860,7 +860,11 @@ function insertAssetClb(opts) {
         [
           {
             name: opts.title,
-            url: assetPath(opts.folderPath, opts.fileName),
+            url: assetPath(
+              siteStore.assetLocalePrefix(opts.locale),
+              opts.folderPath,
+              opts.fileName
+            ),
             isImage: opts.mimeType?.startsWith('image/')
           }
         ],

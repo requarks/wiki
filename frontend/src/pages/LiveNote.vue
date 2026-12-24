@@ -1018,7 +1018,11 @@ async function copyNoteImages(content, { path, locale }) {
       // -> What the server stored, which the site's upload conflict behavior may have renamed
       content = content.replaceAll(
         `/_files/n/${name}`,
-        assetPath(resp.asset.folderPath, resp.asset.fileName)
+        assetPath(
+          siteStore.assetLocalePrefix(resp.asset.locale),
+          resp.asset.folderPath,
+          resp.asset.fileName
+        )
       )
     }
   } catch (err) {

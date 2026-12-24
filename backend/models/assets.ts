@@ -10,7 +10,8 @@ import {
   encodeTreePath,
   internalDataPath,
   MAX_PATH_SEGMENT_BYTES,
-  normalizeFolderPath
+  normalizeFolderPath,
+  splitLocalePath
 } from '../helpers/common.ts'
 import {
   countImageFrames,
@@ -293,6 +294,17 @@ function normalizePath(filePath: string): string {
   return lookupFileName(filePath.split('/').filter(Boolean).join('/'))
 }
 
+/** What a path resolution is cached under. The locale is the one the URL named, null for none. */
+function pathCacheKey(siteId: string, locale: string | null, filePath: string): string {
+  return `${siteId}:${locale ?? ''}:${normalizePath(filePath)}`
+}
+
+/** One reading of a file URL: the path, and the locale it names, null when it names none. */
+interface FileAddress {
+  locale: string | null
+  path: string
+}
+
 /**
  * The extension, lowercase and without its dot. Empty when the name has none.
  */
@@ -378,7 +390,7 @@ function kindOf(mimeType: string, fileExt: string): AssetKind {
  * lives and is never swept.
  */
 class Assets {
-  /** Path resolutions, keyed `siteId:path`. Insertion-ordered, so the oldest entry is evictable. */
+  /** Path resolutions, keyed by `pathCacheKey`. Insertion-ordered, so the oldest entry is evictable. */
   pathCache = new Map<string, { asset: AssetAtPath; cachedAt: number }>()
 
   /** Bytes written to the disk cache since the last sweep, for `SWEEP_TRIGGER_RATIO`. */
@@ -993,17 +1005,72 @@ class Assets {
   }
 
   /**
+   * The URL a file is served at, which is also how a page links it: `/_files/<folder>/<name>`, with
+   * the locale's short code in front for a file that is not in the site's primary locale.
+   *
+   * Mirrored on the frontend by `assetUrl` in `helpers/assets.js` and `assetLocalePrefix` in the site
+   * store. `forcePrefix` is about page URLs and does not come into it: a path naming no locale already
+   * reaches the primary locale's file first.
+   */
+  urlFor(
+    siteId: string,
+    {
+      locale,
+      folderPath,
+      fileName
+    }: { locale: string; folderPath?: string | null; fileName: string }
+  ): string {
+    const prefix =
+      locale === (WIKI.sites[siteId]?.config?.locales?.primary ?? 'en')
+        ? null
+        : WIKI.models.locales.shortCodeFor(locale)
+    return `/_files/${[prefix, folderPath, fileName].filter(Boolean).join('/')}`
+  }
+
+  /**
+   * What a file path may address, in the order the readings are tried.
+   *
+   * A first segment naming one of the site's locales is read as that locale, as it is in a page URL.
+   * The path as it stands comes second: a site may have filed uploads in a folder called `ja` before
+   * it offered Japanese, and their URLs go on working.
+   */
+  fileAddresses(siteId: string, filePath: string): FileAddress[] {
+    const asWritten = filePath.split('/').filter(Boolean).join('/')
+    const split = splitLocalePath(
+      `/${asWritten}`,
+      WIKI.models.locales.urlPrefixesFor(WIKI.sites[siteId]?.config?.locales?.active)
+    )
+    return [...(split ? [split] : []), { locale: null, path: asWritten }]
+  }
+
+  /**
    * An asset's metadata, addressed the way a page's content addresses it: by its path within the
-   * site. Null if there is nothing there.
+   * site, with or without a locale in front (`fileAddresses`). Null if there is nothing there.
+   */
+  async getAssetByPath(siteId: string, filePath: string): Promise<AssetAtPath | null> {
+    for (const address of this.fileAddresses(siteId, filePath)) {
+      const asset = await this.getAssetAt(siteId, address)
+      if (asset) {
+        return asset
+      }
+    }
+    return null
+  }
+
+  /**
+   * The asset at one reading of a path.
    *
    * The path lives on the tree row rather than on the asset — the two share an ID — so the lookup
    * splits it into the folder and the file the way the tree stores them, the folder as an ltree.
    * Both are lowercased and NFC-normalized, because that is what an upload stored them as.
    *
-   * A path can exist once per locale and the URL carries none, so the site's primary locale wins
-   * where more than one has a file there. That is also the only one the file manager uploads into.
+   * A path can exist once per locale. An address that names a locale is answered from that locale
+   * alone; one that names none gets the site's primary locale where more than one has a file there.
    */
-  async getAssetByPath(siteId: string, filePath: string): Promise<AssetAtPath | null> {
+  private async getAssetAt(
+    siteId: string,
+    { locale, path: filePath }: FileAddress
+  ): Promise<AssetAtPath | null> {
     const segments = filePath.split('/').filter(Boolean)
     const last = segments.pop()
     const fileName = last && lookupFileName(last)
@@ -1035,7 +1102,8 @@ class Assets {
           eq(assetsTable.siteId, siteId),
           eq(treeTable.type, 'asset'),
           eq(treeTable.folderPath, encodeTreePath(segments.join('/'))),
-          eq(treeTable.fileName, fileName)
+          eq(treeTable.fileName, fileName),
+          locale ? eq(treeTable.locale, locale) : undefined
         )
       )
       // -> Then the oldest, so that two other locales holding the same path give one answer rather
@@ -1498,13 +1566,24 @@ class Assets {
    * the file and what its ETag is, both of which are needed before any bytes are worth fetching.
    */
   async resolveAssetPath(siteId: string, filePath: string): Promise<AssetAtPath | null> {
-    const key = `${siteId}:${normalizePath(filePath)}`
+    for (const address of this.fileAddresses(siteId, filePath)) {
+      const asset = await this.resolveAddress(siteId, address)
+      if (asset) {
+        return asset
+      }
+    }
+    return null
+  }
+
+  /** `getAssetAt`, through the path cache. */
+  private async resolveAddress(siteId: string, address: FileAddress): Promise<AssetAtPath | null> {
+    const key = pathCacheKey(siteId, address.locale, address.path)
     const cached = this.pathCache.get(key)
     if (cached && Date.now() - cached.cachedAt < PATH_CACHE_TTL_MS) {
       return cached.asset
     }
 
-    const asset = await this.getAssetByPath(siteId, filePath)
+    const asset = await this.getAssetAt(siteId, address)
     if (!asset) {
       // -> A path with nothing at it is not remembered as empty: a file uploaded there has no way to
       //    find the entry and clear it, and it would answer 404 for as long as the entry lived
@@ -1522,12 +1601,14 @@ class Assets {
   }
 
   /**
-   * Forget what sits at a path, for a change that moved one asset
+   * Forget what sits at a path, for a change that moved one asset. Under every locale it may have been
+   * asked for in, as well as under none.
    */
   forgetPath(siteId: string, folderPath: string, fileName: string): void {
-    this.pathCache.delete(
-      `${siteId}:${normalizePath(folderPath ? `${folderPath}/${fileName}` : fileName)}`
-    )
+    const filePath = folderPath ? `${folderPath}/${fileName}` : fileName
+    for (const locale of [null, ...(WIKI.sites[siteId]?.config?.locales?.active ?? [])]) {
+      this.pathCache.delete(pathCacheKey(siteId, locale, filePath))
+    }
   }
 
   /**

@@ -608,7 +608,11 @@ function insertAssetClb(opts) {
   let content = ''
   switch (opts.type) {
     case 'asset': {
-      const path = assetPath(opts.folderPath, opts.fileName)
+      const path = assetPath(
+        siteStore.assetLocalePrefix(opts.locale),
+        opts.folderPath,
+        opts.fileName
+      )
       if (opts.mimeType?.startsWith('image/')) {
         insertFiles([{ name: opts.title, url: path, isImage: true }], { focus: false })
         setTimeout(() => editor.focus(), 500)

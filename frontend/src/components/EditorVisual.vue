@@ -1131,7 +1131,7 @@ function insertAssetClb(opts) {
       return
     }
     applyImageSrc(editor.view, replacing.pos, {
-      src: assetPath(opts.folderPath, opts.fileName),
+      src: assetPath(siteStore.assetLocalePrefix(opts.locale), opts.folderPath, opts.fileName),
       // -> Only where there is nothing to lose: an alt text the author wrote is theirs, not the
       //    file's title
       alt: replacing.node.attrs.alt ? null : opts.title
@@ -1143,7 +1143,11 @@ function insertAssetClb(opts) {
   switch (opts.type) {
     case 'asset': {
       const isImage = opts.mimeType?.startsWith('image/')
-      const url = assetPath(opts.folderPath, opts.fileName)
+      const url = assetPath(
+        siteStore.assetLocalePrefix(opts.locale),
+        opts.folderPath,
+        opts.fileName
+      )
       if (isImage && insertIntoGallery([url])) {
         return
       }

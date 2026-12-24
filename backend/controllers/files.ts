@@ -72,7 +72,9 @@ export function parseRange(header: string, size: number): ContentRangeSelection 
  * _files Routes
  *
  * How a page's content points at an uploaded file: `/_files/<folder>/<name.ext>`, which is the path
- * the file manager shows and what the editors write into a page.
+ * the file manager shows and what the editors write into a page. A file outside the site's primary
+ * locale carries its locale in front, as a page URL does: `/_files/ja/<folder>/<name.ext>`. See
+ * `fileAddresses` in the assets model for how a path is read.
  *
  * Addressed by path rather than by ID so that what an author reads in their own markdown is the file
  * they picked, and so that content carries nothing instance-specific. The cost is the other half of

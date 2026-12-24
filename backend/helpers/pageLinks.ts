@@ -365,9 +365,9 @@ function resolvePage(href: string, urlPath: string, targetSiteId: string): Resol
 /**
  * An uploaded file, addressed the way `controllers/files.ts` serves one.
  *
- * `/_files/<folders…>/<name.ext>`, and no locale segment: a file URL names a path and nothing else,
- * and `getAssetByPath` picks the site's primary locale among the translations filed under it. So
- * unlike a page link there is no locale to record — the path IS the address.
+ * `/_files/<folders…>/<name.ext>`, or `/_files/<locale>/<folders…>/<name.ext>` for a file outside the
+ * site's primary locale. The locale is null where the URL names none, rather than the primary: such a
+ * path reaches the primary locale's file first and any other locale's failing that.
  *
  * Lowercased whole, which is how the lookup reads it: the tree stores a file name in lower case and
  * `resolveAssetPath` keys its cache on the path in lower case, so two spellings of one file must not
@@ -377,11 +377,15 @@ function resolvePage(href: string, urlPath: string, targetSiteId: string): Resol
  * and what pointed at it is the thing worth knowing.
  */
 function resolveFile(href: string, urlPath: string, targetSiteId: string): ResolvedLink | null {
-  const rest = decodeURIComponent(urlPath.slice(FILES_PREFIX.length))
+  const filePath = decodeURIComponent(urlPath.slice(FILES_PREFIX.length))
     .split('/')
     .filter(Boolean)
     .join('/')
-    .toLowerCase()
+  const split = splitLocalePath(
+    `/${filePath}`,
+    WIKI.models.locales.urlPrefixesFor(WIKI.sites?.[targetSiteId]?.config?.locales?.active)
+  )
+  const rest = (split ? split.path.slice(1) : filePath).toLowerCase()
   if (rest.length < 1) {
     return null
   }
@@ -389,7 +393,7 @@ function resolveFile(href: string, urlPath: string, targetSiteId: string): Resol
     kind: 'asset',
     href,
     targetSiteId,
-    targetLocale: null,
+    targetLocale: split?.locale ?? null,
     targetPath: rest,
     targetRef: null
   }

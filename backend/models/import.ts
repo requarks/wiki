@@ -2401,9 +2401,10 @@ class Import {
         return null
       }
       /*
-        A file is served under no locale, and 2.x answered `/en/images/a.png` with `images/a.png` --
-        which here is the folder `en`, so the prefix comes off a link that names a file. Unless the
-        site does have that folder, in which case the link already points at it.
+        2.x filed uploads under no locale, and answered `/fr/images/a.png` with `images/a.png` -- which
+        here is a file of the French tree alone, where this import puts none, so the prefix comes off a
+        link that names a file. Unless the site does have a folder by that name, in which case the link
+        already points at it.
       */
       const dropLocale =
         split !== null && !assets.has(normalizePagePath([parts[1], ...resolved].join('/')))

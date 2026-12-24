@@ -112,7 +112,8 @@ onMounted(async () => {
       //    folder is the site's upload conflict behavior to decide — it may be replaced, or the
       //    arrival may take the next free `name-1.ext` — so the content has to point at what the
       //    server says it stored
-      const storedPath = assetPath(resp?.asset?.folderPath, resp?.asset?.fileName)
+      const { locale, folderPath: storedFolder, fileName } = resp.asset
+      const storedPath = assetPath(siteStore.assetLocalePrefix(locale), storedFolder, fileName)
       pageStore.content = pageStore.content.replaceAll(item.blobUrl, storedPath)
       replacements.push({ from: item.blobUrl, to: storedPath })
       URL.revokeObjectURL(item.blobUrl)

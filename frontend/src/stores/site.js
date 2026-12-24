@@ -409,6 +409,16 @@ export const useSiteStore = defineStore('site', {
           : ''
     },
     /**
+     * The leading segment the path of an uploaded file in this locale carries, empty where it needs
+     * none -- see `assetPath` and `assetUrl`. Mirrors `urlFor` in the server's assets model.
+     *
+     * Not `localeUrlPrefix`: `forcePrefix` is about page URLs. A file path naming no locale already
+     * reaches the primary locale's file first, so that one is never prefixed.
+     */
+    assetLocalePrefix() {
+      return (code) => (code === this.locales.primary ? '' : `/${this.localeAlias(code)}`)
+    },
+    /**
      * The editors a page on this site may be written with, as the ids `pages.editor` stores — the
      * order they are offered in, which is the order a reader meets them.
      *
@@ -523,13 +533,15 @@ export const useSiteStore = defineStore('site', {
      * @param {?string} [opts.folderPath] The folder to open on, slash-separated and empty for the
      *        site root. Absent, the manager opens on the folder of the page being viewed -- or, in
      *        insert mode, on the folder this editing session last inserted from.
+     * @param {?string} [opts.locale] The locale to open in. Absent, that of the page being viewed.
      */
     openFileManager(opts) {
       this.$patch({
         overlay: 'FileManager',
         overlayOpts: {
           insertMode: opts?.insertMode ?? false,
-          folderPath: opts?.folderPath ?? null
+          folderPath: opts?.folderPath ?? null,
+          locale: opts?.locale ?? null
         }
       })
     },

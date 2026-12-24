@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 
 import { dialog } from '@/composables/dialog'
 import { notify } from '@/composables/notify'
-import { FILES_PREFIX, assetPath } from '@/helpers/assets'
+import { assetFolderOf, assetPath } from '@/helpers/assets'
 import { fileSrc } from '@/renderers/shared'
 import { usePageStore } from '@/stores/page'
 import { useSiteStore } from '@/stores/site'
@@ -60,30 +60,13 @@ export function useImagePropertiesDialog({ apply }) {
    */
   function browse(found, values) {
     pending = { found, values }
-    siteStore.openFileManager({ insertMode: true, folderPath: folderOf(values.src) })
-  }
-
-  /**
-   * The folder an image's address points into, for the file manager to open on -- so that picking a
-   * different picture starts beside the one being replaced.
-   *
-   * Resolved the way the renderer resolves it (`fileSrc`), so an address relative to the page, one
-   * from the site root and a `/_files/` URL all land on the same folder. Null for anything that is not
-   * one of this wiki's files -- an external URL, an empty field -- which leaves the manager on its own
-   * default; empty for a file at the site root, which is a folder like any other.
-   */
-  function folderOf(src) {
-    const resolved = fileSrc(String(src ?? '').trim(), pageStore.path)
-    if (!resolved?.startsWith(FILES_PREFIX)) {
-      return null
-    }
-    const path = resolved.slice(FILES_PREFIX.length).split(/[?#]/)[0]
-    try {
-      return decodeURIComponent(path).split('/').slice(0, -1).join('/')
-    } catch {
-      // -> A stray `%` that is not an escape: not a path this can say anything about
-      return null
-    }
+    // -> Resolved the way the renderer resolves it, so an address relative to the page, one from the
+    //    site root and a `/_files/` URL all land on the same folder
+    const src = fileSrc(String(values.src ?? '').trim(), pageStore.path)
+    siteStore.openFileManager({
+      insertMode: true,
+      ...assetFolderOf(src, siteStore.localePrefixes)
+    })
   }
 
   /**
@@ -101,7 +84,11 @@ export function useImagePropertiesDialog({ apply }) {
       notify({ type: 'warning', message: t('editor.visual.image.replaceNotImage') })
       return true
     }
-    pending.values.src = assetPath(opts.folderPath, opts.fileName)
+    pending.values.src = assetPath(
+      siteStore.assetLocalePrefix(opts.locale),
+      opts.folderPath,
+      opts.fileName
+    )
     pending.values.alt ||= opts.title ?? ''
     return true
   }

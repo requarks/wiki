@@ -50,19 +50,15 @@ function mayReadAsset(
   })
 }
 
-/** Where a page links to the file: `/_files/<folder>/<name>`, as content does. */
-function fileUrl(ctx: McpContext, asset: { folderPath?: string | null; fileName: string }): string {
-  const path = [asset.folderPath, asset.fileName].filter(Boolean).join('/')
-  return `${ctx.origin}/_files/${encodeURI(path)}`
-}
-
 function assetFields(ctx: McpContext, asset: Asset) {
+  const link = WIKI.models.assets.urlFor(ctx.siteId, asset)
   return {
     id: asset.id,
     fileName: asset.fileName,
     path: [asset.folderPath, asset.fileName].filter(Boolean).join('/'),
-    url: fileUrl(ctx, asset),
-    link: `/_files/${[asset.folderPath, asset.fileName].filter(Boolean).join('/')}`,
+    locale: asset.locale,
+    url: `${ctx.origin}${encodeURI(link)}`,
+    link,
     mimeType: asset.mimeType,
     fileSize: asset.fileSize,
     ...(asset.width && asset.height ? { width: asset.width, height: asset.height } : {}),
@@ -130,7 +126,7 @@ const listAssets: McpTool<{ folder?: string; locale?: string }> = {
           id: item.id,
           fileName: item.fileName,
           path,
-          link: `/_files/${path}`,
+          link: WIKI.models.assets.urlFor(ctx.siteId, { ...item, locale }),
           mimeType: item.mimeType,
           fileSize: item.fileSize,
           ...(item.width && item.height ? { width: item.width, height: item.height } : {})
@@ -145,7 +141,7 @@ const getAsset: McpTool<{ id?: string; path?: string }> = {
   name: 'get_asset',
   title: 'Look at a file',
   description:
-    "One uploaded file: its details, and its content where a model can use it — a PNG, JPEG, GIF or WebP image up to 1 MB as an image, a text file (markdown, CSV, JSON, SVG…) as text. Anything else comes back as details and a link. Name it by `id` or by `path` (as in a page's /_files/ link, without the prefix).",
+    "One uploaded file: its details, and its content where a model can use it — a PNG, JPEG, GIF or WebP image up to 1 MB as an image, a text file (markdown, CSV, JSON, SVG…) as text. Anything else comes back as details and a link. Name it by `id` or by `path` (as in a page's /_files/ link, without the prefix, and with the locale in front where the link has one).",
   group: 'assets',
   category: 'assets',
   readOnly: true,

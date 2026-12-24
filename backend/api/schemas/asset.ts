@@ -34,6 +34,10 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         type: 'string',
         description: 'Slash-separated, without a leading or trailing slash. Empty at the site root.'
       },
+      locale: {
+        type: 'string',
+        description: "The locale whose tree the file is in, e.g. `fr` — the site's own code for it."
+      },
       title: {
         type: 'string'
       },

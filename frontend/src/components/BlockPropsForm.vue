@@ -150,10 +150,11 @@ import { computed, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { dialog } from '@/composables/dialog'
-import { FILES_PREFIX, assetUrl } from '@/helpers/assets'
+import { assetFolderOf, assetUrl } from '@/helpers/assets'
 import { propValueProblem } from '@/helpers/blocks'
 import { normalizePagePath } from '@/helpers/pagePaths'
 import { usePageStore } from '@/stores/page'
+import { useSiteStore } from '@/stores/site'
 
 import IconPickerDialog from '@/components/IconPickerDialog.vue'
 
@@ -222,6 +223,7 @@ const props = defineProps({
 // STORES
 
 const pageStore = usePageStore()
+const siteStore = useSiteStore()
 
 // I18N
 
@@ -260,44 +262,28 @@ function browseLabel(field) {
 }
 
 /**
- * The folder a `file` field's value points into, for the file manager to open on -- beside the file
- * being replaced. Null for anything that is not one of this wiki's files, which leaves the manager on
- * its own default (the folder last inserted from, or the page's).
- */
-function folderOf(value) {
-  const text = String(value ?? '').trim()
-  if (!text.startsWith(FILES_PREFIX)) {
-    return null
-  }
-  try {
-    return decodeURIComponent(text.slice(FILES_PREFIX.length).split(/[?#]/)[0])
-      .split('/')
-      .slice(0, -1)
-      .join('/')
-  } catch {
-    // -> A stray `%` that is not an escape: not a path this can say anything about
-    return null
-  }
-}
-
-/**
  * The file manager, stacked over this form, and its answer written into the field.
  *
  * A stacked dialog (`FilePickerDialog`) rather than the overlay the editors open: the block picker is
  * that overlay, and replacing it would lose the block and everything filled in on it. What comes back
  * is always a file the prop's `accept` takes: the picker refuses a page, or a file of another kind,
- * before it closes.
+ * before it closes. It opens beside the file being replaced, when there is one.
  */
 function browseFor(field) {
   if (field.type === 'page' || field.type === 'folder') {
     browseTree(field)
     return
   }
+  const { folderPath, locale } = assetFolderOf(props.values[field.name], siteStore.localePrefixes)
   dialog({
     component: FilePickerDialog,
-    componentProps: { folderPath: folderOf(props.values[field.name]), accept: field.accept ?? null }
+    componentProps: { folderPath, startLocale: locale, accept: field.accept ?? null }
   }).onOk((item) => {
-    props.values[field.name] = assetUrl(item.folderPath, item.fileName)
+    props.values[field.name] = assetUrl(
+      siteStore.assetLocalePrefix(item.locale),
+      item.folderPath,
+      item.fileName
+    )
   })
 }
 

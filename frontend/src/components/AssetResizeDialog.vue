@@ -266,9 +266,9 @@ watch(
  * Read the image's size in the browser, for a file whose size was not recorded when it arrived --
  * which is anything uploaded while the Sharp extension was missing.
  *
- * Fetched through the API rather than from `/_files/`, which resolves a path in the site's primary
- * locale and could hand back a different file of the same name. The browser applies EXIF orientation
- * when it decodes, so this is the size as displayed, which is what the server measures against.
+ * Fetched through the API rather than from `/_files/`, since the ID is what is in hand here. The
+ * browser applies EXIF orientation when it decodes, so this is the size as displayed, which is what
+ * the server measures against.
  */
 async function measureInBrowser() {
   const blob = await API_CLIENT.get(`sites/${siteStore.id}/assets/${props.assetId}/content`).blob()
