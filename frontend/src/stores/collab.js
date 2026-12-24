@@ -17,6 +17,8 @@ export const useCollabStore = defineStore('collab', {
      * - `denied` — the server refused the session and retrying will not help
      */
     status: 'off',
+    /** What the server closed a `denied` session with. See `controllers/collab.ts`. */
+    closeCode: null,
     /**
      * Whether the document has been synced at least once this session.
      *

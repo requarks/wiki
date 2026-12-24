@@ -210,7 +210,8 @@ const props = defineProps({
   /**
    * Whether a `file` field offers the file manager. Off in the administrator's form, which is about a
    * site that need not be the one being browsed -- the manager lists the site in front of the reader,
-   * and a default picked from another site's files points at nothing.
+   * and a default picked from another site's files points at nothing. Off in a data room as well, whose
+   * documents name files of the room and never the wiki's.
    */
   browse: {
     type: Boolean,

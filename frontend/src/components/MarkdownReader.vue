@@ -1,8 +1,8 @@
 <template>
   <!--
-    A live note as a page is read: the render alone, held to the centered measure, with its contents
+    A document as a page is read: the render alone, held to the centered measure, with its contents
     beside it -- the page view's own chrome (`_page-chrome.scss`), drawn the way `PageVersion.vue`
-    draws it, so that a note being read looks like a page being read.
+    draws it, so that it looks like a page being read.
 
     `min-h-0` so the columns inside can be shorter than their content and scroll.
   -->
@@ -11,13 +11,13 @@
     :class="{ 'page-container--edge-left': tocColumnIsLeft }"
     style="flex: 1 1 100%">
     <div class="min-w-0 flex-1" :style="tocIsLeft ? `order: 2;` : `order: 1;`">
-      <!-- -> Until the room has answered there is no note to draw, only an empty document -->
+      <!-- -> Until the room has answered there is nothing to draw, only an empty document -->
       <div v-if="!collabStore.hasSynced" class="page-placeholder">
         <w-spinner color="primary" size="48px" />
       </div>
       <div v-else-if="isEmpty" class="page-placeholder">
         <w-icon class="page-placeholder-icon" name="la:sticky-note" />
-        <div class="text-body2 opacity-60">{{ t('liveNote.empty') }}</div>
+        <div class="text-body2 opacity-60">{{ source.emptyLabel() }}</div>
       </div>
       <!--
         Hidden rather than taken out while a placeholder stands in for it, so that the element the
@@ -41,7 +41,7 @@
               class="page-contents"
               :lang="commonStore.locale"
               :dir="siteStore.localeDir(commonStore.locale)"
-              v-html="liveNoteStore.render"
+              v-html="source.doc.render"
               @click="onContentClick" />
           </div>
         </div>
@@ -79,7 +79,7 @@
           v-model:selected="state.tocSelected" />
       </div>
     </div>
-    <!-- -> What opens that panel: the bottom-right corner, which nothing else on a note's screen uses -->
+    <!-- -> What opens that panel: the bottom-right corner, which nothing else on the screen uses -->
     <transition name="toc-open-btn">
       <div v-if="showTocPanelBtn" class="fixed bottom-0 right-0 z-30">
         <w-btn
@@ -97,18 +97,18 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
 import { throttle } from 'es-toolkit/function'
 
 import { collabHandles } from '@/composables/collab'
+import { useMarkdownSource } from '@/composables/markdownSource'
 import { useMinWidth } from '@/composables/screen'
 import { scrollToAnchor, scrollToAnchorWhenReady } from '@/helpers/anchors'
 import { withGlossary } from '@/helpers/glossaryUrl'
 import { enhanceRenderedContent, resolveContentClick } from '@/helpers/renderedContent'
-import { sanitizeRender } from '@/helpers/sanitizeRender'
 import { anchorHeadings, flattenToc } from '@/helpers/toc'
 import { MarkdownRenderer } from '@/renderers/markdown'
 
@@ -117,26 +117,41 @@ import PageToc from '@/components/PageToc.vue'
 import { useCollabStore } from '@/stores/collab'
 import { useCommonStore } from '@/stores/common'
 import { useEditorStore } from '@/stores/editor'
-import { useLiveNoteStore } from '@/stores/liveNote'
 import { useSiteStore } from '@/stores/site'
 
 /**
- * A live note's Reader view: the note rendered, and nothing to edit it with.
+ * The Reader view of a document that is written live -- a live note, or a document in a data room: the
+ * render, and nothing to edit it with.
  *
  * Fed straight from the collaboration room's document rather than from an editor -- there is no
- * editor -- so it follows every edit as it arrives, whoever made it. The session is the note view's
- * (`pages/LiveNote.vue`), open before this mounts and left open after it goes, so switching to the
- * Editor and back is not a reconnect. Rendered here exactly as the editor's preview renders it, and
- * the source and render written to the live note store as the editor would write them, since the title
- * in the bar above, Download and Publish to Page all read them from there.
+ * editor -- so it follows every edit as it arrives, whoever made it. The session is the view's around it
+ * (`pages/LiveNote.vue`, `components/DataRoomDocument.vue`), open before this mounts and left open after
+ * it goes, so switching to the Editor and back is not a reconnect. Rendered exactly as the editor's
+ * preview renders it, and the text and render written to the document's store as the editor would write
+ * them, since what is around it (a note's title, Download) reads them from there.
  *
- * Mounted for anybody who may read the note, and the only view a reader of a locked note gets.
+ * Mounted for anybody who may read the document, and the only view somebody who may not write gets.
  */
+
+// PROPS
+
+const props = defineProps({
+  /** What is being read, as `EditorMarkdown` takes it: see `composables/markdownSource.js`. */
+  source: {
+    type: Object,
+    required: true
+  },
+  /** Whether this reader may write in it, which putting a revision back is. */
+  canWrite: {
+    type: Boolean,
+    default: false
+  }
+})
 
 /**
  * How often an edit arriving is drawn, at most. Throttled rather than debounced, unlike the editor's
  * preview: somebody else typing without pause would otherwise leave the reader looking at nothing
- * changing until they stopped, and following along is the point of a live note.
+ * changing until they stopped, and following along is the point.
  */
 const RENDER_INTERVAL_MS = 300
 
@@ -145,7 +160,6 @@ const RENDER_INTERVAL_MS = 300
 const collabStore = useCollabStore()
 const commonStore = useCommonStore()
 const editorStore = useEditorStore()
-const liveNoteStore = useLiveNoteStore()
 const siteStore = useSiteStore()
 
 // ROUTER
@@ -171,12 +185,14 @@ const contentEl = ref(null)
 
 const md = new MarkdownRenderer(editorStore.editors.markdown ?? {})
 
-/** The note's text, as the room shares it. Null only if the session is somehow not open. */
+const source = useMarkdownSource(props.source)
+
+/** The document's text, as the room shares it. Null only if the session is somehow not open. */
 const ytext = collabHandles()?.ydoc.getText('content') ?? null
 
 /**
- * The blocks this site has switched off, which are left undefined rather than loaded -- the same
- * choice the editor's preview makes, without its notice, which is addressed to an author.
+ * The blocks this document may not use, which are left undefined rather than loaded -- the same choice
+ * the editor's preview makes, its notice only where the source has one for a reader (`explainsBlocks`).
  */
 let disabledBlockTags = new Set()
 /** The site's blocks, every one of which the render may keep — see `render`. */
@@ -194,7 +210,7 @@ let unmounted = false
 const isAtLeast750 = useMinWidth(750)
 const tocIsPanel = computed(() => !isAtLeast750.value)
 
-// -> The interface's locale: a note belongs to no locale, and the contents are written in this one
+// -> The interface's locale: the document belongs to none, and the contents are written in this one
 const tocIsLeft = computed(() => siteStore.tocSide(commonStore.locale) === 'left')
 
 /*
@@ -218,8 +234,8 @@ const tocJoinsArticleEdge = computed(() => {
 })
 
 /**
- * Which heading levels the contents list. A note has no depth settings of its own, and is fixed at
- * H1 to H3 rather than following a new page's default: a note is one document with no tree around it,
+ * Which heading levels the contents list. The document has no depth settings of its own, and is fixed at
+ * H1 to H3 rather than following a new page's default: it is one document with no tree around it,
  * so its subsections are the only structure a reader has to find their way through.
  */
 const TOC_DEPTH = Object.freeze({ min: 1, max: 3 })
@@ -238,25 +254,25 @@ const showToc = computed(
 const tocPanelIsOpen = computed(() => tocIsPanel.value && showToc.value && state.tocPanelOpen)
 const showTocPanelBtn = computed(() => tocIsPanel.value && showToc.value && !state.tocPanelOpen)
 
-const isEmpty = computed(() => !liveNoteStore.content.trim())
+const isEmpty = computed(() => !source.doc.content.trim())
 
 // METHODS
 
 async function loadSiteBlocks() {
   try {
-    siteBlocks = (await API_CLIENT.get(`sites/${siteStore.id}/blocks`).json()) ?? []
+    siteBlocks = await source.loadBlocks()
     disabledBlockTags = new Set(
       siteBlocks.filter((block) => !block.isEnabled).map((block) => `block-${block.block}`)
     )
   } catch (err) {
     // -> Left empty, which strips every block: the render is sanitized against this list, and a
-    //    note without its blocks is the failure that runs nothing
+    //    document without its blocks is the failure that runs nothing
     console.warn(`Could not read which blocks this site has enabled: ${err.message}`)
   }
 }
 
 /**
- * The note as the room holds it, into the store and onto the screen.
+ * The document as the room holds it, into the store and onto the screen.
  *
  * What survives the render being replaced is what the editor's preview keeps across one (see
  * `processContent` there): where the reader had scrolled to, and which panel of each tabset was open
@@ -266,18 +282,12 @@ async function loadSiteBlocks() {
  */
 function render() {
   const content = ytext.toString()
-  liveNoteStore.content = content
+  source.setContent(content)
 
   let html
   try {
-    /*
-      Sanitized, with nothing to embed: a note is written by whoever holds `write:notes`, and read by
-      everybody holding `read:notes` -- guests included -- each in their own session.
-    */
-    html = sanitizeRender(
-      md.render(content, { pagePath: '', pageExtensions: siteStore.pageExtensions }),
-      { blocks: siteBlocks }
-    )
+    // -> Sanitized there: it is somebody else's writing, read in this reader's own session
+    html = source.render(md, content, siteBlocks)
   } catch (err) {
     // -> The last render that worked stays up. Said nowhere else: the reader did not write it, and a
     //    notice per keystroke of somebody else's would be noise
@@ -294,7 +304,7 @@ function render() {
     (el) => el.active ?? 0
   )
 
-  liveNoteStore.setRender(template.innerHTML)
+  source.doc.setRender(template.innerHTML)
 
   nextTick(async () => {
     const container = contentEl.value
@@ -319,6 +329,12 @@ function render() {
       // -> Marked, so `.page-contents` shows its source now rather than hiding it as a block on its way
       if (disabledBlockTags.has(tag)) {
         block.dataset.blockDisabled = ''
+        if (source.explainsBlocks) {
+          const notice = document.createElement('p')
+          notice.className = 'block-disabled-notice'
+          notice.textContent = source.blockNotice(tag)
+          block.prepend(notice)
+        }
         continue
       }
       pendingTags.add(tag)
@@ -345,7 +361,7 @@ const renderSoon = throttle(render, RENDER_INTERVAL_MS)
  * a single change.
  */
 function restoreContent({ content }) {
-  if (!ytext || !liveNoteStore.canWrite) {
+  if (!ytext || !props.canWrite) {
     return
   }
   ytext.doc.transact(() => {
@@ -417,6 +433,9 @@ onMounted(async () => {
   ytext.observe(renderSoon)
   render()
 })
+
+// -> What the text names changed rather than the text, a file of the data room renamed say
+watch(source.revision, renderSoon)
 
 onBeforeUnmount(() => {
   unmounted = true

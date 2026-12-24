@@ -90,6 +90,18 @@ const SITE_ASSET_RENDITIONS: Partial<
 }
 
 /**
+ * A new site's data rooms, once `features.dataRooms` is switched on: how long a room lasts unless its
+ * creator says otherwise, the longest it may be given, whether it may be given no end at all, and how
+ * much it may hold, in bytes. Existing sites were given the same by the migration that added this.
+ */
+const DEFAULT_DATA_ROOMS = {
+  defaultLifetimeDays: 30,
+  maxLifetimeDays: 90,
+  allowNeverExpire: false,
+  maxRoomSize: 262144000
+}
+
+/**
  * What a site's cookie consent banner says until an administrator writes their own.
  *
  * True whether or not the site offers a choice about tracking: the wiki itself sets only its session
@@ -254,6 +266,8 @@ class Sites {
           //    been picked. This is the switch that turns them all off without losing that
           //    choice, which is only useful to somebody who has already made it.
           comments: true,
+          // -> Off: a data room lets people from outside in, which is for an administrator to decide
+          dataRooms: false,
           // -> On: a glossary with no terms costs a reader nothing, and the menu row that opens it is
           //    also gated on `read:glossary`, which nobody but a fresh install's users holds
           glossary: true,
@@ -439,6 +453,7 @@ class Sites {
             config: {}
           }
         },
+        dataRooms: { ...DEFAULT_DATA_ROOMS },
         uploads: {
           conflictBehavior: 'overwrite',
           pastedDestination: ''
@@ -522,12 +537,16 @@ class Sites {
       return false
     }
 
+    const hadDataRooms = WIKI.models.dataRooms.isEnabled(id)
     const updatedResult = await WIKI.db.update(sitesTable).set(values).where(eq(sitesTable.id, id))
     if ((updatedResult.rowCount ?? 0) < 1) {
       return false
     }
 
     await WIKI.models.sites.reloadCacheEverywhere()
+    if (hadDataRooms && !WIKI.models.dataRooms.isEnabled(id)) {
+      await WIKI.models.dataRooms.disconnectSite(id)
+    }
     return true
   }
 
@@ -764,6 +783,7 @@ class Sites {
           collaborativeEditing: true,
           ratingsMode: 'off',
           comments: true,
+          dataRooms: false,
           glossary: true,
           glossaryAutoLink: true,
           lastEditedBy: true,
@@ -929,6 +949,7 @@ class Sites {
           baseFont: 'roboto',
           contentFont: 'roboto'
         },
+        dataRooms: { ...DEFAULT_DATA_ROOMS },
         uploads: {
           conflictBehavior: 'overwrite',
           pastedDestination: ''

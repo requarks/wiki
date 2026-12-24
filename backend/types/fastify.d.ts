@@ -59,6 +59,12 @@ declare module 'fastify' {
      */
     unlockedPages?: string[]
     /**
+     * The data rooms this session was let into with a link, as the ids of its entries in
+     * `dataRoomGuests`. An entry goes when its pass is revoked, so an id here is only ever looked up
+     * and never trusted by itself (`dataRooms.rightsFor`).
+     */
+    dataRoomGuests?: string[]
+    /**
      * The redirect login in progress, written when the browser is sent to an identity provider and
      * read when it comes back. It is what ties the two halves together: an answer whose `state` is not
      * the one this session sent is not this session's answer, and the PKCE verifier never leaves here.

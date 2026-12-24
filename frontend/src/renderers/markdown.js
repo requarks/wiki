@@ -521,7 +521,7 @@ export class MarkdownRenderer {
       const href = tokens[idx].attrGet('href')
       if (isExternalHref(href)) {
         tokens[idx].attrJoin('class', 'is-external-link')
-      } else if (href) {
+      } else if (href && env?.resolveFiles !== false) {
         tokens[idx].attrSet('href', fileHref(href, env?.pagePath, env?.pageExtensions))
       }
       return slf.renderToken(tokens, idx, options, env, slf)
@@ -544,7 +544,7 @@ export class MarkdownRenderer {
       ((tokens, idx, options, env, slf) => slf.renderToken(tokens, idx, options, env, slf))
     this.md.renderer.rules.image = (tokens, idx, options, env, slf) => {
       const src = tokens[idx].attrGet('src')
-      if (src) {
+      if (src && env?.resolveFiles !== false) {
         tokens[idx].attrSet('src', fileSrc(src, env?.pagePath))
       }
       return renderImage(tokens, idx, options, env, slf)
@@ -561,14 +561,18 @@ export class MarkdownRenderer {
     const passthrough = (tokens, idx) => tokens[idx].content
     for (const rule of ['html_block', 'html_inline']) {
       const renderHtml = this.md.renderer.rules[rule] ?? passthrough
-      this.md.renderer.rules[rule] = (tokens, idx, options, env, slf) =>
-        closeIconTags(
-          rewriteHtmlLinks(
-            rewriteHtmlImages(renderHtml(tokens, idx, options, env, slf), env?.pagePath),
-            env?.pagePath,
-            env?.pageExtensions
-          )
+      this.md.renderer.rules[rule] = (tokens, idx, options, env, slf) => {
+        const written = renderHtml(tokens, idx, options, env, slf)
+        return closeIconTags(
+          env?.resolveFiles === false
+            ? written
+            : rewriteHtmlLinks(
+                rewriteHtmlImages(written, env?.pagePath),
+                env?.pagePath,
+                env?.pageExtensions
+              )
         )
+      }
     }
 
     // --------------------------------
@@ -758,11 +762,13 @@ export class MarkdownRenderer {
    *                            a relative image or link resolves against -- see `fileSrc`.
    * @param {string[]} [pageExtensions] The site's page extensions, which tell a link to a page from
    *                                    one to a file -- see `fileHref`.
+   * @param {boolean} [resolveFiles] False leaves every address as the author wrote it, for a caller whose
+   *                                 files are not the wiki's -- see `helpers/dataRoomRender.js`.
    */
-  render(src, { pagePath = '', pageExtensions = [] } = {}) {
+  render(src, { pagePath = '', pageExtensions = [], resolveFiles = true } = {}) {
     // -> A fresh env every time, whatever the caller passed: markdown-it keeps per-render state in it
     //    (footnotes and references), and one shared between renders would carry the last one's
-    return this.md.render(src, { pagePath, pageExtensions })
+    return this.md.render(src, { pagePath, pageExtensions, resolveFiles })
   }
 
   /**

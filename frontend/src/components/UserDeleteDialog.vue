@@ -19,6 +19,10 @@
           out too late to have chosen deactivation instead.
         -->
         <div class="text-body2 mt-4">{{ t(`admin.users.deleteConfirmForeignNotice`) }}</div>
+        <!-- -> Nobody else can take one over, an administrator included -->
+        <div v-if="state.dataRooms > 0" class="text-body2 mt-4 text-orange-9">
+          {{ t(`admin.users.deleteDataRooms`, state.dataRooms) }}
+        </div>
         <div class="text-body2 mt-4">
           <strong class="text-negative">{{ t(`admin.users.deleteHint`) }}</strong>
         </div>
@@ -45,7 +49,7 @@
 </template>
 
 <script setup>
-import { reactive } from 'vue'
+import { onMounted, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
@@ -76,7 +80,20 @@ const { t } = useI18n()
 // DATA
 
 const state = reactive({
-  isDeleting: false
+  isDeleting: false,
+  /** The data rooms this account is the only manager of. */
+  dataRooms: 0
+})
+
+// MOUNTED
+
+onMounted(async () => {
+  try {
+    const { count } = await API_CLIENT.get(`datarooms/managedBy/${props.user.id}`).json()
+    state.dataRooms = count
+  } catch {
+    // -> A warning that could not be checked for is no reason to stop here
+  }
 })
 
 // METHODS

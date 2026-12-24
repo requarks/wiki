@@ -149,6 +149,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
             description:
               'Whether this site has comments at all. Which provider handles them is `comments.provider`; this turns every one of them off without losing that choice, and a page can still opt out on its own with `allowComments`.'
           },
+          dataRooms: {
+            type: 'boolean',
+            description:
+              'Whether this site has data rooms: temporary, private spaces at `/p/<key>` where a few people, external ones included, share files and write documents together, apart from the wiki. Off by default. Who may create one is the `write:datarooms` page permission, granted per site in its primary locale; who may open one is up to each room. Needs `collaborativeEditing` as well. Turning it off closes every room and deletes none, though they still expire.'
+          },
           glossary: {
             type: 'boolean',
             description:
@@ -221,6 +226,36 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
           maxLength: {
             type: 'integer',
             description: 'The longest a comment may be, in characters of markdown source.'
+          }
+        }
+      },
+      dataRooms: {
+        type: 'object',
+        description:
+          'What a data room on this site may be. Applies when one is created or extended: changing it changes no existing room.',
+        properties: {
+          defaultLifetimeDays: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 3650,
+            description: 'How long a new room lasts unless its creator picks something else.'
+          },
+          maxLifetimeDays: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 3650,
+            description:
+              'The furthest ahead an expiry can be set, counted from the moment it is set.'
+          },
+          allowNeverExpire: {
+            type: 'boolean',
+            description: 'Whether a room may be given no expiry at all.'
+          },
+          maxRoomSize: {
+            type: 'integer',
+            minimum: 1048576,
+            description:
+              'How much one room may hold, in bytes. Lowering it deletes nothing: a room over it takes no more files until it is back under.'
           }
         }
       },

@@ -147,6 +147,20 @@ export function refuseNoteImagesPath(path: string | null | undefined): void {
 }
 
 /**
+ * Whether a URL is a data room's: `/p/`, exactly 32 letters and digits, and perhaps a file's id.
+ *
+ * What is reserved is this shape and not the folder, so that a site with pages of its own under `p`
+ * keeps every one of them. Mirrored by `isDataRoomPath` in the frontend's `helpers/pagePaths.js`, and
+ * the key by `DATA_ROOM_KEY_PATTERN` in `models/dataRooms.ts`.
+ *
+ * It decides which policy the document is served with (`security.dataRoomPolicy`), so the frontend's
+ * route has to match exactly this and nothing more, case included: its route is `sensitive` for that.
+ */
+export function isDataRoomUrl(urlPath: string): boolean {
+  return /^\/p\/[A-Za-z0-9]{32}(?:\/[0-9a-f-]{36})?\/?$/.test(urlPath)
+}
+
+/**
  * Whether a URL addresses the page tree rather than the server itself.
  *
  * Everything the server mounts sits under a leading-underscore segment — `/_api`, `/_assets`,
@@ -155,10 +169,14 @@ export function refuseNoteImagesPath(path: string | null | undefined): void {
  *
  * Note that the answer is about the URL and not about what is there: a page path with no page at it
  * is still a page path, which is what lets the app shell answer 404 for one.
+ *
+ * A data room is the exception, being the one thing that is no page and has no underscore: see
+ * {@link isDataRoomUrl}.
  */
 export function isPageUrl(urlPath: string): boolean {
   const firstSegment = (urlPath.split('/')[1] ?? '').toLowerCase()
   return (
+    !isDataRoomUrl(urlPath) &&
     !firstSegment.startsWith('_') &&
     !RESERVED_ROOT_FILES.has(firstSegment) &&
     !RESERVED_ROOT_PATHS.has(firstSegment)

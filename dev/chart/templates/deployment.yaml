@@ -131,6 +131,10 @@ spec:
                   name: {{ $adminSecret }}
                   key: {{ ternary .Values.admin.existingSecretPasswordKey "password" (not (empty .Values.admin.existingSecret)) }}
             {{- end }}
+            {{- if .Values.dataRooms.existingSecret }}
+            - name: DATA_ROOMS_KEY_FILE
+              value: /etc/wiki/data-rooms/keys
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -177,6 +181,11 @@ spec:
               mountPath: /etc/wiki/db-tls
               readOnly: true
             {{- end }}
+            {{- if .Values.dataRooms.existingSecret }}
+            - name: data-rooms-key
+              mountPath: /etc/wiki/data-rooms
+              readOnly: true
+            {{- end }}
             {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -205,6 +214,16 @@ spec:
           secret:
             secretName: {{ $ssl.existingSecret }}
             # Owned by root and readable through fsGroup, which 0400 would shut out.
+            defaultMode: 0440
+        {{- end }}
+        {{- if .Values.dataRooms.existingSecret }}
+        - name: data-rooms-key
+          secret:
+            secretName: {{ .Values.dataRooms.existingSecret }}
+            items:
+              - key: {{ .Values.dataRooms.existingSecretKey }}
+                path: keys
+            # As above: root owns it, and fsGroup is what reads it.
             defaultMode: 0440
         {{- end }}
         {{- with .Values.volumes }}

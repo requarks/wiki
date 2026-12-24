@@ -98,6 +98,9 @@ function urlOf(baseUrl: string, row: DueRow): string {
     const reviewUrl = `${baseUrl}/_inbox/review/${row.data.submissionId}`
     return row.pageId ? `${reviewUrl}?pageId=${row.pageId}` : reviewUrl
   }
+  if (row.category === 'dataRoomExpiry') {
+    return `${baseUrl}/p/${row.data.dataRoomKey}`
+  }
   if (!row.pageId) {
     // -> The page has gone: the inbox still says what it was
     return `${baseUrl}/_inbox`

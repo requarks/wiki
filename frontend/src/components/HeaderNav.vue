@@ -59,7 +59,7 @@
             color="blue-4"
             :aria-label="t(`common.header.create`)">
             <w-tooltip>{{ t('common.header.create') }}</w-tooltip>
-            <new-menu offer-live-note />
+            <new-menu offer-shared />
           </w-btn>
           <!-- -> Shown to everyone: Tags and the Glossary are for readers, and the menu holds back its
                   File Manager row by itself; see `HeaderLibraryMenu` -->
@@ -166,6 +166,7 @@ import { loginLocationFrom } from '@/helpers/loginRedirect'
 import { splitLocalePath } from '@/helpers/pagePaths'
 
 import { useCommonStore } from '@/stores/common'
+import { useDataRoomAccessStore } from '@/stores/dataRoomAccess'
 import { useEditorStore } from '@/stores/editor'
 import { useLiveNoteStore } from '@/stores/liveNote'
 import { useNotificationsStore } from '@/stores/notifications'
@@ -189,6 +190,7 @@ import HeaderSearch from '@/components/HeaderSearch.vue'
 // STORES
 
 const commonStore = useCommonStore()
+const dataRoomAccessStore = useDataRoomAccessStore()
 const editorStore = useEditorStore()
 const liveNoteStore = useLiveNoteStore()
 const pageStore = usePageStore()
@@ -268,14 +270,16 @@ const isAtLeast900 = useMinWidth(900)
 const isActionsCollapsed = computed(() => !isAtLeast900.value)
 
 /**
- * Whether the New button is shown: to somebody who may write pages somewhere, or create live notes
- * here. A notes-only user gets a menu holding New Live Note and nothing else -- see `PageNewMenu`.
+ * Whether the New button is shown: to somebody who may write pages somewhere, or create live notes or
+ * data rooms here. Without the first, the menu holds those two and nothing else -- see `PageNewMenu`.
  *
  * Never while an editor is open: one page is written at a time, so a new one is started from a page
  * and not from inside another one's editor -- see `PageNewMenu`.
  */
 const canCreate = computed(
-  () => !editorStore.isActive && (userStore.can('write:pages') || liveNoteStore.canCreate)
+  () =>
+    !editorStore.isActive &&
+    (userStore.can('write:pages') || liveNoteStore.canCreate || dataRoomAccessStore.canCreate)
 )
 
 // WATCHERS
@@ -290,6 +294,15 @@ watch(
   () => liveNoteStore.accessKey,
   () => {
     liveNoteStore.ensureAccess()
+  },
+  { immediate: true }
+)
+
+// -> And data rooms, for the same button and for the Library menu
+watch(
+  () => dataRoomAccessStore.accessKey,
+  () => {
+    dataRoomAccessStore.ensure()
   },
   { immediate: true }
 )

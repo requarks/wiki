@@ -44,7 +44,7 @@ const RANGE_TYPE = /^(?:(?:audio|video)\/[^+;]+|application\/pdf)$/i
  * @returns The range, clamped to the file; null to send all of it; false when the range starts past
  *   the end of the file, which is answered 416
  */
-function parseRange(header: string, size: number): ContentRangeSelection {
+export function parseRange(header: string, size: number): ContentRangeSelection {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
   if (!match || (!match[1] && !match[2])) {
     return null

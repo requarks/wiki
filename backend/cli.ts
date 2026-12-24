@@ -36,6 +36,7 @@ import semver from 'semver'
 import { CliError, checkSchema, createContext } from './cli/runtime.ts'
 import type { Command, CommandOption } from './cli/runtime.ts'
 import { enableUser, grantAdmin } from './cli/commands/accounts.ts'
+import { rotateDataRoomsKey } from './cli/commands/dataRooms.ts'
 import { info } from './cli/commands/info.ts'
 import { listAdmins } from './cli/commands/listAdmins.ts'
 import { flushCaches, resetSecurity } from './cli/commands/maintenance.ts'
@@ -50,6 +51,7 @@ const COMMANDS: Command[] = [
   enableUser,
   resetSecurity,
   flushCaches,
+  rotateDataRoomsKey,
   info
 ]
 

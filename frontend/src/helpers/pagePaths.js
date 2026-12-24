@@ -204,11 +204,28 @@ export function splitLocalePath(urlPath, prefixes) {
 const RESERVED_ROOT = new Set(['favicon.ico', 'robots.txt', 'sitemap.xml', 'login', 'a', 'i', 'n'])
 
 /**
+ * Whether a URL is a data room's: `/p/` and a key of exactly 32 letters and digits, with one of its
+ * files after it or not. A shape rather than a reserved segment, so that a site with pages under `p`
+ * keeps every one of them. Mirrors `isDataRoomUrl` in the backend's `helpers/common.ts`, and the route
+ * in `router/routes.js` matches exactly what this does, case included: an address the router took for
+ * a room and the server did not would open one in a document served as a page.
+ *
+ * What it decides besides the route: a room is entered and left by a full page load. The server gives
+ * its document a policy of its own and none of the site's analytics or injected HTML, and a document
+ * keeps what it was loaded with, so walking in from a page would bring all of that along. See the guard
+ * in `App.vue`.
+ */
+export function isDataRoomPath(urlPath) {
+  return /^\/p\/[A-Za-z0-9]{32}(?:\/[0-9a-f-]{36})?\/?$/.test(urlPath)
+}
+
+/**
  * Whether a URL addresses the page tree rather than the application itself.
  *
  * Everything the app mounts for itself sits under `/_…`, which is what makes this a prefix test
  * rather than a list — except for the sign-in form, the two short links to a page, `/a/<alias>`
- * and `/i/<id>`, which predate that convention, and a live note's `/n/<key>`.
+ * and `/i/<id>`, which predate that convention, a live note's `/n/<key>`, and a data room's
+ * `/p/<key>`, which only reserves its own shape ({@link isDataRoomPath}).
  *
  * Mirrors `isPageUrl` in the backend's `helpers/common.ts`, and has to: the two answer the same
  * question about the same URL, one for a request that reaches the server and one for a link the
@@ -217,7 +234,9 @@ const RESERVED_ROOT = new Set(['favicon.ico', 'robots.txt', 'sitemap.xml', 'logi
  */
 export function isPagePath(urlPath) {
   const firstSegment = (urlPath.split('/')[1] ?? '').toLowerCase()
-  return !firstSegment.startsWith('_') && !RESERVED_ROOT.has(firstSegment)
+  return (
+    !isDataRoomPath(urlPath) && !firstSegment.startsWith('_') && !RESERVED_ROOT.has(firstSegment)
+  )
 }
 
 /**

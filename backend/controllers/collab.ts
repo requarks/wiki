@@ -1,10 +1,14 @@
 import { validate as uuidValidate } from 'uuid'
 
+import { currentDataRoomRequester, dataRoomRequester } from '../api/dataRooms.ts'
 import { mayOnPage, unlockedFor, unpublishedFor } from '../api/pages.ts'
 import { isCrossOrigin } from '../helpers/common.ts'
 import { effectiveMaintenance } from '../helpers/maintenance.ts'
+import { MAX_DOCUMENT_STATE_BYTES } from '../models/dataRooms.ts'
 
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { RoomMember } from '../core/collab.ts'
+import type { DataRoomRights, DataRoomRow } from '../models/dataRooms.ts'
 import type { WebSocket } from 'ws'
 
 /**
@@ -20,7 +24,8 @@ import type { WebSocket } from 'ws'
  * the private draft it is meant to be.
  *
  * The handshake is the only place authorization happens: a socket is checked once, when it opens, and
- * a permission taken away mid-session takes effect the next time the editor is opened. It is
+ * a permission taken away mid-session takes effect the next time the editor is opened. A data room's is
+ * the exception, and is checked again for as long as it is open (`dataRoomVisitor`). It is
  * authenticated by the session cookie alone, so it is refused first of all when a page on another
  * host opened it (`isCrossOrigin`) — otherwise a sibling subdomain could join a room as its visitor.
  */
@@ -195,6 +200,150 @@ async function routes(app: FastifyInstance) {
       })
     }
   )
+
+  /*
+    A data room: `/:key` is the room itself, where its presence and its notices travel, and
+    `/:key/:fileId` one of its documents being written. Being in the data room is the whole of the
+    access control (`dataRooms.rightsFor`), and the one place an external person may write.
+
+    Everything that goes wrong is 4404, whether the room does not exist or the visitor is not in it:
+    the difference is not for them to know. And the server says who they are to the others, since what
+    a browser announces about itself is whatever it likes.
+  */
+  app.get<{ Params: { siteId: string; key: string } }>(
+    '/:siteId/datarooms/:key',
+    { websocket: true, schema: { hide: true } },
+    async (socket: WebSocket, req: FastifyRequest<{ Params: { siteId: string; key: string } }>) => {
+      // -> Before the first `await`, for the reason given on the page route above
+      const session = WIKI.collab.capture(socket)
+      const visitor = await dataRoomVisitor(socket, req)
+      if (!visitor) {
+        return
+      }
+      const { room, member } = visitor
+      await WIKI.collab.join(
+        socket,
+        {
+          kind: 'dataRoom',
+          id: room.id,
+          siteId: room.siteId,
+          dataRoomId: room.id,
+          relayKey: WIKI.models.dataRooms.roomKey(room)
+        },
+        session,
+        { ...member, readOnly: true }
+      )
+    }
+  )
+
+  app.get<{ Params: { siteId: string; key: string; fileId: string } }>(
+    '/:siteId/datarooms/:key/:fileId',
+    { websocket: true, schema: { hide: true } },
+    async (
+      socket: WebSocket,
+      req: FastifyRequest<{ Params: { siteId: string; key: string; fileId: string } }>
+    ) => {
+      // -> Before the first `await`, for the reason given on the page route above
+      const session = WIKI.collab.capture(socket)
+      if (!uuidValidate(req.params.fileId)) {
+        return socket.close(4400, 'Invalid file id')
+      }
+      const visitor = await dataRoomVisitor(socket, req)
+      if (!visitor) {
+        return
+      }
+      const { room, member } = visitor
+      const file = await WIKI.models.dataRooms.getFile(room, req.params.fileId)
+      if (file?.kind !== 'document') {
+        return socket.close(4404, 'This file does not exist')
+      }
+      if (!member.readOnly && !(await WIKI.models.dataRooms.hasSpaceToWrite(room))) {
+        return socket.close(4414, 'This data room is full')
+      }
+      await WIKI.collab.join(
+        socket,
+        {
+          kind: 'dataRoomFile',
+          id: file.id,
+          siteId: room.siteId,
+          dataRoomId: room.id,
+          relayKey: WIKI.models.dataRooms.roomKey(room),
+          maxBytes: MAX_DOCUMENT_STATE_BYTES,
+          store: WIKI.models.dataRooms.documentStore(room, file.id)
+        },
+        session,
+        member
+      )
+    }
+  )
+}
+
+/**
+ * Who is opening a socket on a data room, and what they may do there — or null, with the socket closed.
+ */
+async function dataRoomVisitor(
+  socket: WebSocket,
+  req: FastifyRequest<{ Params: { siteId: string; key: string } }>
+): Promise<{ room: DataRoomRow; member: RoomMember } | null> {
+  const { siteId, key } = req.params
+  const refuse = (code: number, reason: string) => {
+    socket.close(code, reason)
+    return null
+  }
+  if (isCrossOrigin(req)) {
+    return refuse(4403, 'Connections from another origin are refused')
+  }
+  if (!uuidValidate(siteId) || !WIKI.sites[siteId]) {
+    return refuse(4400, 'Invalid site id')
+  }
+  // -> A closed site serves nothing; on a read-only one a document can still be followed
+  const maintenance = effectiveMaintenance(req, siteId)
+  if (maintenance === 'restricted') {
+    return refuse(4403, 'This site is in maintenance mode')
+  }
+  try {
+    const requester = dataRoomRequester(req)
+    const room = await WIKI.models.dataRooms.getByKey(siteId, key)
+    const rights = room ? await WIKI.models.dataRooms.rightsFor(room, requester) : null
+    if (!room || !rights) {
+      return refuse(4404, 'This data room does not exist')
+    }
+    const person = await WIKI.models.dataRooms.personFor(room, requester, rights)
+    const isReadOnly = (held: DataRoomRights) =>
+      !held.write || effectiveMaintenance(req, siteId) === 'readonly'
+    const readOnly = isReadOnly(rights)
+    return {
+      room,
+      member: {
+        userId: requester.userId,
+        readOnly,
+        // -> As a request would be judged now, by the session as it is now
+        isStillAllowed: async () => {
+          const current = await currentDataRoomRequester(req)
+          const row = current && (await WIKI.models.dataRooms.getByKey(siteId, key))
+          const held = row && (await WIKI.models.dataRooms.rightsFor(row, current))
+          return Boolean(
+            held &&
+            current.userId === requester.userId &&
+            isReadOnly(held) === readOnly &&
+            effectiveMaintenance(req, siteId) !== 'restricted'
+          )
+        },
+        author: JSON.stringify(person),
+        validUntil: rights.validUntil,
+        passId: rights.passId,
+        identity: {
+          id: person.id,
+          name: person.label ? `${person.name} (${person.label})` : person.name,
+          hasAvatar: Boolean(requester.userId && req.session.user?.hasAvatar),
+          isGuest: person.kind === 'guest'
+        }
+      }
+    }
+  } catch (err: any) {
+    // -> A pass revoked in the middle of this, or a room whose key this instance lacks (logged there)
+    return refuse(err.statusCode === 404 ? 4404 : 4500, 'This data room cannot be opened')
+  }
 }
 
 export default routes

@@ -48,3 +48,18 @@ export function apiFailureMessage(resp, { t, te, prefix, fallback }) {
   }
   return resp?.message || fallback
 }
+
+/**
+ * The JSON a request was answered with, for a caller that wants every refusal thrown. The client throws
+ * any status but 400, which it resolves (`throwHttpErrors` in `boot/api.js`): that one is thrown here,
+ * in the same shape, so that `err.data` is the server's answer either way.
+ *
+ * @param {import('ky').ResponsePromise} request
+ */
+export async function answered(request) {
+  const resp = await request.json()
+  if (resp?.ok === false) {
+    throw Object.assign(new Error(resp.message), { data: resp })
+  }
+  return resp
+}

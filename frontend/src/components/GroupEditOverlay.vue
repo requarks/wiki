@@ -165,9 +165,7 @@
                   <blueprint-icon icon="team" :hue-rotate="-45" />
                   <w-item-section>
                     <w-item-label>{{ t(`common.field.id`) }}</w-item-label>
-                    <w-item-label
-                      ><strong>{{ state.group.id }}</strong></w-item-label
-                    >
+                    <w-item-label><strong>{{ state.group.id }}</strong></w-item-label>
                   </w-item-section>
                 </w-item>
                 <w-separator class="my-2" inset />
@@ -699,16 +697,12 @@
                 </w-td>
               </template>
               <template #body-cell-email="props">
-                <w-td :props="props"
-                  ><em>{{ props.value }}</em></w-td
-                >
+                <w-td :props="props"><em>{{ props.value }}</em></w-td>
               </template>
               <template #body-cell-date="props">
                 <w-td :props="props">
                   <i18n-t class="text-caption" keypath="admin.users.createdAt" tag="div">
-                    <template #date
-                      ><strong>{{ humanizeDate(props.value) }}</strong></template
-                    >
+                    <template #date><strong>{{ humanizeDate(props.value) }}</strong></template>
                   </i18n-t>
                   <i18n-t
                     class="text-caption"
@@ -1226,6 +1220,15 @@ const rules = [
     scope: 'locale',
     title: 'admin.groups.pagePermission.writeNotes',
     hint: 'admin.groups.pagePermission.writeNotesHint',
+    warning: false,
+    restrictedForSystem: true,
+    disabled: false
+  },
+  {
+    permission: 'write:datarooms',
+    scope: 'locale',
+    title: 'admin.groups.pagePermission.writeDatarooms',
+    hint: 'admin.groups.pagePermission.writeDataroomsHint',
     warning: false,
     restrictedForSystem: true,
     disabled: false

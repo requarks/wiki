@@ -135,6 +135,7 @@ export const PAGE_PERMISSIONS = [
   'manage:glossary',
   'read:notes',
   'write:notes',
+  'write:datarooms',
   'write:feedback'
 ]
 
@@ -142,12 +143,18 @@ export const PAGE_PERMISSIONS = [
  * The page permissions that are about a site and a locale rather than a page.
  *
  * Granted through rules like every other page permission, but a rule's `match`, `path` and `tags` say
- * nothing about them: a glossary has no path, and neither does a live note. Every rule naming one that is scoped to the site and the
+ * nothing about them: a glossary has no path, and neither does a live note or a data room. Every rule naming one that is scoped to the site and the
  * locale applies, and the modes rank as they always do — see `resolveLocaleRule` in
  * `helpers/pageRules.ts`. `checkAccess` routes them there, so a caller asking about one at a page gets
  * the locale's answer rather than one that changes from page to page.
  */
-export const LOCALE_PERMISSIONS = ['read:glossary', 'manage:glossary', 'read:notes', 'write:notes']
+export const LOCALE_PERMISSIONS = [
+  'read:glossary',
+  'manage:glossary',
+  'read:notes',
+  'write:notes',
+  'write:datarooms'
+]
 
 /**
  * The locale permissions that come with another in the same locale: managing a glossary one may not

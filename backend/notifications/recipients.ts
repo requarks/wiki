@@ -260,6 +260,11 @@ export function ownersOf(event: NotificationEvent, after: string | null): AsyncI
   })
 }
 
+/** The people the event was written with, for one whose audience only its caller could name. */
+export function listed(event: NotificationEvent, after: string | null): AsyncIterable<string[]> {
+  return fromList(event.recipients ?? [], after)
+}
+
 /** A single id, or nobody. */
 export function only(id: string | null | undefined, after: string | null): AsyncIterable<string[]> {
   return fromList(id ? [id] : [], after)

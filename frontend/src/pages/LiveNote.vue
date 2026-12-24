@@ -191,8 +191,12 @@
     <editor-markdown
       v-if="state.status === `ready` && mode === `editor`"
       :key="`editor:${liveNoteStore.key}`"
-      :note-key="liveNoteStore.key" />
-    <live-note-reader v-else-if="state.status === `ready`" :key="`reader:${liveNoteStore.key}`" />
+      :source="{ kind: `note`, key: liveNoteStore.key }" />
+    <markdown-reader
+      v-else-if="state.status === `ready`"
+      :key="`reader:${liveNoteStore.key}`"
+      :source="{ kind: `note`, key: liveNoteStore.key }"
+      :can-write="liveNoteStore.canWrite" />
     <div v-else-if="state.status === `loading`" class="page-placeholder">
       <w-spinner color="primary" size="48px" />
     </div>
@@ -239,7 +243,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { fileSave } from 'browser-fs-access'
 import { debounce } from 'es-toolkit/function'
 
-import { isCollabActive, startCollabSession, stopCollabSession } from '@/composables/collab'
+import {
+  isCollabActive,
+  noteSession,
+  startCollabSession,
+  stopCollabSession
+} from '@/composables/collab'
 import { useDark } from '@/composables/dark'
 import { useMeta } from '@/composables/meta'
 import { confirm, dialog } from '@/composables/dialog'
@@ -256,8 +265,8 @@ import { loginLocation } from '@/helpers/loginRedirect'
 import CollabPresence from '@/components/CollabPresence.vue'
 import LiveNoteAccessDialog from '@/components/LiveNoteAccessDialog.vue'
 import LiveNotePublishDialog from '@/components/LiveNotePublishDialog.vue'
-import LiveNoteReader from '@/components/LiveNoteReader.vue'
 import LoadingGeneric from '@/components/LoadingGeneric.vue'
+import MarkdownReader from '@/components/MarkdownReader.vue'
 import { MarkdownRenderer } from '@/renderers/markdown'
 
 import { useCollabStore } from '@/stores/collab'
@@ -275,11 +284,11 @@ import { useUserStore } from '@/stores/user'
  * browser's list of recent notes at `/_notes` (`helpers/liveNoteHistory.js`).
  *
  * Everything that makes it a note rather than a page is somewhere else. The server's half is
- * `models/liveNotes.ts` and the note room in `core/collab.ts`; the editor's is its `noteKey` prop.
+ * `models/liveNotes.ts` and the note room in `core/collab.ts`; the editor's is its `source` prop.
  * This view decides whether there is a note to show, draws the bar above it, and holds the note's
  * collaboration session open while it is on screen.
  *
- * Shown in one of two modes: the Editor, or the Reader (`LiveNoteReader.vue`) -- the render alone,
+ * Shown in one of two modes: the Editor, or the Reader (`MarkdownReader.vue`) -- the render alone,
  * following the room live. `?mode=reader` in the URL is which one, so that a reload keeps it and a link
  * can open straight into it. A reader of a locked note, who may not write in it, gets the Reader and
  * no choice, and so does everybody on a phone.
@@ -552,7 +561,7 @@ watch(
   () => (state.status === 'ready' ? liveNoteStore.key : ''),
   (key) => {
     if (key) {
-      startCollabSession({ siteId: siteStore.id, noteKey: key })
+      startCollabSession(noteSession(siteStore.id, key))
     } else if (isCollabActive()) {
       stopCollabSession()
     }

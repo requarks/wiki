@@ -561,6 +561,10 @@ const overlays = {
     loader: () => import('../components/LiveNoteSpamReviewOverlay.vue'),
     loadingComponent: LoadingGeneric
   }),
+  DataRoomsOverlay: defineAsyncComponent({
+    loader: () => import('../components/DataRoomsOverlay.vue'),
+    loadingComponent: LoadingGeneric
+  }),
   // -> The same editor a page opens from its sidebar, keyed as the page view keys it
   NavEdit: defineAsyncComponent({
     loader: () => import('../components/NavEditOverlay.vue'),

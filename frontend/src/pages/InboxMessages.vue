@@ -188,7 +188,8 @@ import { useUserStore } from '@/stores/user'
  * Each entry's sentence is `notifications.messages.<category>.<variant>`, the same string the email
  * about it is written from, drawn from the snapshot the entry carries — so it still reads right after
  * the page has been renamed or deleted. Opening an entry marks it read and follows it; an entry about
- * a page that has gone has nowhere to lead and only says what happened.
+ * a page that has gone has nowhere to lead and only says what happened. One about a data room leads to
+ * the room, which it does not name.
  */
 
 /** The categories whose entries lead to a page's discussion rather than to the page itself. */
@@ -204,7 +205,8 @@ const ICONS = {
   reviewRequested: 'mdi:clipboard-check-outline',
   pageLifecycle: 'mdi:clock-alert-outline',
   pageCreated: 'mdi:file-plus-outline',
-  pageDeleted: 'mdi:file-remove-outline'
+  pageDeleted: 'mdi:file-remove-outline',
+  dataRoomExpiry: 'mdi:timer-sand'
 }
 
 // COMPOSABLES
@@ -267,7 +269,7 @@ function iconOf(entry) {
 }
 
 /**
- * Where an entry leads: the review it asks for, the discussion it is about, or the page. `/i/<id>`
+ * Where an entry leads: the review it asks for, the data room, the discussion it is about, or the page. `/i/<id>`
  * rather than the path, because the page may have moved since — which is what an id link survives.
  */
 function targetOf(entry) {
@@ -276,6 +278,9 @@ function targetOf(entry) {
       path: `/_inbox/review/${entry.data.submissionId}`,
       query: entry.pageId ? { pageId: entry.pageId } : {}
     }
+  }
+  if (entry.category === 'dataRoomExpiry') {
+    return { path: `/p/${entry.data.dataRoomKey}` }
   }
   if (!entry.pageId) {
     return null

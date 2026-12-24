@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { settings as settingsTable } from '../db/schema.ts'
+import { initialKeySettings } from './dataRoomKeys.ts'
 
 /**
  * What every boot makes sure of before anything else reads the settings.
@@ -80,7 +81,13 @@ const STARTUP_CHECKS: StartupCheck[] = [
   */
   settingsCheck('notification unsubscribe secret', 'notifications', (stored) =>
     stored.unsubscribeSecret ? null : { unsubscribeSecret: crypto.randomBytes(32).toString('hex') }
-  )
+  ),
+  /*
+    Which instance key data rooms are encrypted under (`core/dataRoomKeys.ts`): the first supplied one,
+    or one generated here and kept in the settings. Once only — afterwards it is the
+    `rotate-data-rooms-key` command that changes it, since every room has to be moved along.
+  */
+  settingsCheck('data rooms key', 'dataRooms', initialKeySettings)
 ]
 
 /**

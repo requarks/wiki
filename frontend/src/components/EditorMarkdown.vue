@@ -12,16 +12,16 @@
         </w-btn>
         <!-- -> Straight to the File Manager. The menu this replaces offered two other sources: a remote
               URL, which was never implemented, and the clipboard — see `getAssetFromClipboard`, which
-              now has no caller. In a live note, whose images are not filed in the File Manager,
-              straight to the browser's file picker instead — see `uploadNoteImages`. -->
+              now has no caller. In a document whose files are not filed in the File Manager, straight
+              to the browser's file picker instead — see `uploadFiles`. -->
         <w-btn
-          v-if="props.noteKey"
+          v-if="source.uploads"
           icon="mdi:image-plus-outline"
           padding="sm sm"
           flat
-          @click="pickNoteImages">
+          @click="pickFiles">
           <w-tooltip anchor="center right" self="center left">{{
-            t('liveNote.insertImage')
+            source.uploads.buttonLabel()
           }}</w-tooltip>
         </w-btn>
         <w-btn v-else icon="mdi:image-plus-outline" padding="sm sm" flat @click="insertAssets">
@@ -312,12 +312,12 @@
       <transition name="editor-markdown-preview">
         <div class="editor-markdown-preview" v-if="panes.previewShown">
           <!--
-            -> No brickwork into the actions rail unless the rail is what this bar runs up to: a note
-               has none, and the contents column takes its place beside the preview; see the stylesheet
+            -> No brickwork into the actions rail unless the rail is what this bar runs up to: only a
+               page has one, and the contents column takes its place beside the preview; see the stylesheet
           -->
           <div
             class="editor-markdown-preview-toolbar"
-            :class="{ 'is-railless': props.noteKey || contentsLaidOut }">
+            :class="{ 'is-railless': !source.hasActionsRail || contentsLaidOut }">
             <strong class="editor-markdown-preview-label"
               ><em>{{ t('editor.renderPreview') }}</em></strong
             >
@@ -382,7 +382,7 @@
           v-if="contentsShown"
           :headings="headings"
           :cursor-line="cursorLine"
-          :railless="Boolean(props.noteKey)"
+          :railless="!source.hasActionsRail"
           @go-to-line="goToLine"
           @go-to-end="goToEnd"
           @hide="panes.contentsOpen = false" />
@@ -409,6 +409,7 @@ import { useBlockCompletions } from '@/composables/blockCompletions'
 import {
   bindCollabEditor,
   isCollabActive,
+  pageSession,
   unbindCollabEditor,
   startCollabSession,
   stopCollabSession
@@ -419,6 +420,7 @@ import { usePreviewScrollSync } from '@/composables/previewScrollSync'
 import { usePreviewTaskLists } from '@/composables/previewTaskLists'
 import { useFenceCompletions } from '@/composables/fenceCompletions'
 import { useLinkCompletions } from '@/composables/linkCompletions'
+import { useMarkdownSource } from '@/composables/markdownSource'
 import { useBlockFolding } from '@/composables/blockFolding'
 import { useSetGuides } from '@/composables/setGuides'
 import { useImagePropertiesLens } from '@/composables/imagePropertiesLens'
@@ -457,13 +459,11 @@ import LinkPickerDialog from '@/components/LinkPickerDialog.vue'
 import { useCollabStore } from '@/stores/collab'
 import { useCommonStore } from '@/stores/common'
 import { useEditorStore } from '@/stores/editor'
-import { useLiveNoteStore } from '@/stores/liveNote'
 import { usePageStore } from '@/stores/page'
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
 import { enhanceRenderedContent } from '@/helpers/renderedContent'
-import { renderPermissionsOf, sanitizeRender } from '@/helpers/sanitizeRender'
 
 import { fileOpen } from 'browser-fs-access'
 import { debounce } from 'es-toolkit/function'
@@ -476,22 +476,19 @@ import { MarkdownRenderer } from '@/renderers/markdown'
 
 const props = defineProps({
   /**
-   * The live note being edited, by its key, rather than the page in the page store.
+   * What is being edited, when it is not the page in the page store: `{ kind: 'note', key }` or
+   * `{ kind: 'dataRoom' }`. What each kind changes about the editor is in `composables/markdownSource.js`.
    *
-   * The same editor with less around it: the source and its render go to the live note store instead,
-   * and everything a page has that a note does not is left out — there is no save, so no pending
-   * changes and no Ctrl+S, and no File Manager, since a note's images are not filed there. The
-   * collaboration room is the note's own, and is what stores it. See `pages/LiveNote.vue`, which also
-   * holds the room open: this editor binds to it, and leaves it open behind it for the Reader view.
+   * Those two store themselves: their collaboration room is what writes them down, so there is no save,
+   * and it is held open by the view around this editor (`pages/LiveNote.vue`,
+   * `components/DataRoomDocument.vue`) -- this editor binds to it, and leaves it open behind it for the
+   * Reader view. Only ever mounted for somebody who may write in the document.
    *
-   * Only ever mounted for somebody who may write in the note -- a reader of a locked note gets the
-   * Reader view and nothing else (`LiveNoteReader.vue`).
-   *
-   * Fixed for the life of the component: a different note is a different mount.
+   * Fixed for the life of the component: a different document is a different mount.
    */
-  noteKey: {
-    type: String,
-    default: ''
+  source: {
+    type: Object,
+    default: () => ({ kind: 'page' })
   }
 })
 
@@ -500,16 +497,13 @@ const props = defineProps({
 const collabStore = useCollabStore()
 const commonStore = useCommonStore()
 const editorStore = useEditorStore()
-const liveNoteStore = useLiveNoteStore()
 const pageStore = usePageStore()
 const siteStore = useSiteStore()
 const userStore = useUserStore()
 
-/**
- * Where the source being edited and its render are kept: the page store, or the live note's.
- * Both have `content`, `render` and `setRender`, which is all the editor asks of either.
- */
-const docStore = props.noteKey ? liveNoteStore : pageStore
+const source = useMarkdownSource(props.source)
+/** Where the text being edited and its render are kept. */
+const docStore = source.doc
 
 // I18N
 
@@ -517,37 +511,10 @@ const { t } = useI18n()
 
 // COMPUTED
 
-/**
- * Whether this edit is shared with whoever else has the page open.
- *
- * Deliberately narrow. A page being created has no id to gather anyone around yet, and a suggestion is
- * one person's private draft of a page they may not write to — the server refuses a room for it, and
- * asking for one anyway would only produce a rejected socket on every keystroke of every suggestion.
- */
-const collabEnabled = computed(() =>
-  props.noteKey
-    ? siteStore.features.collaborativeEditing &&
-      siteStore.features.liveNotes &&
-      userStore.authenticated
-    : siteStore.features.collaborativeEditing &&
-      userStore.authenticated &&
-      editorStore.mode === 'edit' &&
-      Boolean(pageStore.id)
-)
-
-/**
- * The language the preview is drawn in: the page's, or for a note — which has no locale — the
- * interface's, which is the language the person writing it is reading the wiki in.
- */
-const docLocale = computed(() => (props.noteKey ? commonStore.locale : pageStore.locale))
-
-/**
- * Whether the preview is held to the centered measure. A page's follows the site theme, since it
- * previews how the page will be drawn; a note is never drawn anywhere but here, and reads best centered.
- */
-const previewCentered = computed(
-  () => Boolean(props.noteKey) || siteStore.theme.contentWidth === 'centered'
-)
+/** Whether this edit is shared with whoever else has the document open. */
+const collabEnabled = computed(() => source.isShared())
+const docLocale = computed(() => source.locale())
+const previewCentered = computed(() => source.isPreviewCentered())
 
 // STATE
 
@@ -561,8 +528,8 @@ let md
 const collabWatchers = []
 /**
  * Set as the editor goes, for the collaboration watcher to see after an `await`: stopping a watcher
- * does not stop a run of it already in flight, and in a note the session outlives the editor (it is
- * `pages/LiveNote.vue`'s), so `isCollabActive()` alone no longer says the editor is still here.
+ * does not stop a run of it already in flight, and where the document stores itself the session outlives
+ * the editor (it is the view's around it), so `isCollabActive()` alone no longer says the editor is still here.
  */
 let unmounted = false
 /** Where the paste listener ended up, so it can be taken off the same node. See the note in onMounted. */
@@ -802,17 +769,11 @@ function insertAssets() {
   siteStore.openFileManager({ insertMode: true })
 }
 
-/**
- * The image formats a live note takes, as the browser's file picker is to offer them. The server
- * decides by the bytes, not by this list; it is only what the picker filters on.
- */
-const NOTE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml']
-
-/** Insert Image, in a live note: the browser's own file picker, and the picks uploaded at once. */
-async function pickNoteImages() {
+/** The browser's own file picker, and the picks uploaded at once: see `uploadFiles`. */
+async function pickFiles() {
   let files
   try {
-    files = await fileOpen({ mimeTypes: NOTE_IMAGE_TYPES, multiple: true })
+    files = await fileOpen({ mimeTypes: source.uploads.mimeTypes, multiple: true })
   } catch (err) {
     // -> Closing the picker without choosing is not a failure
     if (err.name !== 'AbortError') {
@@ -820,30 +781,25 @@ async function pickNoteImages() {
     }
     return
   }
-  uploadNoteImages(files)
+  uploadFiles(files)
 }
 
 /**
- * Upload images into the live note being edited, and write markdown for them where the cursor was.
+ * Upload files into the document being edited, and write markdown for them where the cursor was.
  *
- * Unlike a page, a note has no save to upload them on, so each is sent the moment it arrives — into a
- * folder of its own on the server that no listing shows (`liveNotes.addImage`) — and goes into the text
- * only once it has a URL: a placeholder would be text every other participant sees, and is left behind
- * in the note for good if this tab goes away mid-upload.
+ * Unlike a page, a document that stores itself has no save to upload them on, so each is sent the moment
+ * it arrives, and goes into the text only once it has an address: a placeholder would be text every
+ * other participant sees, and is left behind for good if this tab goes away mid-upload.
  *
  * Where it goes in is where the cursor was when it arrived, tracked through whatever is typed while the
  * upload runs, here or by anybody else in the room: a decoration, which Monaco moves with every edit to
  * the model the room applies.
  *
- * Anything that is not an image is refused before anything is sent. An image in a format the server
- * does not take (BMP, say) is refused by the server, with its own message.
+ * What may be brought in is the source's to say (`accept`), and the server's after that.
  */
-async function uploadNoteImages(files) {
-  const images = files.filter((file) => file.type.startsWith('image/'))
-  if (images.length < files.length) {
-    notify({ type: 'warning', message: t('liveNote.imagesOnly') })
-  }
-  if (images.length < 1) {
+async function uploadFiles(files) {
+  const accepted = source.uploads.accept(files)
+  if (accepted.length < 1) {
     return
   }
 
@@ -856,25 +812,19 @@ async function uploadNoteImages(files) {
   ])
 
   const markup = []
-  for (const file of images) {
+  for (const file of accepted) {
     try {
-      const resp = await API_CLIENT.post(`sites/${siteStore.id}/notes/${props.noteKey}/images`, {
-        headers: { 'content-type': file.type },
-        body: file,
-        // -> An upload takes as long as the reader's connection does, so nothing on this side gives up on it
-        timeout: false
-      }).json()
-      markup.push({ name: file.name, url: resp.url, isImage: true })
+      markup.push(await source.uploads.upload(file))
     } catch (err) {
       notify({
         type: 'negative',
-        message: t('liveNote.imageUploadFailed', { name: file.name }),
+        message: source.uploads.failure(file.name),
         caption: apiErrorMessage(err)
       })
     }
   }
 
-  // -> The editor is gone if the note was closed meanwhile; the images are the note's either way
+  // -> The editor is gone if the document was closed meanwhile; the files are stored either way
   if (!editor?.getModel()) {
     return
   }
@@ -986,7 +936,8 @@ function insertIcon(reference) {
 
 function insertBlock() {
   siteStore.$patch({
-    overlay: 'BlockPicker'
+    overlay: 'BlockPicker',
+    overlayOpts: source.refersToWiki ? {} : { blocks: siteBlocks, browse: false }
   })
 }
 
@@ -1000,7 +951,7 @@ function insertBlock() {
  */
 async function insertTabset() {
   try {
-    const blocks = (await API_CLIENT.get(`sites/${siteStore.id}/blocks`).json()) ?? []
+    const blocks = await source.loadBlocks()
     const tabs = blocks.find((block) => block.block === `tabs` && block.isEnabled)
     if (!tabs) {
       notify({
@@ -1273,7 +1224,11 @@ function editBlock(line, name) {
   }
   dialog({
     component: defineAsyncComponent(() => import('./BlockParamsDialog.vue')),
-    componentProps: { definition, values: blockValues(found, definition) }
+    componentProps: {
+      definition,
+      values: blockValues(found, definition),
+      browse: source.refersToWiki
+    }
   }).onOk(({ values }) => {
     /*
       The opening line and nothing else, so the body between the fences is left exactly as it was —
@@ -1463,6 +1418,10 @@ function insertFootnote() {
 }
 
 function insertLink() {
+  if (!source.refersToWiki) {
+    insertLinkSnippet()
+    return
+  }
   dialog({ component: LinkPickerDialog }).onOk(({ href, openInNewTab, title }) => {
     const selection = editor.getSelection()
     const selected = editor.getModel().getValueInRange(selection)
@@ -1481,6 +1440,14 @@ function insertLink() {
     ])
     editor.focus()
   })
+}
+
+/** A link with nothing to pick from: its text, then its address, each a tab stop to be typed over. */
+function insertLinkSnippet() {
+  const selected = editor.getModel().getValueInRange(editor.getSelection())
+  const label = snippetEscape(selected || t('editor.markup.linkText'))
+  editor.getContribution('snippetController2').insert(`[\${1:${label}}](\${2:https://})`)
+  editor.focus()
 }
 
 /**
@@ -1716,7 +1683,7 @@ async function toggleMarkup({ start, end }) {
  */
 async function loadSiteBlocks() {
   try {
-    siteBlocks = (await API_CLIENT.get(`sites/${siteStore.id}/blocks`).json()) ?? []
+    siteBlocks = await source.loadBlocks()
     disabledBlockTags.value = new Set(
       siteBlocks.filter((block) => !block.isEnabled).map((block) => `block-${block.block}`)
     )
@@ -1756,13 +1723,13 @@ function markDisabledBlock(el) {
   const tag = el.tagName.toLowerCase()
   if (el.hasAttribute('inline') || siteBlocks.some((b) => b.inline && `block-${b.block}` === tag)) {
     el.dataset.blockDisabled = 'inline'
-    el.title = t('editor.blockNotEnabled')
+    el.title = source.blockNotice(tag)
     return
   }
   el.dataset.blockDisabled = ''
   const notice = document.createElement('p')
   notice.className = 'block-disabled-notice'
-  notice.textContent = t('editor.blockNotEnabled')
+  notice.textContent = source.blockNotice(tag)
   el.prepend(notice)
 }
 
@@ -1810,24 +1777,12 @@ function processContent(newContent) {
   */
   let html
   try {
-    // -> The page's own path, because a relative image in the source is relative to the folder it
-    //    sits in -- and it is being edited, so it is whatever the path field says right now. A note
-    //    sits in no folder, so its relative links are relative to the root
-    html = md.render(newContent, {
-      pagePath: props.noteKey ? '' : pageStore.path,
-      pageExtensions: siteStore.pageExtensions
-    })
     /*
       Sanitized before it goes anywhere near the screen. The source is somebody's input -- the page's
-      last author, or a collaborator typing now -- and it is rendered in THIS session. Against what
-      this session may embed on the page, which is also what saving it would keep; a note's render
-      is never saved, and embeds nothing.
+      last author, or a collaborator typing now -- and it is rendered in THIS session. How is for the
+      kind of document to say: see `composables/markdownSource.js`.
     */
-    html = sanitizeRender(html, {
-      permissions: props.noteKey ? undefined : renderPermissionsOf(userStore.pagePermissions),
-      blocks: siteBlocks,
-      blobImages: true
-    })
+    html = source.render(md, newContent, siteBlocks)
   } catch (err) {
     console.error(err)
     notify({
@@ -1933,9 +1888,9 @@ function processContent(newContent) {
  * been taken off the browser by the time this runs, so a silent return is a paste that vanished.
  */
 function insertFilesAsAssets(files) {
-  // -> A live note has no save to upload them on, so they go up now and nowhere near the File Manager
-  if (props.noteKey) {
-    uploadNoteImages(files)
+  // -> A document that stores itself has no save to upload them on, so they go up now
+  if (source.uploads) {
+    uploadFiles(files)
     return
   }
   if (editorStore.mode === 'suggest') {
@@ -2045,30 +2000,21 @@ function onEditorDrop(event) {
 }
 
 /**
- * The editor's model onto the page store: the source a save sends, and the render made from it.
+ * The editor's model onto the document's store: the source a save sends, and the render made from it.
  *
  * Debounced because it renders the whole document on every keystroke, and NAMED so that it can also be
  * flushed — see `reloadEditorContent`, which needs it to have happened before it returns rather than
  * half a second later.
  */
 const syncContentToStore = debounce(() => {
-  if (props.noteKey) {
-    // -> Nothing is ever pending in a note -- its room stores it -- so the change timestamp the
-    //    unsaved-changes guard reads is left alone
-    liveNoteStore.content = editor.getValue()
-  } else {
-    editorStore.$patch({
-      lastChangeTimestamp: Temporal.Now.instant()
-    })
-    pageStore.$patch({
-      content: editor.getValue(),
-      // -> What the author has typed IS the source, whatever the load did or did not deliver; see
-      //    the guard in `pageSave`
-      contentLoaded: true
-    })
-  }
+  source.setContent(editor.getValue())
   processContent(docStore.content)
 }, 500)
+
+// -> What the text names changed rather than the text, a file of the data room renamed say
+watch(source.revision, () => {
+  processContent(docStore.content)
+})
 
 /**
  * Rewrite text that was already in the editor — the blob URLs of pending assets, once the upload has
@@ -2403,11 +2349,16 @@ onMounted(async () => {
   setGuides.register()
   fenceCompletions.register()
   tagCompletions.register()
-  linkCompletions.register()
+  if (source.refersToWiki) {
+    linkCompletions.register()
+  }
   tableCellNavigation.register()
 
   // -> "Image Properties" over every image in the page -- see `useImagePropertiesLens`
-  imageLens.register()
+  // -> Its dialog picks from the File Manager, and draws an image from the wiki's files
+  if (source.refersToWiki) {
+    imageLens.register()
+  }
 
   // -> Blocks fold down to their two fences, a drawing's XML from the start -- see `useBlockFolding`
   blockFolding.register()
@@ -2482,9 +2433,9 @@ onMounted(async () => {
     label: 'Save',
     precondition: '',
     run(ed) {
-      // -> Still claimed in a note, where there is nothing to save: the browser's own Save Page As
-      //    is not what anybody pressing it in an editor wants either
-      if (!props.noteKey) {
+      // -> Still claimed where there is nothing to save: the browser's own Save Page As is not what
+      //    anybody pressing it in an editor wants either
+      if (!source.storesItself) {
         EVENT_BUS.emit('savePage')
       }
     }
@@ -2542,12 +2493,13 @@ onMounted(async () => {
     */
     editor.updateOptions({ readOnly: true })
     /*
-      A page's session is this editor's own. A note's is already open: the note's view holds it for as
-      long as the note is on screen, so that switching to the Reader view and back is not a reconnect
-      -- which is also why the watcher below runs at once, the room having perhaps answered already.
+      A page's session is this editor's own. Where the document stores itself it is already open: the
+      view around the editor holds it for as long as the document is on screen, so that switching to
+      the Reader view and back is not a reconnect -- which is also why the watcher below runs at once,
+      the room having perhaps answered already.
     */
-    if (!props.noteKey) {
-      startCollabSession({ siteId: siteStore.id, pageId: pageStore.id })
+    if (!source.storesItself) {
+      startCollabSession(pageSession(siteStore.id, pageStore.id))
     }
 
     /*
@@ -2564,10 +2516,10 @@ onMounted(async () => {
         () => collabStore.status,
         async (status) => {
           /*
-            Not for a note, whose page asks for the note again on a refusal and says what it finds --
-            deleted, switched off, signed out -- in place of the editor. See `pages/LiveNote.vue`.
+            Not where the view around the editor answers a refusal: it asks for the document again and
+            says what it finds -- deleted, switched off, signed out -- in place of the editor.
           */
-          if (status === 'denied' && !props.noteKey) {
+          if (status === 'denied' && !source.storesItself) {
             notify({
               type: 'warning',
               message: t('editor.collab.notAllowed')
@@ -2577,23 +2529,23 @@ onMounted(async () => {
             return
           }
           /*
-            A note stays read-only until its room has answered once. The room IS the note: an editor
-            released without it holds an empty document that nothing would ever store, and whatever
-            was typed into it would be replaced by the note the moment the room did answer. After
+            A document that stores itself stays read-only until its room has answered once. The room IS
+            the document: an editor released without it holds an empty one that nothing would ever store,
+            and whatever was typed into it would be replaced the moment the room did answer. After
             that first sync a dropped connection is harmless, as it is for a page -- the edits are
             held in the shared document and merged when the socket comes back.
           */
-          if (props.noteKey && !collabStore.hasSynced) {
+          if (source.storesItself && !collabStore.hasSynced) {
             return
           }
           editor.updateOptions({ readOnly: false })
           /*
-            A note binds whatever the socket is doing, once the room has answered: the document is
+            It then binds regardless of what the socket is doing, once the room has answered: the text is
             already here, and what is typed into it while the socket is down is merged when it comes
             back. An editor mounted onto a session that had dropped, and bound only on reconnecting,
             would have whatever was typed in between replaced by the document.
           */
-          if (status === 'connected' || props.noteKey) {
+          if (status === 'connected' || source.storesItself) {
             await bindCollabEditor(editor)
             // -> The editor was closed while the binding loaded, and is not ready for anything
             if (unmounted || !isCollabActive()) {
@@ -2645,7 +2597,7 @@ onMounted(async () => {
   EVENT_BUS.on('replaceBlockContent', replaceBlockContentClb)
   EVENT_BUS.on('reloadEditorContent', reloadEditorContent)
   EVENT_BUS.on('restoreEditorContent', restoreEditorContent)
-  if (props.noteKey) {
+  if (source.hasTitleBar) {
     EVENT_BUS.on('setNoteTitle', setNoteTitle)
   }
 
@@ -2688,9 +2640,9 @@ onBeforeUnmount(() => {
   imageLens.dispose()
   blockFolding.dispose()
   // -> Before the editor goes: the binding is holding the model, and leaving the room is what takes
-  //    this author's avatar out of everyone else's header. A note's room is left open behind it, for
-  //    the view that holds it to close -- see `pages/LiveNote.vue`
-  if (props.noteKey) {
+  //    this author's avatar out of everyone else's header. A room somebody else opened is left open,
+  //    for the view that holds it to close
+  if (source.storesItself) {
     unbindCollabEditor()
   } else {
     stopCollabSession()
@@ -2722,8 +2674,9 @@ function notImplemented() {
 @use 'sass:list';
 @use '@/css/_bricks.scss' as *;
 
-$editor-height: calc(100vh - 64px - 96px);
-$editor-preview-height: calc(100vh - 64px - 96px - 32px);
+// -> What stands above the editor: the site header, and a bar that is a page's header unless said otherwise
+$editor-height: calc(100vh - 64px - var(--editor-bar-height, 96px));
+$editor-preview-height: calc(100vh - 64px - var(--editor-bar-height, 96px) - 32px);
 $editor-height-mobile: calc(100vh - 112px - 16px);
 
 .editor-markdown {

@@ -17,6 +17,11 @@
           <blueprint-icon icon="note" />
           <w-item-section class="pr-2">{{ t('common.createPage.liveNote') }}</w-item-section>
         </w-item>
+        <!-- -> Nor is a data room, which is a place of its own rather than a page -->
+        <w-item v-else-if="editor === DATA_ROOM" clickable @click="newDataRoom">
+          <blueprint-icon icon="lock" />
+          <w-item-section class="pr-2">{{ t('common.createPage.dataRoom') }}</w-item-section>
+        </w-item>
         <w-item v-else clickable @click="create(editor)">
           <blueprint-icon :icon="EDITOR_ICONS[editor]" />
           <w-item-section class="pr-2">{{ t(`common.createPage.${editor}`) }}</w-item-section>
@@ -25,7 +30,7 @@
       <!--
         After the editors rather than among them: a template is a page in one of them already, so this
         is a second way to start any of the above rather than another kind of page. Only where there
-        are editors on offer -- a notes-only menu has none to start a template in.
+        are editors on offer -- a menu of notes and rooms alone has none to start a template in.
       -->
       <template v-if="offeredEditors.length > 0">
         <w-separator class="my-2" inset />
@@ -34,7 +39,7 @@
           <w-item-section class="pr-2">{{ t('common.createPage.fromTemplate') }}</w-item-section>
         </w-item>
       </template>
-      <template v-if="props.hideAssetBtn === false && !notesOnly">
+      <template v-if="props.hideAssetBtn === false && !sharedOnly">
         <w-separator class="my-2" inset />
         <w-item clickable @click="openFileManager">
           <blueprint-icon icon="add-image" />
@@ -69,20 +74,24 @@ import { templateErrorMessage } from '@/helpers/pageTemplates'
 */
 import { EDITOR_ICONS } from '@/helpers/editors'
 
+import { useDataRoomAccessStore } from '@/stores/dataRoomAccess'
 import { useEditorStore } from '@/stores/editor'
 import { useLiveNoteStore } from '@/stores/liveNote'
 import { usePageStore } from '@/stores/page'
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
-/** The menu's one entry that is not an editor, listed among them by this name. */
+/** The menu's two entries that are not editors, listed among them by these names. */
 const LIVE_NOTE = 'liveNote'
+const DATA_ROOM = 'dataRoom'
 
 /**
- * The editors New Live Note is placed after: a base, and the two whose pages list the pages under
- * them. Pages made deliberately, where a note is quick to start and throw away.
+ * The editors each of the two is placed after, besides the ones that write an article: a data room after
+ * a base and a blog, and a live note after a board as well. Those are made deliberately, where a note is
+ * quick to start and throw away.
  */
-const AHEAD_OF_LIVE_NOTE = ['base', 'blog', 'feedback']
+const AHEAD_OF_DATA_ROOM = ['base', 'blog']
+const AHEAD_OF_LIVE_NOTE = [...AHEAD_OF_DATA_ROOM, 'feedback']
 
 // PROPS
 
@@ -122,10 +131,11 @@ const props = defineProps({
     default: null
   },
   /**
-   * Offer New Live Note as well. Only the header's menus do: a note belongs to no folder and no blog,
-   * so it has no place in a menu opened on one -- the file manager's, or a blog's New Post.
+   * Offer New Live Note and New Data Room as well. Only the header's menus do: neither belongs to a
+   * folder or a blog, so they have no place in a menu opened on one -- the file manager's, or a blog's
+   * New Post.
    */
-  offerLiveNote: {
+  offerShared: {
     type: Boolean,
     default: false
   }
@@ -137,6 +147,7 @@ const emit = defineEmits(['newFolder', 'newPage'])
 
 // STORES
 
+const dataRoomAccessStore = useDataRoomAccessStore()
 const editorStore = useEditorStore()
 const liveNoteStore = useLiveNoteStore()
 const pageStore = usePageStore()
@@ -154,10 +165,11 @@ const { createLiveNote } = useNewLiveNote()
 // COMPUTED
 
 /**
- * Whether this menu is open to somebody who may create live notes and write no page anywhere: the
- * header's New button is shown to them for the note alone, so the editors and the upload are left out.
+ * Whether this menu is open to somebody who may create live notes or data rooms and write no page
+ * anywhere: the header's New button is shown to them for those alone, so the editors and the upload are
+ * left out.
  */
-const notesOnly = computed(() => props.offerLiveNote && !userStore.can('write:pages'))
+const sharedOnly = computed(() => props.offerShared && !userStore.can('write:pages'))
 
 /**
  * What this menu actually offers: the site's editors, narrowed by `only` where one was given.
@@ -168,7 +180,7 @@ const notesOnly = computed(() => props.offerLiveNote && !userStore.can('write:pa
  * the editor to insert an asset, which is left with New Folder.
  */
 const offeredEditors = computed(() => {
-  if (notesOnly.value || editorStore.isActive) {
+  if (sharedOnly.value || editorStore.isActive) {
     return []
   }
   return props.only.length > 0
@@ -177,34 +189,30 @@ const offeredEditors = computed(() => {
 })
 
 /**
- * Whether New Live Note is on offer: where the caller asked for it, to somebody who may create notes
- * on this site -- `write:notes`, which the access answer only reports on a site that has live notes
- * (and collaborative editing with them), and never for a guest. The answer is fetched by the header
- * that opens this menu (`HeaderNav`), which shows its button on it.
+ * Whether New Live Note and New Data Room may be listed: where the caller asked for them, and not from
+ * inside an editor. Each is then offered to somebody who may create one on this site -- `write:notes` and
+ * `write:datarooms`, which each access answer only reports on a site that has the feature (and
+ * collaborative editing with it), and never for a guest. The answers are fetched by the header that opens
+ * this menu (`HeaderNav`), which shows its button on them.
  */
-const offersLiveNote = computed(
-  () => props.offerLiveNote && liveNoteStore.canCreate && !editorStore.isActive
-)
+const offersShared = computed(() => props.offerShared && !editorStore.isActive)
 
 /**
- * Everything the menu lists, in order: the editors on offer, with New Live Note after New Base, New
- * Blog and New Feedback Board.
+ * Everything the menu lists, in order: the editors on offer, with New Data Room after New Blog and New
+ * Live Note after New Feedback Board.
  *
- * Placed by the editors around it rather than by an index, because which of them a site has on is the
- * store's answer: after every article editor, the base, the blog and the board, and ahead of
- * whatever follows them in the store's order -- a redirection, and the experimental editors.
+ * Placed by the editors around them rather than by an index, because which of them a site has on is the
+ * store's answer: see {@link placeAfter}.
  */
 const entries = computed(() => {
-  const editors = offeredEditors.value
-  if (!offersLiveNote.value) {
-    return editors
+  let list = offeredEditors.value
+  if (offersShared.value && dataRoomAccessStore.canCreate) {
+    list = placeAfter(list, DATA_ROOM, AHEAD_OF_DATA_ROOM)
   }
-  const at = editors.findIndex(
-    (editor) => !AHEAD_OF_LIVE_NOTE.includes(editor) && !siteStore.articleEditors.includes(editor)
-  )
-  return at < 0
-    ? [...editors, LIVE_NOTE]
-    : [...editors.slice(0, at), LIVE_NOTE, ...editors.slice(at)]
+  if (offersShared.value && liveNoteStore.canCreate) {
+    list = placeAfter(list, LIVE_NOTE, [...AHEAD_OF_LIVE_NOTE, DATA_ROOM])
+  }
+  return list
 })
 
 /**
@@ -225,12 +233,23 @@ const entries = computed(() => {
  */
 const dividedAt = computed(() => {
   const offered = entries.value
-  // -> A live note is not an article either, so on a site with no blog it is what opens the section
+  // -> A live note or a data room is not an article either, so on a site with no blog it is what opens the section
   const first = offered.findIndex((editor) => !siteStore.articleEditors.includes(editor))
   return first > 0 ? offered[first] : null
 })
 
 // METHODS
+
+/**
+ * The list with an entry added after every article editor and the ones named in `ahead`, and before
+ * whatever follows them in the store's order: a redirection, and the experimental editors.
+ */
+function placeAfter(list, entry, ahead) {
+  const at = list.findIndex(
+    (item) => !ahead.includes(item) && !siteStore.articleEditors.includes(item)
+  )
+  return at < 0 ? [...list, entry] : list.toSpliced(at, 0, entry)
+}
 
 async function create(editor) {
   loading.show()
@@ -273,6 +292,12 @@ function createFromTemplate() {
 function newLiveNote() {
   emit('newPage')
   createLiveNote()
+}
+
+/** Asks what to call it first, and goes there by a page load: see `DataRoomCreateDialog.vue`. */
+function newDataRoom() {
+  emit('newPage')
+  dialog({ component: defineAsyncComponent(() => import('./DataRoomCreateDialog.vue')) })
 }
 
 function openFileManager() {

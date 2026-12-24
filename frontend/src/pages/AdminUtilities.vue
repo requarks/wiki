@@ -261,6 +261,22 @@
             </w-item-section>
           </w-item>
           <w-item>
+            <blueprint-icon icon="lock" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.dataRooms.title`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.dataRooms.hint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="openDataRooms"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
             <blueprint-icon icon="rescan-document" :hue-rotate="45" />
             <w-item-section>
               <w-item-label>{{ t(`admin.utilities.scanPageProblems`) }}</w-item-label>
@@ -607,6 +623,11 @@ function openRerenderPages() {
  */
 function openLiveNoteSpamReview() {
   adminStore.$patch({ overlay: 'LiveNoteSpamReviewOverlay' })
+}
+
+/** The data rooms of every site: who may enter each and how much it holds, and a way to delete one. */
+function openDataRooms() {
+  adminStore.$patch({ overlay: 'DataRoomsOverlay' })
 }
 
 /**

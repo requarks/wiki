@@ -109,7 +109,8 @@
                   class="px-4 pt-4"
                   :fields="state.selected.props"
                   :values="state.values"
-                  :locked="Object.keys(lockedValues(state.selected))" />
+                  :locked="Object.keys(lockedValues(state.selected))"
+                  :browse="siteStore.overlayOpts?.browse ?? true" />
                 <!-- -> The markup itself, since that is what lands in the page -- in whichever syntax is open -->
                 <div class="w-section-header mt-6">{{ t('editor.blockPicker.markdown') }}</div>
                 <!-- The same 16px all round, so it sits inside the panel the way the fields do -->
@@ -265,7 +266,11 @@ function close() {
 onMounted(async () => {
   state.isLoading = true
   try {
-    state.blocks = (await API_CLIENT.get(`sites/${siteStore.id}/blocks`).json()) ?? []
+    // -> Handed over by an editor whose document takes its blocks from somewhere of its own, a data room's
+    state.blocks =
+      siteStore.overlayOpts?.blocks ??
+      (await API_CLIENT.get(`sites/${siteStore.id}/blocks`).json()) ??
+      []
   } catch (err) {
     notify({
       type: 'negative',

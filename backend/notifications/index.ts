@@ -1,4 +1,5 @@
 import { commentReply } from './categories/commentReply.ts'
+import { dataRoomExpiry } from './categories/dataRoomExpiry.ts'
 import { feedbackStatus } from './categories/feedbackStatus.ts'
 import { mention } from './categories/mention.ts'
 import { pageCreated } from './categories/pageCreated.ts'
@@ -34,6 +35,7 @@ export const NOTIFICATION_CATEGORIES = {
   feedbackStatus,
   reviewRequested,
   pageLifecycle,
+  dataRoomExpiry,
   pageCreated,
   pageDeleted
 } as const satisfies Record<string, NotificationCategory>

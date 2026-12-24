@@ -64,6 +64,15 @@ admin:
   existingSecret: ''
   existingSecretPasswordKey: password
 
+# The key data rooms are encrypted under. Left empty, the wiki generates one and keeps it in its
+# database, so that a copy of the database holds both the rooms and the key to them.
+dataRooms:
+  # A Secret holding a key file: one base64 key of 32 bytes per line (`openssl rand -base64 32`), the
+  # one to use first. Set it before the first room is created, and back it up apart from the database:
+  # without it, no room can be opened again. See "Data rooms" in the README to change it later.
+  existingSecret: ''
+  existingSecretKey: keys
+
 # Waits for the database port to open before the wiki starts. The wiki itself gives up after ~30s of
 # failed connections, which a bundled PostgreSQL initialising its data directory can outlast.
 waitForDatabase:

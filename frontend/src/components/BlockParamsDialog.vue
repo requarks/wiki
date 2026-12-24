@@ -25,7 +25,8 @@
         <block-props-form
           :fields="definition.props ?? []"
           :values="state.values"
-          :locked="Object.keys(locked)" />
+          :locked="Object.keys(locked)"
+          :browse="browse" />
       </w-card-section>
       <w-card-actions class="card-actions">
         <w-space />
@@ -88,6 +89,11 @@ const props = defineProps({
   values: {
     type: Object,
     required: true
+  },
+  /** Whether a `file` prop offers the wiki's file manager. */
+  browse: {
+    type: Boolean,
+    default: true
   },
   /** An inline block's value, or null for a block on a line of its own. */
   content: {

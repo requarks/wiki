@@ -8,9 +8,7 @@
   <nav class="editor-contents" :aria-label="t(`editor.contents.title`)">
     <!-- -> A bar level with the preview's, set the way its label is, and stepping into the rail as it did -->
     <div class="editor-contents-toolbar" :class="{ 'is-railless': props.railless }">
-      <strong class="editor-contents-label"
-        ><em>{{ t('editor.contents.title') }}</em></strong
-      >
+      <strong class="editor-contents-label"><em>{{ t('editor.contents.title') }}</em></strong>
       <w-space />
       <w-btn
         icon="mdi:dots-horizontal"
@@ -138,7 +136,7 @@ const currentHeadingLine = computed(() => {
   display: flex;
   flex-direction: column;
   // -> The editors' own `$editor-height`, which it stands beside
-  height: calc(100vh - 64px - 96px);
+  height: calc(100vh - 64px - var(--editor-bar-height, 96px));
   font-size: 0.8rem;
   line-height: 1.3;
 

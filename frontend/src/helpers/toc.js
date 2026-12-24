@@ -88,7 +88,7 @@ function tabHeadingLevel(value) {
  *
  * What the server does to a page as it is saved (`anchorHeadings` in `backend/models/rendering.ts`),
  * done in the browser for a render that is never saved anywhere -- a live note's, drawn by
- * `LiveNoteReader.vue`. Same ids, same tree, tabs asking to be headings included, so that the
+ * `MarkdownReader.vue`. Same ids, same tree, tabs asking to be headings included, so that the
  * contents list and a `#fragment` link behave exactly as they do on a page.
  *
  * Mutates `root` in place.

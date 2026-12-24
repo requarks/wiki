@@ -8,8 +8,9 @@
   <w-notifications />
   <w-loading-overlay />
   <page-progress-bar />
-  <!-- -> Not in the admin area, which is never served an analytics tag to consent to -->
-  <cookie-consent-banner v-if="siteStore.cookieConsent.isEnabled && !isAdminArea()" />
+  <!-- -> Not in the admin area or a data room, which are never served an analytics tag to consent to -->
+  <cookie-consent-banner
+    v-if="siteStore.cookieConsent.isEnabled && !isAdminArea() && !isDataRoomPath(route.path)" />
   <w-dialog-host />
   <component :is="DevQuickMenu" v-if="DevQuickMenu" />
 </template>
@@ -22,7 +23,12 @@ import { useI18n } from 'vue-i18n'
 import { loadCodeBlocksTheme } from '@/helpers/codeBlocksTheme'
 import { setCssVar } from '@/helpers/cssVars'
 import { destinationOf, loginLocation, redirectTargetOr } from '@/helpers/loginRedirect'
-import { isPagePath, splitLocalePath, stripPageExtension } from '@/helpers/pagePaths'
+import {
+  isDataRoomPath,
+  isPagePath,
+  splitLocalePath,
+  stripPageExtension
+} from '@/helpers/pagePaths'
 import { useDark } from '@/composables/dark'
 import { notify, queue as notificationQueue } from '@/composables/notify'
 import { pageProgress } from '@/composables/pageProgress'
@@ -277,9 +283,15 @@ async function applyTheme() {
  * The head and body HTML injections have no counterpart here, on purpose. They are usually a `<script>`
  * — an analytics snippet, a tag manager — and a copy of one the document has already run would run it a
  * second time. Those two belong to the document and apply when it is next loaded.
+ *
+ * Never in a data room, whose document the server leaves it out of as well: a stylesheet can load from
+ * anywhere, and nothing in a room does.
  */
 function applyCssOverride() {
   document.querySelector('#theme-css-override')?.remove()
+  if (isDataRoomPath(window.location.pathname)) {
+    return
+  }
 
   const css = siteStore.theme.injectCSS?.trim()
   if (!css) {
@@ -377,6 +389,16 @@ async function loadBootstrap() {
 let endRouterProgress = null
 
 router.beforeEach(async (to, from) => {
+  /*
+    -> Into and out of a data room
+    A full page load rather than a navigation: see `isDataRoomPath`. Not the first navigation of a
+    document, which is the page load.
+  */
+  if (from.matched.length > 0 && isDataRoomPath(to.path) !== isDataRoomPath(from.path)) {
+    window.location.assign(router.resolve(to).href)
+    return false
+  }
+
   commonStore.routerLoading = true
   endRouterProgress ??= pageProgress.start()
 

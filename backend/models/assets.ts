@@ -62,7 +62,7 @@ const SWEEP_TARGET_RATIO = 0.8
  * by a page: a policy on an `<img>`'s response does not apply to the page drawing it. Inline bitmaps
  * are allowed because the SVG scan keeps them in an `image` element.
  */
-const ASSET_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+export const ASSET_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
 
 /**
  * How an asset's bytes are handed to a browser: as a download, or to open in place -- and under what

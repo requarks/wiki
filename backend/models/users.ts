@@ -1800,8 +1800,14 @@ class Users {
           )
         )
       )
+    // -> A data room's only manager is bound to it: nobody else could manage it, an administrator
+    //    included
+    const soleManagers = await WIKI.models.dataRooms.soleManagers()
     let deleted = 0
     for (const row of rows) {
+      if (soleManagers.has(row.id)) {
+        continue
+      }
       try {
         if (await this.deleteUser(row.id)) {
           deleted++
@@ -3322,10 +3328,10 @@ class Users {
       signed in along with them. The session row is kept: `regenerate` moves it to a new generation,
       and a cookie still naming the old one is refused (`compareAndSet`).
 
-      Only the page passwords already entered carry over. The rest of what an anonymous session holds
+      Only the page passwords already entered carry over, and the data rooms already entered. The rest of what an anonymous session holds
       -- `authFlow`, `passkeyLogin` -- is spent by the login that got here.
     */
-    await req.session.regenerate(['unlockedPages'])
+    await req.session.regenerate(['unlockedPages', 'dataRoomGuests'])
     req.session.authenticated = true
     // -> Kept for the logout, which has to ask this strategy's module where to send the browser next
     req.session.strategyId = strategyId

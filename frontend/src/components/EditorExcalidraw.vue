@@ -20,7 +20,12 @@ import { debounce, throttle } from 'es-toolkit/function'
 
 import { useDark } from '@/composables/dark'
 import { notify } from '@/composables/notify'
-import { collabHandles, startCollabSession, stopCollabSession } from '@/composables/collab'
+import {
+  collabHandles,
+  pageSession,
+  startCollabSession,
+  stopCollabSession
+} from '@/composables/collab'
 
 import { useCollabStore } from '@/stores/collab'
 import { useCommonStore } from '@/stores/common'
@@ -518,7 +523,7 @@ onMounted(async () => {
     the room arrives is merged rather than overwritten -- it is one more element in a map of them.
   */
   if (collabEnabled.value) {
-    startCollabSession({ siteId: siteStore.id, pageId: pageStore.id })
+    startCollabSession(pageSession(siteStore.id, pageStore.id))
     /*
       Stopped by hand on the way out. This hook is `async`, so everything after its first `await` runs
       with no component instance current and Vue has nothing to bind these to -- see the same note in

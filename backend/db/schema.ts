@@ -1238,6 +1238,217 @@ export const liveNoteLegacyRefs = pgTable(
   ]
 )
 
+// DATA ROOMS --------------------------
+/*
+  A temporary, private space where a few people work on sensitive files together, inside and outside
+  the organisation. See `models/dataRooms.ts`, which is the ONLY thing that reads or writes these
+  tables: nothing in a room is a page, an asset, a search entry or a file in a storage target, and
+  keeping its content in tables nothing else knows about is what makes that so.
+
+  A `bytea` column marked "sealed" holds a blob of `helpers/sealedBlob.ts`, encrypted under the room's
+  own key and bound to its row. Everything hangs off `dataRooms` with `on delete cascade`, so that one
+  DELETE removes a room and leaves nothing.
+*/
+export const dataRooms = pgTable(
+  'dataRooms',
+  {
+    /** Made by the model rather than the database: the sealed columns are bound to it. */
+    id: uuid().primaryKey(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    /** What the URL is made of, `/p/<key>`. An address and not a credential: it opens nothing. */
+    key: varchar({ length: 32 }).notNull(),
+    /** Sealed. */
+    name: bytea().notNull(),
+    /** The room's own key, sealed under the instance key `instanceKeyId` names. */
+    wrappedKey: bytea().notNull(),
+    /** Which instance key wrapped it: the start of that key's SHA-256. See `core/dataRoomKeys.ts`. */
+    instanceKeyId: varchar({ length: 16 }).notNull(),
+    creatorId: uuid().references(() => users.id, { onDelete: 'set null' }),
+    /** Null for a room that never expires, which only a site that allows it can have. */
+    expiresAt: timestamp(),
+    /** The file somebody entering without a link to another one is shown. A document or an HTML file. */
+    startFileId: uuid().references((): AnyPgColumn => dataRoomFiles.id, { onDelete: 'set null' }),
+    /** The days-before-expiry notice its managers were last sent, null once the expiry is moved. */
+    expiryNoticeDays: integer(),
+    createdAt: timestamp().notNull().defaultNow(),
+    lastActivityAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex('dataRooms_key_key').on(table.key),
+    index('dataRooms_siteId_idx').on(table.siteId),
+    index('dataRooms_expiresAt_idx').on(table.expiresAt)
+  ]
+)
+
+/** Who of the wiki's own users may enter a room, by name or through a group. Only a user manages. */
+export const dataRoomMembers = pgTable(
+  'dataRoomMembers',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    roomId: uuid()
+      .notNull()
+      .references(() => dataRooms.id, { onDelete: 'cascade' }),
+    userId: uuid().references(() => users.id, { onDelete: 'cascade' }),
+    groupId: uuid().references(() => groups.id, { onDelete: 'cascade' }),
+    /** `viewer`, `editor` or `manager`. */
+    role: varchar({ length: 16 }).notNull(),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    // -> Nulls are distinct to postgres, so each covers its own kind of row and lets the other through
+    uniqueIndex('dataRoomMembers_room_user_idx').on(table.roomId, table.userId),
+    uniqueIndex('dataRoomMembers_room_group_idx').on(table.roomId, table.groupId),
+    index('dataRoomMembers_userId_idx').on(table.userId),
+    index('dataRoomMembers_groupId_idx').on(table.groupId),
+    check('dataRoomMembers_member_check', sql`num_nonnulls(${table.userId}, ${table.groupId}) = 1`),
+    check(
+      'dataRoomMembers_role_check',
+      sql`${table.role} IN ('viewer', 'editor') OR (${table.role} = 'manager' AND ${table.userId} IS NOT NULL)`
+    )
+  ]
+)
+
+/**
+ * How somebody without a membership gets in: a link carrying a secret, which may ask for a password as
+ * well. Only a hash of either is kept, so they are shown once and never again.
+ */
+export const dataRoomPasses = pgTable(
+  'dataRoomPasses',
+  {
+    id: uuid().primaryKey(),
+    roomId: uuid()
+      .notNull()
+      .references(() => dataRooms.id, { onDelete: 'cascade' }),
+    /** Sealed. Who the pass was made for, as the manager wrote it. */
+    label: bytea().notNull(),
+    /** Of what follows the `#` in its link. */
+    secretHash: varchar({ length: 128 }).notNull(),
+    /** Of the password asked for on top of the link, for a pass that has one. */
+    passwordHash: varchar({ length: 128 }),
+    /** `viewer` or `editor`. */
+    role: varchar({ length: 16 }).notNull(),
+    expiresAt: timestamp(),
+    creatorId: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp().notNull().defaultNow(),
+    lastUsedAt: timestamp()
+  },
+  (table) => [index('dataRoomPasses_roomId_idx').on(table.roomId)]
+)
+
+/**
+ * One row per person who came in through a pass. Deleting the pass deletes its guests, which is what
+ * makes revoking it take effect on their next request.
+ *
+ * An external person is known by the row's id, kept on their session. Somebody signed in is known by
+ * their account instead, so that the room is still theirs after they sign in again.
+ */
+export const dataRoomGuests = pgTable(
+  'dataRoomGuests',
+  {
+    id: uuid().primaryKey(),
+    roomId: uuid()
+      .notNull()
+      .references(() => dataRooms.id, { onDelete: 'cascade' }),
+    passId: uuid()
+      .notNull()
+      .references(() => dataRoomPasses.id, { onDelete: 'cascade' }),
+    userId: uuid().references(() => users.id, { onDelete: 'cascade' }),
+    /** Sealed. What an external person called themselves; null for an account, which has a name. */
+    name: bytea(),
+    createdAt: timestamp().notNull().defaultNow(),
+    lastSeenAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    index('dataRoomGuests_roomId_idx').on(table.roomId),
+    index('dataRoomGuests_userId_idx').on(table.userId),
+    uniqueIndex('dataRoomGuests_pass_user_idx').on(table.passId, table.userId)
+  ]
+)
+
+/** What is in a room: markdown documents edited live, and uploaded files. A flat list. */
+export const dataRoomFiles = pgTable(
+  'dataRoomFiles',
+  {
+    id: uuid().primaryKey(),
+    roomId: uuid()
+      .notNull()
+      .references(() => dataRooms.id, { onDelete: 'cascade' }),
+    /** `document` (its Yjs state is in `state`) or `upload` (its bytes are in `dataRoomFileChunks`). */
+    kind: varchar({ length: 16 }).notNull(),
+    /** Sealed. Unique in the room regardless of case, which the model sees to under the room's lock. */
+    name: bytea().notNull(),
+    mimeType: varchar({ length: 255 }).notNull(),
+    /** In bytes, unencrypted: what counts against the room's size. */
+    size: bigint({ mode: 'number' }).notNull().default(0),
+    /** Sealed. */
+    state: bytea(),
+    /** Sealed. An upload's SHA-256, sealed because it would otherwise confirm a file by its hash. */
+    digest: bytea(),
+    /**
+     * Sealed. Who added it and who last changed it, as `{ kind, id, name, label }`. Written down
+     * rather than referenced, because a guest's row goes when their pass is revoked and what they
+     * added stays marked as theirs.
+     */
+    addedBy: bytea().notNull(),
+    changedBy: bytea().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [index('dataRoomFiles_roomId_idx').on(table.roomId)]
+)
+
+/**
+ * An upload's bytes, 1 MiB to a row, each sealed by itself: an encrypted file cannot be read from the
+ * middle otherwise, which is what seeking in a video needs.
+ */
+export const dataRoomFileChunks = pgTable(
+  'dataRoomFileChunks',
+  {
+    fileId: uuid()
+      .notNull()
+      .references(() => dataRoomFiles.id, { onDelete: 'cascade' }),
+    index: integer().notNull(),
+    /** Sealed. */
+    data: bytea().notNull()
+  },
+  (table) => [primaryKey({ columns: [table.fileId, table.index] })]
+)
+
+/** Recovery copies of a document, kept for a day. Not a history: see `dataRooms.persistDocument`. */
+export const dataRoomSnapshots = pgTable(
+  'dataRoomSnapshots',
+  {
+    id: uuid().primaryKey(),
+    fileId: uuid()
+      .notNull()
+      .references(() => dataRoomFiles.id, { onDelete: 'cascade' }),
+    /** Sealed. The document's markdown. */
+    content: bytea().notNull(),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    index('dataRoomSnapshots_fileId_createdAt_idx').on(table.fileId, table.createdAt),
+    index('dataRoomSnapshots_createdAt_idx').on(table.createdAt)
+  ]
+)
+
+/** The room's own log, for its managers. It goes with the room; the audit log is a different thing. */
+export const dataRoomActivity = pgTable(
+  'dataRoomActivity',
+  {
+    id: uuid().primaryKey(),
+    roomId: uuid()
+      .notNull()
+      .references(() => dataRooms.id, { onDelete: 'cascade' }),
+    /** Sealed. Who did what to what. */
+    entry: bytea().notNull(),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [index('dataRoomActivity_roomId_createdAt_idx').on(table.roomId, table.createdAt)]
+)
+
 // LOCALES -----------------------------
 export const locales = pgTable(
   'locales',

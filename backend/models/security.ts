@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { mapValues } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 import { parseIpRange } from '../helpers/network.ts'
 import { CORS_MODES } from '../helpers/security.ts'
@@ -385,6 +386,37 @@ class Security {
       policy = this.composePolicy(csp, requirements, nonce)
     }
     return { headers: assembleHeaders(framing, csp.mode, policy), nonce }
+  }
+
+  /**
+   * The security headers of a data room's document, `/p/<key>`.
+   *
+   * What the wiki itself needs and nothing more, always enforced and regardless of what the site's own
+   * policy says or whether it has one: an analytics provider, a comment widget or a block that loads
+   * from somewhere else has no business in a data room, and this is what holds even if a document in
+   * it finds a way to ask. No `report-uri`, since a report carries the address into `cspReports`.
+   * Never framed, not even where the wiki otherwise may be.
+   */
+  dataRoomPolicy(): DocumentPolicy {
+    const nonce = crypto.randomBytes(18).toString('base64')
+    const directives = withRequirements(
+      {
+        'default-src': ["'none'"],
+        'object-src': ["'none'"],
+        'frame-ancestors': ["'none'"],
+        ...mapValues(WIKI_REQUIREMENTS, () => ["'none'"])
+      },
+      WIKI_REQUIREMENTS,
+      nonce
+    )
+    return {
+      headers: {
+        'Content-Security-Policy': serializeCspPolicy(directives),
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'no-referrer'
+      },
+      nonce
+    }
   }
 
   /**

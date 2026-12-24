@@ -25,11 +25,13 @@ import { useUserStore } from '@/stores/user'
  * the fact of a save into the document, and the editors that did not make it stop calling themselves
  * unsaved.
  *
- * A live note is the other kind of session (`noteKey` rather than `pageId`). It shares the text and
- * nothing else — a note has no header fields and no save, its room storing it as it changes — so none
- * of the page store is touched. And it is held by the note's view rather than by an editor
- * (`pages/LiveNote.vue`): the note can be on screen with no editor at all, in its Reader view, which
- * reads the text straight off the document. The editor binds to that session and unbinds from it.
+ * That is a page's session. A live note's and a data room document's share the text and nothing else --
+ * neither has header fields or a save, its room storing it as it changes — so none of the page store is
+ * touched. And they are held by the view around the editor (`pages/LiveNote.vue`,
+ * `components/DataRoomDocument.vue`) rather than by the editor: the text can be on screen with no editor
+ * at all, in a Reader view, which reads it straight off the document. The editor binds to that session
+ * and unbinds from it. What tells the kinds apart is the target a session is started with: see
+ * `pageSession`, `noteSession` and `dataRoomSession`.
  */
 
 /** How long to wait for the first sync before giving up and letting the author type offline. */
@@ -97,8 +99,8 @@ let applyingRemote = false
  * ignored where the two agree — see `adoptProps`. After it, anything arriving is somebody's edit.
  */
 let initialSyncDone = false
-/** Whether the session is a live note's, which shares only the text. */
-let isNoteSession = false
+/** What the session is on: see {@link startCollabSession}. */
+let session = null
 
 /**
  * A stable colour for a user.
@@ -115,32 +117,111 @@ export function collabUserColor(userId) {
   return USER_COLORS[Math.abs(hash) % USER_COLORS.length]
 }
 
+/**
+ * Have everybody's presence there again as soon as a socket is back, rather than within the 15 seconds
+ * in which each browser repeats its own.
+ *
+ * An awareness state counts only at a later clock than the last one seen. The server still holds the
+ * clock of the state it dropped with the last socket, and this browser those of everybody it forgot
+ * then, so both sides would ignore what the other sends on joining. For a session whose sockets are
+ * closed and reopened as a matter of course.
+ */
+export function renewPresence(wsProvider) {
+  const { awareness } = wsProvider
+  wsProvider.on('status', ({ status }) => {
+    if (status === 'disconnected') {
+      for (const clientId of awareness.meta.keys()) {
+        if (clientId !== awareness.clientID) {
+          awareness.meta.delete(clientId)
+        }
+      }
+    } else if (status === 'connected') {
+      const state = awareness.getLocalState()
+      if (state) {
+        awareness.setLocalState({ ...state })
+      }
+    }
+  })
+}
+
 /** Whether a session is currently open. */
 export function isCollabActive() {
   return doc !== null
 }
 
+/** The session of a page being edited, which shares its header fields and hears of its saves. */
+export function pageSession(siteId, pageId) {
+  return { path: `${siteId}/${pageId}`, isPage: true }
+}
+
+/** The session of a live note, by its key. */
+export function noteSession(siteId, noteKey) {
+  return {
+    path: `${siteId}/notes/${noteKey}`,
+    onEdited: (person) => useLiveNoteStore().markEdited(person)
+  }
+}
+
+/** What a data room closes every socket with when somebody's access changed, to be decided again. */
+export const DATA_ROOM_REJOIN = 4409
+
+/** What it closes a document's with when the edit just sent would make it larger than one may be. */
+export const DATA_ROOM_TOO_LARGE = 4413
+
+/** And when the room's documents together take up all it may hold, so that none can be edited. */
+export const DATA_ROOM_FULL = 4414
+
 /**
- * Open a session on a page, or on a live note.
+ * For both sockets of a data room, its documents' and the one that says who is there.
+ *
+ * Not shared with this browser's other tabs directly, as y-websocket otherwise does: what crosses there
+ * has been past no server, so neither past the identity it stamps nor past the room's rights. And coming
+ * back after {@link DATA_ROOM_REJOIN}, which y-websocket would not by itself: it takes any 44xx as final.
+ */
+export const DATA_ROOM_SOCKET = {
+  disableBc: true,
+  shouldReconnect: (event) => event.code < 4000 || event.code === DATA_ROOM_REJOIN
+}
+
+/**
+ * The session of a document in a data room.
+ *
+ * `identity` is what this browser shows its own user as. What everybody else sees is the server's to
+ * say, which stamps every announcement with who the socket was opened by.
+ */
+export function dataRoomSession(siteId, key, fileId, identity) {
+  return {
+    path: `${siteId}/datarooms/${key}/${fileId}`,
+    identity,
+    options: DATA_ROOM_SOCKET,
+    rejoinsOn: DATA_ROOM_REJOIN
+  }
+}
+
+/**
+ * Open a session.
  *
  * Returns without waiting for the socket: the editor stays usable throughout, and the store's status
  * is what says whether anything is live yet.
  *
- * @param {object} target
- * @param {string} target.siteId
- * @param {string} [target.pageId] The page being edited.
- * @param {string} [target.noteKey] The live note being edited, by its key — in place of `pageId`.
+ * @param {object} target One of the three above.
+ * @param {string} target.path Its socket's path under `/_collab/`.
+ * @param {boolean} [target.isPage] Whether header fields and saves are shared as well as the text.
+ * @param {{ id: string, name: string, hasAvatar: boolean }} [target.identity] Who this is, where it is
+ *   not the account signed in.
+ * @param {(person: { id: string, name: string }) => void} [target.onEdited] Told who changed the text.
+ * @param {object} [target.options] For the provider.
+ * @param {number} [target.rejoinsOn] The one close code of the server's own that is not a refusal.
  */
-export function startCollabSession({ siteId, pageId, noteKey }) {
+export function startCollabSession(target) {
   if (doc) {
     stopCollabSession()
   }
 
   const collabStore = useCollabStore()
   const pageStore = usePageStore()
-  const userStore = useUserStore()
 
-  isNoteSession = Boolean(noteKey)
+  session = target
   doc = new Y.Doc()
   const ytext = doc.getText('content')
   const yprops = doc.getMap('props')
@@ -149,26 +230,24 @@ export function startCollabSession({ siteId, pageId, noteKey }) {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   provider = new WebsocketProvider(
     `${protocol}//${window.location.host}/_collab`,
-    isNoteSession ? `${siteId}/notes/${noteKey}` : `${siteId}/${pageId}`,
-    doc
+    session.path,
+    doc,
+    session.options
   )
 
   collabStore.$patch({
     status: 'connecting',
+    closeCode: null,
     hasSynced: false,
     participants: [],
     lastSave: null
   })
 
-  // -> Not for a guest, who can only be reading a live note: every guest shares the one placeholder
-  //    id, so they would all draw as the same avatar. A state with no `user` is not a participant.
-  if (userStore.authenticated) {
-    provider.awareness.setLocalStateField('user', {
-      id: userStore.id,
-      name: userStore.name,
-      hasAvatar: userStore.hasAvatar,
-      color: collabUserColor(userStore.id)
-    })
+  // -> Not for a guest reading a live note: every guest shares the one placeholder id, so they would
+  //    all draw as the same avatar. A state with no `user` is not a participant.
+  const self = selfIdentity()
+  if (self) {
+    provider.awareness.setLocalStateField('user', { ...self, color: collabUserColor(self.id) })
   }
 
   provider.awareness.on('change', refreshParticipants)
@@ -183,9 +262,9 @@ export function startCollabSession({ siteId, pageId, noteKey }) {
     if (transaction?.local) {
       markTyping()
     }
-    // -> Not the room's opening state, which is the note as it was rather than anybody's edit
-    if (isNoteSession && initialSyncDone && transaction) {
-      noteEditedIn(transaction)
+    // -> Not the room's opening state, which is the text as it was rather than anybody's edit
+    if (session?.onEdited && initialSyncDone && transaction) {
+      reportEdit(transaction)
     }
   })
 
@@ -198,6 +277,10 @@ export function startCollabSession({ siteId, pageId, noteKey }) {
   // -> After every type's observers have run, y-monaco's included, so the model already says what the
   //    document says by the time the underlines are measured against it
   doc.on('afterTransaction', renderRecentEdits)
+
+  if (session.rejoinsOn) {
+    renewPresence(provider)
+  }
 
   provider.on('status', ({ status }) => {
     /*
@@ -218,7 +301,7 @@ export function startCollabSession({ siteId, pageId, noteKey }) {
     clearTimeout(syncTimer)
     collabStore.$patch({ status: 'connected', hasSynced: true })
     initialSyncDone = true
-    if (isNoteSession) {
+    if (!session.isPage) {
       refreshParticipants()
       return
     }
@@ -246,8 +329,8 @@ export function startCollabSession({ siteId, pageId, noteKey }) {
       thing: this session is not allowed, and reconnecting will be refused just as fast. Anything else
       is an ordinary drop, which the provider is right to retry.
     */
-    if (event?.code >= 4000) {
-      collabStore.status = 'denied'
+    if (event?.code >= 4000 && event.code !== session?.rejoinsOn) {
+      collabStore.$patch({ status: 'denied', closeCode: event.code })
       provider.shouldConnect = false
       provider.disconnect()
     }
@@ -266,8 +349,8 @@ export function startCollabSession({ siteId, pageId, noteKey }) {
 
   ensureStyleElement()
 
-  // -> Everything below is the page's header fields and its saves, neither of which a note has
-  if (isNoteSession) {
+  // -> Everything below is the page's header fields and its saves, which nothing else has
+  if (!session.isPage) {
     return { doc, ytext }
   }
 
@@ -374,8 +457,8 @@ export async function bindCollabEditor(editor) {
 }
 
 /**
- * Take the Monaco binding off the session, and leave the session open: a live note's editor going
- * away while the note stays on screen in its Reader view. A page's editor stops the whole session
+ * Take the Monaco binding off the session, and leave the session open: the editor going away while the
+ * document stays on screen in its Reader view. A page's editor stops the whole session
  * instead.
  */
 export function unbindCollabEditor() {
@@ -401,7 +484,7 @@ export function stopCollabSession() {
   typingTimer = null
   typing = false
   initialSyncDone = false
-  isNoteSession = false
+  session = null
   for (const stop of stopWatchers) {
     stop()
   }
@@ -460,19 +543,29 @@ function markTyping() {
   }, TYPING_IDLE)
 }
 
+/** Who this browser's user is in the session, or null for somebody who is not a participant. */
+function selfIdentity() {
+  if (session.identity) {
+    return session.identity
+  }
+  const userStore = useUserStore()
+  return userStore.authenticated
+    ? { id: userStore.id, name: userStore.name, hasAvatar: userStore.hasAvatar }
+    : null
+}
+
 /**
- * Tell the live note store who made a change to the note.
+ * Tell whoever asked (`onEdited`) who made a change to the text.
  *
  * This author for a change made here. For one that arrived, whoever's Yjs client wrote it: a
  * transaction advances the clock of every client whose operations it applied, and a participant's
  * awareness state is keyed by that same client id. A change from a client no longer in the room — an
  * offline edit merged on reconnect by somebody who has since left — names nobody, and changes nothing.
  */
-function noteEditedIn(transaction) {
-  const liveNoteStore = useLiveNoteStore()
+function reportEdit(transaction) {
   if (transaction.local) {
     const userStore = useUserStore()
-    liveNoteStore.markEdited({ id: userStore.id, name: userStore.name })
+    session.onEdited({ id: userStore.id, name: userStore.name })
     return
   }
   const states = provider?.awareness.getStates()
@@ -482,7 +575,7 @@ function noteEditedIn(transaction) {
     }
     const user = states?.get(clientId)?.user
     if (user?.id) {
-      liveNoteStore.markEdited({ id: user.id, name: user.name })
+      session.onEdited({ id: user.id, name: user.name })
       return
     }
   }
@@ -497,7 +590,7 @@ function noteEditedIn(transaction) {
  * anchored INWARDS (the first character, and the last one from the right), so text somebody else
  * types against either edge is not taken into it.
  *
- * Who wrote it is whose clock the transaction advanced, as in `noteEditedIn` — not the items in
+ * Who wrote it is whose clock the transaction advanced, as in `reportEdit` — not the items in
  * `event.changes.added`, which a `Y.Text` event always leaves empty. An update holding several
  * people's work at once — what a reconnect brings in — names nobody, and is left alone rather than
  * credited to one of them.

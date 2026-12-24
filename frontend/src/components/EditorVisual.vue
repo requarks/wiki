@@ -485,7 +485,12 @@ import { useI18n } from 'vue-i18n'
 
 import { debounce } from 'es-toolkit/function'
 
-import { collabHandles, startCollabSession, stopCollabSession } from '@/composables/collab'
+import {
+  collabHandles,
+  pageSession,
+  startCollabSession,
+  stopCollabSession
+} from '@/composables/collab'
 import { dialog } from '@/composables/dialog'
 import { useImagePropertiesDialog } from '@/composables/imagePropertiesDialog'
 import { notify } from '@/composables/notify'
@@ -1904,7 +1909,7 @@ onMounted(async () => {
   */
   if (collabEnabled.value) {
     editor.view.setProps({ editable: () => false })
-    startCollabSession({ siteId: siteStore.id, pageId: pageStore.id })
+    startCollabSession(pageSession(siteStore.id, pageStore.id))
 
     /*
       Both handles are kept, and both are stopped by hand on the way out.

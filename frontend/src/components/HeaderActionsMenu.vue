@@ -46,8 +46,8 @@
           and `@new-page` closes this menu once the submenu has acted: the editor opens behind it
           otherwise, with the menu still floating over it.
         -->
-        <!-- -> To whoever may write pages or create live notes, as the wide header's button is, and
-                like it never while an editor is open -->
+        <!-- -> To whoever may write pages or create live notes or data rooms, as the wide header's button
+                is, and like it never while an editor is open -->
         <w-item v-if="canCreate" clickable>
           <w-item-section avatar>
             <w-icon name="la:plus-circle" class="text-blue-4" />
@@ -56,7 +56,7 @@
           <w-item-section side>
             <w-icon name="la:angle-right" />
           </w-item-section>
-          <page-new-menu hide-asset-btn offer-live-note @new-page="close" />
+          <page-new-menu hide-asset-btn offer-shared @new-page="close" />
         </w-item>
         <!-- -> A submenu for the same reason as New Page above: the wide header's folder button is a menu
                 too, and this opens the same one. Everybody's, since only its File Manager row is gated -->
@@ -136,6 +136,7 @@ import { useI18n } from 'vue-i18n'
 
 import { useAppearanceCycle } from '@/composables/appearance'
 import { loginLocationFrom } from '@/helpers/loginRedirect'
+import { useDataRoomAccessStore } from '@/stores/dataRoomAccess'
 import { useEditorStore } from '@/stores/editor'
 import { useLiveNoteStore } from '@/stores/liveNote'
 import { useNotificationsStore } from '@/stores/notifications'
@@ -154,6 +155,7 @@ import PageNewMenu from '@/components/PageNewMenu.vue'
 
 // STORES
 
+const dataRoomAccessStore = useDataRoomAccessStore()
 const editorStore = useEditorStore()
 const liveNoteStore = useLiveNoteStore()
 const userStore = useUserStore()
@@ -179,7 +181,9 @@ const {
 
 /** The Create row, on the same answer as the wide header's New button -- see `canCreate` in `HeaderNav`. */
 const canCreate = computed(
-  () => !editorStore.isActive && (userStore.can('write:pages') || liveNoteStore.canCreate)
+  () =>
+    !editorStore.isActive &&
+    (userStore.can('write:pages') || liveNoteStore.canCreate || dataRoomAccessStore.canCreate)
 )
 
 // REFS

@@ -171,6 +171,7 @@ export const useSiteStore = defineStore('site', {
       backlinks: true,
       browse: false,
       collaborativeEditing: false,
+      dataRooms: false,
       // -> On, for the reason `backlinks` is: the server reads a missing key as on
       glossary: true,
       glossaryAutoLink: true,

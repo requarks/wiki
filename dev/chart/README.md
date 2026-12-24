@@ -115,6 +115,36 @@ either of which would otherwise be a separate copy on each replica.
 With one replica on a ReadWriteOnce claim, set `strategy.type: Recreate`. Otherwise a rolling
 update's new pod may land on a node the volume cannot be attached to.
 
+## Data rooms
+
+Data rooms are encrypted. Unless you supply a key, the wiki generates one and keeps it in the database,
+which means that a database backup holds both the rooms and the key to them. To keep the two apart,
+create a Secret and name it in the values, ideally before the first room is created:
+
+```sh
+kubectl create secret generic wiki-data-rooms --from-literal=keys="$(openssl rand -base64 32)"
+```
+
+```yaml
+dataRooms:
+  existingSecret: wiki-data-rooms # key: keys
+```
+
+**Back this key up somewhere other than the database.** Without it, no existing room can be opened
+again. The chart never generates it, because a tool that renders the chart on every sync would replace
+it.
+
+If the wiki has already created its own key, or to replace the one you supplied:
+
+1. Put the new key on the **first line** of the Secret. Keep the current one on the line after it, if you
+   supplied it.
+2. Restart every replica (`kubectl rollout restart deployment/wiki`) and wait for the rollout to finish.
+3. Run `kubectl exec -it deployment/wiki -- backend/cli.ts rotate-data-rooms-key`. Nobody working in a room
+   is interrupted.
+4. Remove the old key from the Secret.
+
+Database backups taken before the change can still be read with the old key.
+
 ## Hardening
 
 Both workloads run as non-root, with a read-only root filesystem, every capability dropped, no
@@ -148,7 +178,7 @@ kubectl exec -it deployment/wiki -- backend/cli.ts info
 
 It covers resetting a password (removing 2FA and passkeys), changing a site's hostname, listing and
 restoring administrators, re-enabling an account, turning off a CSP that stops the interface
-loading, and flushing every replica's caches. Every change is recorded in the audit log under the
+loading, flushing every replica's caches, and changing the key of [data rooms](#data-rooms). Every change is recorded in the audit log under the
 pod it ran in. With no terminal attached, pass the values as options (`--help` on each command) and
 `--yes` to confirm.
 

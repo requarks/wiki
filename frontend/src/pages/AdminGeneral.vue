@@ -224,6 +224,95 @@
           </w-item>
           <w-separator class="my-2" inset />
           <!--
+            The same dependency, for the documents of a data room. What a room may be is set under it,
+            and only once there can be one: none of it means anything before that.
+          -->
+          <w-item tag="label">
+            <blueprint-icon icon="lock" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.general.allowDataRooms`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.general.allowDataRoomsHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.features.dataRooms"
+                :disable="!state.config.features.collaborativeEditing"
+                :aria-label="t(`admin.general.allowDataRooms`)" />
+            </w-item-section>
+          </w-item>
+          <div
+            v-if="state.config.features.dataRooms && state.config.features.collaborativeEditing"
+            class="pl-14">
+            <w-item>
+              <w-item-section>
+                <w-item-label>{{ t(`admin.general.dataRoomDefaultLifetime`) }}</w-item-label>
+                <w-item-label caption>{{
+                  t(`admin.general.dataRoomDefaultLifetimeHint`)
+                }}</w-item-label>
+              </w-item-section>
+              <w-item-section style="flex: 0 0 150px">
+                <w-input
+                  v-model.number="state.config.dataRooms.defaultLifetimeDays"
+                  type="number"
+                  dense
+                  hide-bottom-space
+                  min="1"
+                  max="3650"
+                  :suffix="t(`admin.general.daysSuffix`)"
+                  :aria-label="t(`admin.general.dataRoomDefaultLifetime`)" />
+              </w-item-section>
+            </w-item>
+            <w-item>
+              <w-item-section>
+                <w-item-label>{{ t(`admin.general.dataRoomMaxLifetime`) }}</w-item-label>
+                <w-item-label caption>{{
+                  t(`admin.general.dataRoomMaxLifetimeHint`)
+                }}</w-item-label>
+              </w-item-section>
+              <w-item-section style="flex: 0 0 150px">
+                <w-input
+                  v-model.number="state.config.dataRooms.maxLifetimeDays"
+                  type="number"
+                  dense
+                  hide-bottom-space
+                  min="1"
+                  max="3650"
+                  :suffix="t(`admin.general.daysSuffix`)"
+                  :aria-label="t(`admin.general.dataRoomMaxLifetime`)" />
+              </w-item-section>
+            </w-item>
+            <w-item>
+              <w-item-section>
+                <w-item-label>{{ t(`admin.general.dataRoomMaxSize`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.general.dataRoomMaxSizeHint`) }}</w-item-label>
+              </w-item-section>
+              <w-item-section style="flex: 0 0 150px">
+                <w-input
+                  v-model.number="dataRoomSizeMb"
+                  type="number"
+                  dense
+                  hide-bottom-space
+                  min="1"
+                  :suffix="t(`admin.general.megabytesSuffix`)"
+                  :aria-label="t(`admin.general.dataRoomMaxSize`)" />
+              </w-item-section>
+            </w-item>
+            <w-item tag="label">
+              <w-item-section>
+                <w-item-label>{{ t(`admin.general.dataRoomNeverExpire`) }}</w-item-label>
+                <w-item-label caption>{{
+                  t(`admin.general.dataRoomNeverExpireHint`)
+                }}</w-item-label>
+              </w-item-section>
+              <w-item-section avatar>
+                <w-toggle
+                  v-model="state.config.dataRooms.allowNeverExpire"
+                  :aria-label="t(`admin.general.dataRoomNeverExpire`)" />
+              </w-item-section>
+            </w-item>
+          </div>
+          <w-separator class="my-2" inset />
+          <!--
             The site-wide switch. Which provider handles the discussion is the Comments screen's
             question; this one is whether there is a discussion at all, and it is here because it
             reads as a feature of the site alongside browsing, ratings and search.
@@ -847,6 +936,8 @@ useMeta(() => ({
 
 // DATA
 
+const MEGABYTE = 1024 * 1024
+
 /**
  * Fallbacks for config keys a site may not have stored yet, so that every control renders with a
  * defined value. Must mirror the defaults used by the backend when creating a site.
@@ -887,6 +978,7 @@ function defaultConfig() {
       collaborativeEditing: false,
       // -> False, for the reason `collaborativeEditing` is: the server reads a missing key as off
       liveNotes: true,
+      dataRooms: false,
       ratingsMode: 'off',
       comments: true,
       glossary: true,
@@ -895,6 +987,13 @@ function defaultConfig() {
       listFolderChildren: false,
       notifications: true,
       reasonForChange: 'required'
+    },
+    // -> `DEFAULT_DATA_ROOMS` in the backend's `models/sites.ts`
+    dataRooms: {
+      defaultLifetimeDays: 30,
+      maxLifetimeDays: 90,
+      allowNeverExpire: false,
+      maxRoomSize: 250 * MEGABYTE
     },
     discoverable: false,
     defaults: {
@@ -935,6 +1034,14 @@ const state = reactive({
   direct load of this screen does, as opposed to a navigation to it. Inside a computed
   they re-evaluate when `setLocaleMessage` fills the strings in.
 */
+/** The size limit of a data room, which is stored in bytes. */
+const dataRoomSizeMb = computed({
+  get: () => Math.round(state.config.dataRooms.maxRoomSize / MEGABYTE),
+  set: (value) => {
+    state.config.dataRooms.maxRoomSize = Math.max(1, Math.round(value || 0)) * MEGABYTE
+  }
+})
+
 const contentLicenses = computed(() => [
   { value: '', text: t('common.license.none') },
   { value: 'alr', text: t('common.license.alr') },
@@ -1110,6 +1217,7 @@ async function save() {
           //    silent: the toggle moved, the save succeeded, and the next load put it back.
           collaborativeEditing: state.config.features?.collaborativeEditing ?? false,
           comments: state.config.features?.comments ?? true,
+          dataRooms: state.config.features?.dataRooms ?? false,
           glossary: state.config.features?.glossary ?? true,
           glossaryAutoLink: state.config.features?.glossaryAutoLink ?? true,
           lastEditedBy: state.config.features?.lastEditedBy ?? true,
@@ -1120,6 +1228,7 @@ async function save() {
           reasonForChange: state.config.features?.reasonForChange ?? 'required',
           search: state.config.features?.search ?? false
         },
+        dataRooms: state.config.dataRooms,
         discoverable: state.config.discoverable ?? false,
         defaults: {
           tocDepth: {

@@ -75,8 +75,8 @@ let accessRequest = null
  * The live note that is open, if one is.
  *
  * What the page store is to the page editor: where the Markdown editor puts the source it is holding
- * and the render it made of it, when it is editing a note rather than a page — see `noteKey` in
- * `EditorMarkdown.vue`. Kept apart from the page store on purpose. A note is not a page, and nothing
+ * and the render it made of it, when it is editing a note rather than a page — see the `source` prop
+ * of `EditorMarkdown.vue`. Kept apart from the page store on purpose. A note is not a page, and nothing
  * that watches the page store — the unsaved-changes guard, the editor buffer, the header's Save
  * button — has any business reacting to one.
  *

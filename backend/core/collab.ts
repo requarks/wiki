@@ -6,6 +6,7 @@ import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
 
 import { createChannel } from '../helpers/pubsub.ts'
+import { openBlob, sealBlob } from '../helpers/sealedBlob.ts'
 
 import type { WebSocket } from 'ws'
 
@@ -48,11 +49,17 @@ import type { WebSocket } from 'ws'
  * lets a client reconnect after a network blip and push back the edits it made while it was away — its
  * local copy of the seed is the same seed a freshly created room builds.
  *
+ * ## Rooms that store themselves
+ *
+ * A live note's room and a data room document's ARE storage. Neither has a save: the room writes its
+ * document out as it changes, through the {@link RoomStore} it was opened with, and starts from what
+ * was stored rather than from a seed.
+ *
  * ## Live notes
  *
- * The one kind of room that IS storage. A live note (`models/liveNotes.ts`) has no save: its room
- * writes its document to the note as it changes — {@link NOTE_PERSIST_DELAY} after the last edit, and
- * at least every {@link NOTE_PERSIST_MAX_WAIT} while edits keep coming — and once more when the last
+ * A live note (`models/liveNotes.ts`) has no save: its room
+ * writes its document to the note as it changes — {@link PERSIST_DELAY} after the last edit, and
+ * at least every {@link PERSIST_MAX_WAIT} while edits keep coming — and once more when the last
  * participant leaves, before the room is dropped. It starts from that stored document rather than from
  * a seed, which is what keeps a reconnecting client's offline edits mergeable after the room was gone.
  * A note room's id is the note's id with {@link NOTE_ROOM_PREFIX} in front, so it can never be taken
@@ -65,15 +72,36 @@ import type { WebSocket } from 'ws'
  * to everybody with the base open — {@link baseChanged}, relayed to the other instances like any
  * message — and where their presence travels, as awareness. So it never syncs, never seeds and never
  * persists: a client loads the base over REST and joins the room to hear what changes after. Its
- * messages are JSON in a frame of their own type ({@link MESSAGE_BASE}). Everybody joins read-only,
+ * messages are JSON in a frame of their own type ({@link MESSAGE_NOTICE}). Everybody joins read-only,
  * since nothing a client sends of a document is wanted; only a signed-in member's awareness is kept.
+ *
+ * ## Data rooms
+ *
+ * Two kinds (`models/dataRooms.ts`). `dataRoom:<id>` is one per data room, for presence and for the
+ * notice that something in it changed, and holds no document, like a base's. `dataRoomFile:<id>` is
+ * one per open document, which stores itself like a live note's. What sets both apart:
+ *
+ * - **The server says who somebody is.** Everywhere else a browser announces its own name, which is
+ *   fine among colleagues; here an external person could announce a colleague's. A member with a
+ *   {@link RoomIdentity} has it written over whatever they send ({@link stampAwareness}).
+ * - **What is relayed is encrypted** with the data room's key, since a NOTIFY is a SQL statement and
+ *   can be logged like one (`RoomTarget.relayKey`). A notice carries nothing, and is not.
+ * - **Rights can run out by themselves**, when the room or a pass expires, so the keepalive checks
+ *   `validUntil` and closes the socket. Every other change of rights closes them all with 4409
+ *   ({@link dataRoomAccessChanged}): browsers reconnect at once, and the handshake decides again. One
+ *   that comes while a socket is still being decided about is noticed by `accessEpoch`.
+ * - **Rights can also change outside the room**: somebody logs out, is disabled, or leaves a group. That
+ *   ends their session and nothing says so here, so the keepalive asks again
+ *   (`RoomMember.isStillAllowed`), and they are out within {@link PING_INTERVAL}.
+ * - **Whoever is on the other end may mean harm**, so what they can send is limited: see
+ *   {@link MemberBudget}, {@link stampAwareness} and `RoomTarget.maxBytes`.
  */
 
 /** y-websocket message types. The values are that protocol's, not ours. */
 const MESSAGE_SYNC = 0
 const MESSAGE_AWARENESS = 1
-/** Ours, not y-websocket's: a base's committed changes and notices, as JSON. Only sent, never read. */
-const MESSAGE_BASE = 2
+/** Ours, not y-websocket's: a base's changes and a data room's notices, as JSON. Only sent, never read. */
+const MESSAGE_NOTICE = 2
 
 const NOTIFY_CHANNEL = 'wiki_collab'
 
@@ -99,17 +127,48 @@ const PEER_PRESENCE_TTL = 15 * 1000
 /** Keepalive interval. An idle websocket is what a reverse proxy cuts first. */
 const PING_INTERVAL = 30 * 1000
 
-/** How long a live note waits after the last edit before writing itself to the database. */
-const NOTE_PERSIST_DELAY = 2 * 1000
+/** How long a room that stores itself waits after the last edit before writing to the database. */
+const PERSIST_DELAY = 2 * 1000
 
-/** The longest a live note goes unwritten while somebody is typing into it without pause. */
-const NOTE_PERSIST_MAX_WAIT = 10 * 1000
+/** The longest one goes unwritten while somebody is typing into it without pause. */
+export const PERSIST_MAX_WAIT = 10 * 1000
+
+/**
+ * What may be waiting from a socket nobody has decided about yet. Its first messages are a handshake
+ * and a cursor; one full frame (`maxPayload` in `index.ts`) leaves room for an edit made meanwhile.
+ */
+const MAX_PENDING_BYTES = 5 * 1024 * 1024
+
+/**
+ * What one member of a data room may send: this much at once, and this much a second after that. Far
+ * above what a browser does, which repeats every cursor it hears of back to the server.
+ */
+const MEMBER_BURST = { bytes: 20 * 1024 * 1024, messages: 3000 }
+const MEMBER_RATE = { bytes: 1024 * 1024, messages: 500 }
+
+/** How many sockets one person may have open on a data room, on this instance: two per tab. */
+const MAX_SOCKETS_PER_PERSON = 40
+
+/**
+ * And everybody who came in by one link together. Whoever holds a link is as many people as they
+ * open browsers, so a limit on each of them is no limit on the link: this is the one that is.
+ */
+const MAX_SOCKETS_PER_PASS = 200
+
+/** In a data room: the largest presence message and single state, and the client ids of one socket. */
+const MAX_AWARENESS_BYTES = 64 * 1024
+const MAX_AWARENESS_STATE_LENGTH = 4096
+const MAX_AWARENESS_CLIENTS = 8
 
 /** What a live note's room id starts with — the rest is the note's id. */
 const NOTE_ROOM_PREFIX = 'note:'
 
 /** What a base's room id starts with — the rest is the base's id. */
 const BASE_ROOM_PREFIX = 'base:'
+
+/** What a data room's own room id starts with, and what one of its documents' does. */
+const DATA_ROOM_PREFIX = 'dataRoom:'
+const DATA_ROOM_FILE_PREFIX = 'dataRoomFile:'
 
 /**
  * Marks a document or awareness change as having arrived over the relay, so that applying it here does
@@ -120,6 +179,8 @@ const RELAYED = Symbol('collabRelayed')
 interface CollabConn {
   /** Awareness client ids this socket is responsible for, so a disconnect can retract exactly those. */
   clients: Set<number>
+  /** Every client id it ever brought into a data room. See {@link stampAwareness}. */
+  claimed: Set<number>
   /** Answered the last keepalive ping. */
   alive: boolean
   /**
@@ -135,6 +196,33 @@ interface CollabConn {
   readOnly: boolean
   /** One of a live note's owners, whom changing its access never disconnects. See `noteAccessChanged`. */
   manager: boolean
+  /** How this socket's edits are recorded, in whatever form the room's store takes one. */
+  author: string | null
+  /** Who the server says this is, in a data room. Null where a browser speaks for itself. */
+  identity: RoomIdentity | null
+  /** When the rights this socket was opened with run out by themselves. */
+  validUntil: Date | null
+  /** See {@link RoomMember}. */
+  isStillAllowed: (() => Promise<boolean>) | null
+  /** What a data room's member may still send. Null in every other kind of room. */
+  budget: MemberBudget | null
+  /** The link they came into a data room by, if they did. See {@link RoomMember}. */
+  passId: string | null
+}
+
+/** A bucket that every message takes from and time refills. */
+interface MemberBudget {
+  bytes: number
+  messages: number
+  refilledAt: number
+}
+
+/** A participant as the others are shown them: what a browser announces as `user` in its awareness. */
+export interface RoomIdentity {
+  id: string
+  name: string
+  hasAvatar: boolean
+  isGuest: boolean
 }
 
 /** Who a socket joining a room is, and what they may do in it — decided by the caller. */
@@ -142,21 +230,59 @@ export interface RoomMember {
   userId: string | null
   readOnly?: boolean
   manager?: boolean
+  /** Defaults to `userId`. */
+  author?: string | null
+  identity?: RoomIdentity
+  validUntil?: Date | null
+  /** Whether they could still open this socket as they did. Asked at every keepalive. */
+  isStillAllowed?: () => Promise<boolean>
+  /**
+   * The link somebody came into a data room by, whose sockets are counted together as well as each
+   * person's ({@link MAX_SOCKETS_PER_PASS}). Never sent to anybody.
+   */
+  passId?: string | null
 }
 
-/** What a room is gathered around: a page being edited, a live note, or a base. */
+/** Where a room that stores itself is kept. */
+export interface RoomStore {
+  /** What it is, as a failure to write it is logged. */
+  label: string
+  /** The document it starts from, or null for one nobody has typed into yet. */
+  load(): Promise<Uint8Array | null>
+  persist(change: {
+    /** The room's whole document, `Y.encodeStateAsUpdate`. */
+    update: Uint8Array
+    /** Who typed into it since the last persist, and which of them last. */
+    authors: string[]
+    lastAuthor: string | null
+    /** The room is closing. */
+    final: boolean
+  }): Promise<{
+    /** When to persist again although nobody types. See `PersistResult` in `models/liveNotes.ts`. */
+    revisionDueAt: number | null
+  }>
+}
+
+/** What a room is gathered around: a page being edited, a live note, a base, or part of a data room. */
 export interface RoomTarget {
-  kind: 'page' | 'note' | 'base'
+  kind: 'page' | 'note' | 'base' | 'dataRoom' | 'dataRoomFile'
   id: string
   siteId: string
+  /** The data room a document is in, so that what happens to the one reaches the other. */
+  dataRoomId?: string
+  /** Set for a room that stores itself. */
+  store?: RoomStore
+  /** What this room's traffic between instances is encrypted with. */
+  relayKey?: Buffer
+  /** How large its document may become, with everything Yjs keeps about it. No limit when left out. */
+  maxBytes?: number
 }
 
-/** What a live note's room carries on top of an ordinary one: its write-back. */
-interface NoteRoomState {
-  noteId: string
+/** What a room that stores itself carries on top of an ordinary one: its write-back. */
+interface StoredRoomState extends RoomStore {
   /** Who has typed into this room since its last persist. */
-  authors: Set<string>
-  /** Which of them typed most recently — the note's last editor, once written. */
+  pendingAuthors: Set<string>
+  /** Which of them typed most recently — the last editor, once written. */
   lastAuthor: string | null
   /** The debounced persist, and when the first edit it is holding was made. */
   persistTimer: NodeJS.Timeout | null
@@ -176,14 +302,17 @@ interface CollabSession {
   room: CollabRoom | null
   /** Frames that arrived before there was a room to hand them to. */
   pending: Uint8Array[]
+  pendingBytes: number
+  /** `accessEpoch` as the socket opened, which is before anybody looked at what it may do. */
+  accessEpoch: number
 }
 
 interface CollabRoom {
-  /** The page's id, or the note's behind {@link NOTE_ROOM_PREFIX}. What the relay addresses it by. */
+  /** What the relay addresses it by. See {@link roomIdOf}. */
   id: string
   target: RoomTarget
-  /** Set for a live note's room, and only for one. */
-  note: NoteRoomState | null
+  /** Set for a room that stores itself, and only for one. */
+  stored: StoredRoomState | null
   doc: Y.Doc
   awareness: awarenessProtocol.Awareness
   conns: Map<WebSocket, CollabConn>
@@ -191,6 +320,8 @@ interface CollabRoom {
   ready: Promise<void>
   /** Whether this room is still filling itself, i.e. has nothing worth handing to a peer yet. */
   provisional: boolean
+  /** At least how large the document is: everything it was sent, until it is measured again. */
+  bytes: number
 }
 
 interface SaveInfo {
@@ -202,10 +333,10 @@ interface SaveInfo {
 interface RelayEnvelope {
   /** Instance the message came from. */
   i: string
-  /** Room: a page id, or a note's id behind `NOTE_ROOM_PREFIX`. */
+  /** Room: a page id, or another kind's id behind its prefix. */
   r: string
   t: 'update' | 'awareness' | 'hello' | 'state' | 'resync' | 'saved' | 'deleted' | 'access' | 'base'
-  /** Payload: base64 for the binary kinds, JSON for `saved`, absent for `hello`. */
+  /** Payload: base64 for the binary kinds, JSON for `saved` and `base`, absent for `hello`. */
   p?: string
   /** Instance this is addressed to, when it is a reply rather than a broadcast. */
   to?: string
@@ -263,15 +394,121 @@ function roomIdOf(target: RoomTarget): string {
       return `${NOTE_ROOM_PREFIX}${target.id}`
     case 'base':
       return `${BASE_ROOM_PREFIX}${target.id}`
+    case 'dataRoom':
+      return `${DATA_ROOM_PREFIX}${target.id}`
+    case 'dataRoomFile':
+      return `${DATA_ROOM_FILE_PREFIX}${target.id}`
     default:
       return target.id
   }
 }
 
-/** A base message as the frame it travels to the browser in. */
-function baseFrame(message: unknown): Uint8Array {
+/** Whether a room holds no document at all: only presence, and what the server has to say. */
+function isNoticeRoom(target: RoomTarget): boolean {
+  return target.kind === 'base' || target.kind === 'dataRoom'
+}
+
+/** Where a live note keeps itself. */
+function noteStore(noteId: string): RoomStore {
+  return {
+    label: `live note ${noteId}`,
+    load: () => WIKI.models.liveNotes.loadState(noteId),
+    persist: ({ update, authors, lastAuthor, final }) =>
+      WIKI.models.liveNotes.persist({
+        id: noteId,
+        update,
+        authorIds: authors,
+        lastEditorId: lastAuthor,
+        final
+      })
+  }
+}
+
+/**
+ * An awareness update as a member with an identity may send it: their own identity written over the
+ * one it claims, and only states that are theirs — a client id already held by somebody else is left
+ * out, since sending one with a later clock is how a cursor would be taken over or made to vanish.
+ *
+ * And no more of them than a browser has: a state too large to be a cursor, a client id past the first
+ * few, or the removal of one that is not there is left out as well. Every id ever announced is
+ * remembered for as long as the room is open, and every state goes to everybody in it.
+ *
+ * Read and written by hand, in the format of `y-protocols/awareness`: its `modifyAwarenessUpdate`
+ * changes a state but cannot drop one, nor say whose it is.
+ */
+function stampAwareness(
+  awareness: awarenessProtocol.Awareness,
+  update: Uint8Array,
+  identity: RoomIdentity,
+  claimed: Set<number>
+): Uint8Array {
+  const decoder = decoding.createDecoder(update)
+  const kept: { clientId: number; clock: number; state: Record<string, any> | null }[] = []
+  const count = decoding.readVarUint(decoder)
+  for (let index = 0; index < count; index++) {
+    const clientId = decoding.readVarUint(decoder)
+    const clock = decoding.readVarUint(decoder)
+    const encoded = decoding.readVarString(decoder)
+    const current = awareness.getStates().get(clientId)
+    const owner = current?.user?.id
+    if (
+      encoded.length > MAX_AWARENESS_STATE_LENGTH ||
+      (owner !== undefined && owner !== identity.id)
+    ) {
+      continue
+    }
+    const state = JSON.parse(encoded)
+    if (state === null) {
+      if (current) {
+        kept.push({ clientId, clock, state })
+      }
+      continue
+    }
+    if (!current && !claimed.has(clientId)) {
+      if (claimed.size >= MAX_AWARENESS_CLIENTS) {
+        continue
+      }
+      claimed.add(clientId)
+    }
+    // -> The colour ends up in a stylesheet in everybody else's browser, so only a colour gets through
+    const color = /^#[0-9a-f]{6}$/i.test(state.user?.color ?? '') ? state.user.color : null
+    kept.push({ clientId, clock, state: { ...state, user: { ...identity, color } } })
+  }
   const encoder = encoding.createEncoder()
-  encoding.writeVarUint(encoder, MESSAGE_BASE)
+  encoding.writeVarUint(encoder, kept.length)
+  for (const { clientId, clock, state } of kept) {
+    encoding.writeVarUint(encoder, clientId)
+    encoding.writeVarUint(encoder, clock)
+    encoding.writeVarString(encoder, JSON.stringify(state))
+  }
+  return encoding.toUint8Array(encoder)
+}
+
+/** Take a message out of a member's budget. False when there is not enough left for it. */
+function spend(budget: MemberBudget, bytes: number): boolean {
+  const now = Date.now()
+  const seconds = (now - budget.refilledAt) / 1000
+  budget.refilledAt = now
+  budget.bytes = Math.min(MEMBER_BURST.bytes, budget.bytes + seconds * MEMBER_RATE.bytes) - bytes
+  budget.messages =
+    Math.min(MEMBER_BURST.messages, budget.messages + seconds * MEMBER_RATE.messages) - 1
+  return budget.bytes >= 0 && budget.messages >= 0
+}
+
+/** What a relayed payload is bound to when it is encrypted: the room it is about. */
+function relayContext(roomId: string): string {
+  return `relay|${roomId}`
+}
+
+/** Whether a room is a data room's own, or one of its documents'. */
+function isDataRoomId(roomId: string): boolean {
+  return roomId.startsWith(DATA_ROOM_PREFIX) || roomId.startsWith(DATA_ROOM_FILE_PREFIX)
+}
+
+/** A server message as the frame it travels to the browser in. */
+function noticeFrame(message: unknown): Uint8Array {
+  const encoder = encoding.createEncoder()
+  encoding.writeVarUint(encoder, MESSAGE_NOTICE)
   encoding.writeVarString(encoder, JSON.stringify(message))
   return encoding.toUint8Array(encoder)
 }
@@ -335,6 +572,12 @@ export default {
   relaySeq: 0,
   peerPresence: { known: false, checkedAt: 0 },
   pingTimer: null as NodeJS.Timeout | null,
+  /**
+   * Goes up whenever somebody's access to a data room changes, here or on another instance. A socket
+   * is in no room while its rights are being looked up and the room is being set up, so closing the
+   * sockets that are in one would miss it: it compares this instead, on joining.
+   */
+  accessEpoch: 0,
 
   /** Open the relay connection. */
   async init(): Promise<void> {
@@ -349,6 +592,14 @@ export default {
             conn.terminate()
             continue
           }
+          // -> A data room or a pass that ran out: nobody changed anything, so nothing else closes it
+          if (state.validUntil && state.validUntil.getTime() <= Date.now()) {
+            conn.close(4409, 'Access has expired')
+            continue
+          }
+          if (state.isStillAllowed) {
+            void this.recheck(conn, state.isStillAllowed)
+          }
           state.alive = false
           try {
             conn.ping()
@@ -358,6 +609,18 @@ export default {
     }, PING_INTERVAL)
 
     WIKI.logger.info('Collaborative editing initialized successfully: [ OK ]')
+  },
+
+  /** Close a socket whose member could no longer open it, to be decided again. */
+  async recheck(conn: WebSocket, isStillAllowed: () => Promise<boolean>): Promise<void> {
+    try {
+      if (!(await isStillAllowed())) {
+        conn.close(4409, 'Access has changed')
+      }
+    } catch (err: any) {
+      // -> The database is away, and is asked again at the next keepalive
+      WIKI.logger.warn(`Could not check a collaboration socket again: ${err.message}`)
+    }
   },
 
   async shutdown(): Promise<void> {
@@ -370,17 +633,17 @@ export default {
     }
     this.partials.clear()
     /*
-      Live notes write themselves out before their sockets go: what a note's room holds past its last
+      Rooms that store themselves write out before their sockets go: what one holds past its last
       persist is otherwise only in the browsers, and those are about to be told to go elsewhere.
     */
     await Promise.all(
       [...this.rooms.values()]
-        .filter((room) => room.note)
-        .map((room) => this.persistNote(room, true))
+        .filter((room) => room.stored)
+        .map((room) => this.persistRoom(room, true))
     )
     for (const room of this.rooms.values()) {
-      if (room.note) {
-        this.cancelNoteTimers(room.note)
+      if (room.stored) {
+        this.cancelPersistTimers(room.stored)
       }
       for (const conn of room.conns.keys()) {
         conn.close(1001, 'Server is shutting down')
@@ -433,15 +696,31 @@ export default {
    * So the frames are collected here and replayed by {@link join} once there is a room to put them to.
    */
   capture(conn: WebSocket): CollabSession {
-    const session: CollabSession = { room: null, pending: [] }
+    const session: CollabSession = {
+      room: null,
+      pending: [],
+      pendingBytes: 0,
+      accessEpoch: this.accessEpoch
+    }
     conn.on('message', (data: unknown) => {
-      if (session.room) {
-        this.onMessage(session.room, conn, toBytes(data))
-      } else {
-        // -> Copied, not referenced: `toBytes` hands back a view into a buffer `ws` owns, which is
-        //    only good for the length of this event
-        session.pending.push(new Uint8Array(toBytes(data)))
+      // -> A socket that was refused, or told to come back, can go on sending until it is gone
+      if (conn.readyState !== conn.OPEN) {
+        return
       }
+      const message = toBytes(data)
+      if (session.room) {
+        this.onMessage(session.room, conn, message)
+        return
+      }
+      session.pendingBytes += message.byteLength
+      if (session.pendingBytes > MAX_PENDING_BYTES) {
+        session.pending = []
+        conn.terminate()
+        return
+      }
+      // -> Copied, not referenced: `toBytes` hands back a view into a buffer `ws` owns, which is
+      //    only good for the length of this event
+      session.pending.push(new Uint8Array(message))
     })
     conn.on('close', () => {
       if (session.room) {
@@ -482,13 +761,34 @@ export default {
       this.closeRoomIfEmpty(room)
       return
     }
+    // -> Nothing is awaited from here until the socket is in the room, so it is caught either way
+    if (target.dataRoomId && session.accessEpoch !== this.accessEpoch) {
+      conn.close(4409, 'Access to this data room has changed')
+      this.closeRoomIfEmpty(room)
+      return
+    }
+    if (target.dataRoomId) {
+      const open = this.socketsOf(target.dataRoomId, member)
+      if (open.person >= MAX_SOCKETS_PER_PERSON || open.pass >= MAX_SOCKETS_PER_PASS) {
+        conn.close(1013, 'Too many connections to this data room')
+        this.closeRoomIfEmpty(room)
+        return
+      }
+    }
 
     const state: CollabConn = {
       clients: new Set(),
+      claimed: new Set(),
       alive: true,
       userId: member.userId,
       readOnly: member.readOnly ?? false,
-      manager: member.manager ?? false
+      manager: member.manager ?? false,
+      author: member.author === undefined ? member.userId : member.author,
+      identity: member.identity ?? null,
+      validUntil: member.validUntil ?? null,
+      isStillAllowed: member.isStillAllowed ?? null,
+      budget: member.identity ? { ...MEMBER_BURST, refilledAt: Date.now() } : null,
+      passId: member.passId ?? null
     }
     room.conns.set(conn, state)
     conn.on('pong', () => {
@@ -496,10 +796,10 @@ export default {
     })
     session.room = room
 
-    // -> Sync step 1: what this room has, so the client can say what it is missing. A base has no
-    //    document to sync; it is told the room is ready instead, and asks for what it missed over REST
-    if (target.kind === 'base') {
-      this.send(conn, baseFrame({ t: 'joined' }))
+    // -> Sync step 1: what this room has, so the client can say what it is missing. A room with no
+    //    document to sync says it is ready instead, and the client asks for what it missed over REST
+    if (isNoticeRoom(target)) {
+      this.send(conn, noticeFrame({ t: 'joined' }))
     } else {
       const syncEncoder = encoding.createEncoder()
       encoding.writeVarUint(syncEncoder, MESSAGE_SYNC)
@@ -520,6 +820,10 @@ export default {
     }
 
     for (const message of session.pending) {
+      // -> One of them may have had the socket closed
+      if (conn.readyState !== conn.OPEN) {
+        break
+      }
       this.onMessage(room, conn, message)
     }
     session.pending = []
@@ -545,28 +849,29 @@ export default {
     //    room as a cursor nobody owns, and be relayed to every other instance as one.
     awareness.setLocalState(null)
 
+    const store = target.kind === 'note' ? noteStore(target.id) : target.store
     const room: CollabRoom = {
       id: roomId,
       target,
-      note:
-        target.kind === 'note'
-          ? {
-              noteId: target.id,
-              authors: new Set(),
-              lastAuthor: null,
-              persistTimer: null,
-              firstUnpersistedAt: null,
-              revisionTimer: null,
-              writing: Promise.resolve(),
-              dirty: false,
-              revisionDue: false
-            }
-          : null,
+      stored: store
+        ? {
+            ...store,
+            pendingAuthors: new Set(),
+            lastAuthor: null,
+            persistTimer: null,
+            firstUnpersistedAt: null,
+            revisionTimer: null,
+            writing: Promise.resolve(),
+            dirty: false,
+            revisionDue: false
+          }
+        : null,
       doc,
       awareness,
       conns: new Map(),
       ready: Promise.resolve(),
-      provisional: true
+      provisional: true,
+      bytes: 0
     }
     this.rooms.set(roomId, room)
 
@@ -578,19 +883,25 @@ export default {
       for (const conn of room.conns.keys()) {
         this.send(conn, message)
       }
-      if (origin !== RELAYED) {
-        this.relay({ r: room.id, t: 'update', p: Buffer.from(update).toString('base64') })
+      if (origin === RELAYED) {
+        // -> What is typed here is counted as it comes in, in `onMessage`
+        room.bytes += update.byteLength
+      } else {
+        this.relay(
+          { r: room.id, t: 'update', p: Buffer.from(update).toString('base64') },
+          room.target.relayKey
+        )
         /*
-          A note writes back what was typed into it HERE. An update relayed from another instance is
-          that instance's to write, and the room's own starting state is what was just read.
+          A stored room writes back what was typed into it HERE. An update relayed from another
+          instance is that instance's to write, and the room's own starting state is what was just read.
         */
-        if (room.note) {
-          const author = room.conns.get(origin as WebSocket)?.userId
+        if (room.stored) {
+          const author = room.conns.get(origin as WebSocket)?.author
           if (author) {
-            room.note.authors.add(author)
-            room.note.lastAuthor = author
+            room.stored.pendingAuthors.add(author)
+            room.stored.lastAuthor = author
           }
-          this.scheduleNotePersist(room)
+          this.schedulePersist(room)
         }
       }
     })
@@ -632,11 +943,11 @@ export default {
           this.send(conn, message)
         }
         if (origin !== RELAYED) {
-          this.relay({
-            r: room.id,
-            t: 'awareness',
-            p: Buffer.from(update).toString('base64')
-          })
+          // -> The key is handed over, since a room being closed is out of the map before its sockets are
+          this.relay(
+            { r: room.id, t: 'awareness', p: Buffer.from(update).toString('base64') },
+            room.target.relayKey
+          )
         }
       }
     )
@@ -651,20 +962,20 @@ export default {
    * already has this page open, and the stored page if not.
    */
   async initRoom(room: CollabRoom): Promise<void> {
-    // -> A base's room holds nothing to start from: the database is where a base is
-    if (room.target.kind === 'base') {
+    // -> Nothing to start from: what the room is about is in the database
+    if (isNoticeRoom(room.target)) {
       room.provisional = false
       return
     }
     try {
       /*
-        A note starts from what it stored, peer or no peer. Unlike a seed, the stored state is the same
-        document every room of this note has ever held — so merging it under a peer's copy adds nothing
+        A stored room starts from what it stored, peer or no peer. Unlike a seed, that is the same
+        document every room of this note or file has ever held — so merging it under a peer's copy adds nothing
         that copy is missing and duplicates nothing it has, and covers a peer that is behind the
         database because the instance that wrote it last has since gone.
       */
-      if (room.note) {
-        const stored = await WIKI.models.liveNotes.loadState(room.note.noteId)
+      if (room.stored) {
+        const stored = await room.stored.load()
         if (stored) {
           Y.applyUpdate(room.doc, stored, RELAYED)
         }
@@ -672,7 +983,7 @@ export default {
       const fromPeer = (await this.hasPeers()) ? await this.peerState(room.id) : null
       if (fromPeer) {
         Y.applyUpdate(room.doc, fromPeer, RELAYED)
-      } else if (!room.note) {
+      } else if (!room.stored) {
         const page = await WIKI.models.pages.getPage({
           siteId: room.target.siteId,
           id: room.target.id,
@@ -707,12 +1018,18 @@ export default {
   },
 
   onMessage(room: CollabRoom, conn: WebSocket, message: Uint8Array): void {
+    const budget = room.conns.get(conn)?.budget
+    if (budget && !spend(budget, message.byteLength)) {
+      // -> Not one of ours, so the browser comes back by itself after a while
+      conn.close(1013, 'Too many messages')
+      return
+    }
     try {
       const decoder = decoding.createDecoder(message)
       const encoder = encoding.createEncoder()
       switch (decoding.readVarUint(decoder)) {
         case MESSAGE_SYNC: {
-          if (room.target.kind === 'base') {
+          if (isNoticeRoom(room.target)) {
             break
           }
           encoding.writeVarUint(encoder, MESSAGE_SYNC)
@@ -721,6 +1038,10 @@ export default {
             if (decoding.readVarUint(decoder) === syncProtocol.messageYjsSyncStep1) {
               syncProtocol.readSyncStep1(decoder, encoder, room.doc)
             }
+          } else if (!this.hasSpaceFor(room, message)) {
+            // -> Closed rather than ignored: every later edit of theirs builds on the one left out
+            conn.close(4413, 'This document is too large')
+            return
           } else {
             // -> The socket is the origin, which is how the awareness bookkeeping above knows whose
             //    cursors an update carries
@@ -736,9 +1057,16 @@ export default {
           if (room.target.kind === 'base' && !room.conns.get(conn)?.userId) {
             break
           }
+          const update = decoding.readVarUint8Array(decoder)
+          const state = room.conns.get(conn)
+          if (state?.identity && update.byteLength > MAX_AWARENESS_BYTES) {
+            break
+          }
           awarenessProtocol.applyAwarenessUpdate(
             room.awareness,
-            decoding.readVarUint8Array(decoder),
+            state?.identity
+              ? stampAwareness(room.awareness, update, state.identity, state.claimed)
+              : update,
             conn
           )
           break
@@ -749,6 +1077,24 @@ export default {
         `Failed to handle a collaboration message in room ${room.id}: ${err.message}`
       )
     }
+  },
+
+  /**
+   * Whether a room's document may take one more message, which is counted if so.
+   *
+   * What it was sent adds up to more than it is, so it is measured once that passes the limit. It has
+   * to come out well below, or a document kept just under its limit would be measured at every key.
+   */
+  hasSpaceFor(room: CollabRoom, message: Uint8Array): boolean {
+    const { maxBytes } = room.target
+    if (maxBytes && room.bytes + message.byteLength > maxBytes) {
+      room.bytes = Y.encodeStateAsUpdate(room.doc).byteLength
+      if (room.bytes + message.byteLength > maxBytes * 0.95) {
+        return false
+      }
+    }
+    room.bytes += message.byteLength
+    return true
   },
 
   onClose(room: CollabRoom, conn: WebSocket): void {
@@ -773,23 +1119,23 @@ export default {
    * Peers are not told. A room elsewhere is a replica in its own right whose participants are still
    * editing; this instance simply asks for their state again next time someone here opens the page.
    *
-   * A live note's room is the exception to "immediately": it writes itself out first — see
-   * {@link closeNoteRoom}.
+   * A room that stores itself is the exception to "immediately": it writes itself out first — see
+   * {@link closeStoredRoom}.
    */
   closeRoomIfEmpty(room: CollabRoom): void {
     if (room.conns.size > 0 || this.rooms.get(room.id) !== room) {
       return
     }
-    if (room.note) {
-      void this.closeNoteRoom(room)
+    if (room.stored) {
+      void this.closeStoredRoom(room)
       return
     }
     this.dropRoom(room)
   },
 
   dropRoom(room: CollabRoom): void {
-    if (room.note) {
-      this.cancelNoteTimers(room.note)
+    if (room.stored) {
+      this.cancelPersistTimers(room.stored)
     }
     this.rooms.delete(room.id)
     room.awareness.destroy()
@@ -797,19 +1143,19 @@ export default {
   },
 
   // ----------------------------------------
-  // Live notes
+  // Rooms that store themselves
   // ----------------------------------------
 
   /**
-   * Close a note's room once what it holds is stored.
+   * Close a room once what it holds is stored.
    *
-   * The room stays in the map while the last write is in flight, so that somebody opening the note in
+   * It stays in the map while the last write is in flight, so that somebody opening the same thing in
    * that moment joins the room holding the latest text rather than a new one built from a database
    * that does not have it yet — and if anybody did, the room is theirs and stays.
    */
-  async closeNoteRoom(room: CollabRoom): Promise<void> {
-    this.cancelNoteTimers(room.note!)
-    await this.persistNote(room, true)
+  async closeStoredRoom(room: CollabRoom): Promise<void> {
+    this.cancelPersistTimers(room.stored!)
+    await this.persistRoom(room, true)
     if (room.conns.size > 0 || this.rooms.get(room.id) !== room) {
       return
     }
@@ -817,29 +1163,30 @@ export default {
   },
 
   /**
-   * Arrange for a note to be written: {@link NOTE_PERSIST_DELAY} after this edit, unless edits have
-   * been arriving for long enough that {@link NOTE_PERSIST_MAX_WAIT} comes first.
+   * Arrange for a room to be written: {@link PERSIST_DELAY} after this edit, unless edits have been
+   * arriving for long enough that {@link PERSIST_MAX_WAIT} comes first.
    */
-  scheduleNotePersist(room: CollabRoom): void {
-    const note = room.note!
-    note.dirty = true
+  schedulePersist(room: CollabRoom): void {
+    const stored = room.stored!
+    stored.dirty = true
     const now = Date.now()
-    note.firstUnpersistedAt ??= now
-    if (note.persistTimer) {
-      clearTimeout(note.persistTimer)
+    stored.firstUnpersistedAt ??= now
+    if (stored.persistTimer) {
+      clearTimeout(stored.persistTimer)
     }
     const wait = Math.min(
-      NOTE_PERSIST_DELAY,
-      Math.max(0, note.firstUnpersistedAt + NOTE_PERSIST_MAX_WAIT - now)
+      PERSIST_DELAY,
+      Math.max(0, stored.firstUnpersistedAt + PERSIST_MAX_WAIT - now)
     )
-    note.persistTimer = setTimeout(() => {
-      note.persistTimer = null
-      void this.persistNote(room)
+    stored.persistTimer = setTimeout(() => {
+      stored.persistTimer = null
+      void this.persistRoom(room)
     }, wait)
   },
 
   /**
-   * Write a note's room into the note — see `liveNotes.persist` for what that does with it.
+   * Write a room into its store — see `liveNotes.persist` and `dataRooms.persistDocument` for what
+   * each does with it.
    *
    * Writes are chained, one at a time per room: two in flight would each read the stored state before
    * the other wrote it. A write with nothing to do is skipped, which is most of what a room that only
@@ -847,43 +1194,42 @@ export default {
    *
    * @param final The room is closing, so a revision is taken now if anything changed since the last.
    */
-  persistNote(room: CollabRoom, final = false): Promise<void> {
-    const note = room.note
-    if (!note) {
+  persistRoom(room: CollabRoom, final = false): Promise<void> {
+    const stored = room.stored
+    if (!stored) {
       return Promise.resolve()
     }
-    if (note.persistTimer) {
-      clearTimeout(note.persistTimer)
-      note.persistTimer = null
+    if (stored.persistTimer) {
+      clearTimeout(stored.persistTimer)
+      stored.persistTimer = null
     }
-    note.firstUnpersistedAt = null
-    note.writing = note.writing.then(async () => {
-      if (!note.dirty && !note.revisionDue) {
+    stored.firstUnpersistedAt = null
+    stored.writing = stored.writing.then(async () => {
+      if (!stored.dirty && !stored.revisionDue) {
         return
       }
-      const authorIds = [...note.authors]
-      const lastEditorId = note.lastAuthor
-      note.authors.clear()
-      note.lastAuthor = null
-      note.dirty = false
+      const authors = [...stored.pendingAuthors]
+      const lastAuthor = stored.lastAuthor
+      stored.pendingAuthors.clear()
+      stored.lastAuthor = null
+      stored.dirty = false
       try {
-        const { revisionDueAt } = await WIKI.models.liveNotes.persist({
-          id: note.noteId,
+        const { revisionDueAt } = await stored.persist({
           update: Y.encodeStateAsUpdate(room.doc),
-          authorIds,
-          lastEditorId,
+          authors,
+          lastAuthor,
           final
         })
-        if (note.revisionTimer) {
-          clearTimeout(note.revisionTimer)
-          note.revisionTimer = null
+        if (stored.revisionTimer) {
+          clearTimeout(stored.revisionTimer)
+          stored.revisionTimer = null
         }
-        note.revisionDue = revisionDueAt !== null
+        stored.revisionDue = revisionDueAt !== null
         if (revisionDueAt !== null && !final) {
-          note.revisionTimer = setTimeout(
+          stored.revisionTimer = setTimeout(
             () => {
-              note.revisionTimer = null
-              void this.persistNote(room)
+              stored.revisionTimer = null
+              void this.persistRoom(room)
             },
             Math.max(0, revisionDueAt - Date.now())
           )
@@ -894,29 +1240,69 @@ export default {
           of who typed it. Not retried on a timer of its own — the next edit schedules one, and the
           room closing makes a final attempt.
         */
-        for (const authorId of authorIds) {
-          note.authors.add(authorId)
+        for (const author of authors) {
+          stored.pendingAuthors.add(author)
         }
         // -> Unless somebody has typed since, in which case they are the last editor now
-        note.lastAuthor ??= lastEditorId
-        note.dirty = true
-        WIKI.logger.warn(`Failed to store live note ${note.noteId}: ${err.message}`)
+        stored.lastAuthor ??= lastAuthor
+        stored.dirty = true
+        WIKI.logger.warn(`Failed to store ${stored.label}: ${err.message}`)
       }
     })
-    return note.writing
+    return stored.writing
   },
+
+  cancelPersistTimers(stored: StoredRoomState): void {
+    if (stored.persistTimer) {
+      clearTimeout(stored.persistTimer)
+      stored.persistTimer = null
+    }
+    if (stored.revisionTimer) {
+      clearTimeout(stored.revisionTimer)
+      stored.revisionTimer = null
+    }
+  },
+
+  /**
+   * Drop a room whose note or file is gone, WITHOUT the write closing one normally ends with -- there
+   * is nothing left to write to -- and close its sockets.
+   */
+  dropDeletedRoom(roomId: string, reason: string): void {
+    const room = this.rooms.get(roomId)
+    if (!room?.stored) {
+      return
+    }
+    const stored = room.stored
+    this.cancelPersistTimers(stored)
+    // -> A write still queued finds nothing to do; one already under way finds no row, and stops
+    stored.dirty = false
+    stored.revisionDue = false
+    // -> Out of the map first, so the closes below do not go looking for it to close it again
+    this.rooms.delete(roomId)
+    for (const conn of room.conns.keys()) {
+      conn.close(4404, reason)
+    }
+    // -> Not destroyed from under a write that is still reading it
+    void stored.writing.finally(() => {
+      room.awareness.destroy()
+      room.doc.destroy()
+    })
+  },
+
+  // ----------------------------------------
+  // Live notes
+  // ----------------------------------------
 
   /**
    * A note was deleted: close its room here and on every other instance.
    *
-   * The room is dropped WITHOUT the write closing a room normally ends with -- there is no note left to
-   * write to -- and its sockets are closed with 4404, which the browser hands to the page as final (see
+   * The room's sockets are closed with 4404, which the browser hands to the page as final (see
    * `connection-close` in `composables/collab.js`): the note view asks for the note again, and finds
    * it gone.
    */
   noteDeleted(noteId: string): void {
     const roomId = `${NOTE_ROOM_PREFIX}${noteId}`
-    this.dropDeletedNote(roomId)
+    this.dropDeletedRoom(roomId, 'This note has been deleted')
     this.relay({ r: roomId, t: 'deleted' })
   },
 
@@ -935,7 +1321,7 @@ export default {
 
   disconnectNonManagers(roomId: string): void {
     const room = this.rooms.get(roomId)
-    if (!room?.note) {
+    if (room?.target.kind !== 'note') {
       return
     }
     for (const [conn, state] of room.conns) {
@@ -943,28 +1329,6 @@ export default {
         conn.close(4409, 'Access to this note has changed')
       }
     }
-  },
-
-  dropDeletedNote(roomId: string): void {
-    const room = this.rooms.get(roomId)
-    if (!room?.note) {
-      return
-    }
-    const note = room.note
-    this.cancelNoteTimers(note)
-    // -> A write still queued finds nothing to do; one already under way finds no row, and stops
-    note.dirty = false
-    note.revisionDue = false
-    // -> Out of the map first, so the closes below do not go looking for it to close it again
-    this.rooms.delete(roomId)
-    for (const conn of room.conns.keys()) {
-      conn.close(4404, 'This note has been deleted')
-    }
-    // -> Not destroyed from under a write that is still reading it
-    void note.writing.finally(() => {
-      room.awareness.destroy()
-      room.doc.destroy()
-    })
   },
 
   // ----------------------------------------
@@ -999,7 +1363,7 @@ export default {
   /** A base's page went to the recycle bin: everybody in its room is told, and let go. */
   baseDeleted(baseId: string): void {
     const roomId = `${BASE_ROOM_PREFIX}${baseId}`
-    this.closeBaseRoom(roomId, 4404, 'This base has been deleted')
+    this.closeNoticeRoom(roomId, 4404, 'This base has been deleted')
     this.relay({ r: roomId, t: 'deleted' })
   },
 
@@ -1007,7 +1371,7 @@ export default {
     const roomId = `${BASE_ROOM_PREFIX}${baseId}`
     const room = this.rooms.get(roomId)
     if (room) {
-      this.sendToRoom(room, baseFrame(message))
+      this.sendToRoom(room, noticeFrame(message))
     }
     this.relay({ r: roomId, t: 'base', p: JSON.stringify(message) })
   },
@@ -1018,7 +1382,7 @@ export default {
     }
   },
 
-  closeBaseRoom(roomId: string, code: number, reason: string): void {
+  closeNoticeRoom(roomId: string, code: number, reason: string): void {
     const room = this.rooms.get(roomId)
     if (!room) {
       return
@@ -1031,14 +1395,102 @@ export default {
     room.doc.destroy()
   },
 
-  cancelNoteTimers(note: NoteRoomState): void {
-    if (note.persistTimer) {
-      clearTimeout(note.persistTimer)
-      note.persistTimer = null
+  // ----------------------------------------
+  // Data rooms
+  // ----------------------------------------
+
+  /**
+   * Something about a data room changed: its files, its name, its expiry. Everybody in it reads it
+   * again. The notice says no more than that, so it needs no key and gives nothing away.
+   */
+  dataRoomChanged(dataRoomId: string): void {
+    const roomId = `${DATA_ROOM_PREFIX}${dataRoomId}`
+    const room = this.rooms.get(roomId)
+    if (room) {
+      this.sendToRoom(room, noticeFrame({ t: 'changed' }))
     }
-    if (note.revisionTimer) {
-      clearTimeout(note.revisionTimer)
-      note.revisionTimer = null
+    this.relay({ r: roomId, t: 'base', p: JSON.stringify({ t: 'changed' }) })
+  },
+
+  /** Who may enter a data room, or until when, changed: every socket is closed, to be decided again. */
+  dataRoomAccessChanged(dataRoomId: string): void {
+    const roomId = `${DATA_ROOM_PREFIX}${dataRoomId}`
+    this.disconnectDataRoom(dataRoomId)
+    this.relay({ r: roomId, t: 'access' })
+  },
+
+  /** A data room was deleted: everybody in it, and in any of its documents, is told and let go. */
+  dataRoomDeleted(dataRoomId: string): void {
+    this.dropDataRoom(dataRoomId)
+    this.relay({ r: `${DATA_ROOM_PREFIX}${dataRoomId}`, t: 'deleted' })
+  },
+
+  /** One document of a data room was deleted. */
+  dataRoomFileDeleted(fileId: string): void {
+    const roomId = `${DATA_ROOM_FILE_PREFIX}${fileId}`
+    this.dropDeletedRoom(roomId, 'This file has been deleted')
+    this.relay({ r: roomId, t: 'deleted' })
+  },
+
+  /**
+   * A document was changed by the server rather than in an editor, and is stored already. Applied to
+   * the room holding it here, if there is one, and to those on the other instances either way.
+   */
+  dataRoomDocumentEdited(fileId: string, update: Uint8Array, relayKey: Buffer): void {
+    const roomId = `${DATA_ROOM_FILE_PREFIX}${fileId}`
+    const room = this.rooms.get(roomId)
+    if (room) {
+      // -> As if relayed, since there is nothing left to store or to pass on but by the line below
+      Y.applyUpdate(room.doc, update, RELAYED)
+    }
+    this.relay({ r: roomId, t: 'update', p: Buffer.from(update).toString('base64') }, relayKey)
+  },
+
+  /** Store what has been typed into a document here and not written yet, so that a reader finds it. */
+  async flushDataRoomFile(fileId: string): Promise<void> {
+    const room = this.rooms.get(`${DATA_ROOM_FILE_PREFIX}${fileId}`)
+    if (room) {
+      await this.persistRoom(room)
+    }
+  },
+
+  /** The rooms of a data room that are open here: its own, and one per open document. */
+  roomsOfDataRoom(dataRoomId: string): CollabRoom[] {
+    return [...this.rooms.values()].filter((room) => room.target.dataRoomId === dataRoomId)
+  },
+
+  /**
+   * How many sockets are open on a data room and its documents, on this instance: a person's own, and
+   * those of everybody who came in by the link they did. None for the latter where they are a member.
+   */
+  socketsOf(
+    dataRoomId: string,
+    { identity, passId }: RoomMember
+  ): { person: number; pass: number } {
+    const open = this.roomsOfDataRoom(dataRoomId).flatMap((room) => [...room.conns.values()])
+    return {
+      person: open.filter((state) => state.identity?.id === identity?.id).length,
+      pass: passId ? open.filter((state) => state.passId === passId).length : 0
+    }
+  },
+
+  disconnectDataRoom(dataRoomId: string): void {
+    this.accessEpoch++
+    for (const room of this.roomsOfDataRoom(dataRoomId)) {
+      for (const conn of room.conns.keys()) {
+        conn.close(4409, 'Access to this data room has changed')
+      }
+    }
+  },
+
+  dropDataRoom(dataRoomId: string): void {
+    this.accessEpoch++
+    for (const room of this.roomsOfDataRoom(dataRoomId)) {
+      if (room.stored) {
+        this.dropDeletedRoom(room.id, 'This data room has been deleted')
+      } else {
+        this.closeNoticeRoom(room.id, 4404, 'This data room has been deleted')
+      }
     }
   },
 
@@ -1066,14 +1518,30 @@ export default {
   // Relay
   // ----------------------------------------
 
-  /** Publish a message to the other instances, split into chunks postgres will accept. */
-  relay(message: Omit<RelayEnvelope, 'i'>): void {
+  /**
+   * Publish a message to the other instances, split into chunks postgres will accept.
+   *
+   * @param relayKey What to encrypt the payload with, where it has to be. The room's own by default
+   */
+  relay(message: Omit<RelayEnvelope, 'i'>, relayKey?: Buffer): void {
     // -> Not queued for later while the connection is being replaced: an update is worthless a second
     //    after it was made, and `resyncRooms` carries over what was missed as one state per room
     if (!channel.connected) {
       return
     }
     const envelope: RelayEnvelope = { ...message, i: WIKI.INSTANCE_ID }
+    const sealKey = relayKey ?? this.rooms.get(message.r)?.target.relayKey
+    if (!sealKey && envelope.p && envelope.t !== 'base' && isDataRoomId(envelope.r)) {
+      // -> Never sent in the clear, regardless of how it came to be without its key
+      return
+    }
+    if (sealKey && envelope.p && envelope.t !== 'base') {
+      envelope.p = sealBlob(
+        sealKey,
+        Buffer.from(envelope.p, 'base64'),
+        relayContext(envelope.r)
+      ).toString('base64')
+    }
     const payload = envelope.p
     if (!payload || payload.length <= RELAY_CHUNK_SIZE) {
       this.publish(envelope)
@@ -1114,8 +1582,9 @@ export default {
    */
   resyncRooms(): void {
     for (const room of this.rooms.values()) {
-      // -> A base's clients notice the gap themselves, by `seq`, and ask for what they missed
-      if (room.provisional || room.target.kind === 'base') {
+      // -> A base's clients notice the gap themselves, by `seq`, and ask for what they missed. A data
+      //    room's own has no document either
+      if (room.provisional || isNoticeRoom(room.target)) {
         continue
       }
       this.relay({
@@ -1139,6 +1608,24 @@ export default {
         return
       }
       envelope.p = assembled
+    }
+    /*
+      What a data room relays is encrypted, and only an instance with the same room open can read it or
+      has any use for it. The prefix decides rather than whether a key is there, so that a payload in
+      the clear is never taken for one of a data room's.
+    */
+    if (isDataRoomId(envelope.r)) {
+      if (envelope.p && envelope.t !== 'base') {
+        const relayKey = this.rooms.get(envelope.r)?.target.relayKey
+        if (!relayKey) {
+          return
+        }
+        envelope.p = openBlob(
+          relayKey,
+          Buffer.from(envelope.p, 'base64'),
+          relayContext(envelope.r)
+        ).toString('base64')
+      }
     }
     switch (envelope.t) {
       case 'hello': {
@@ -1205,21 +1692,29 @@ export default {
       }
       case 'deleted': {
         if (envelope.r.startsWith(BASE_ROOM_PREFIX)) {
-          this.closeBaseRoom(envelope.r, 4404, 'This base has been deleted')
+          this.closeNoticeRoom(envelope.r, 4404, 'This base has been deleted')
+        } else if (envelope.r.startsWith(DATA_ROOM_PREFIX)) {
+          this.dropDataRoom(envelope.r.slice(DATA_ROOM_PREFIX.length))
+        } else if (envelope.r.startsWith(DATA_ROOM_FILE_PREFIX)) {
+          this.dropDeletedRoom(envelope.r, 'This file has been deleted')
         } else {
-          this.dropDeletedNote(envelope.r)
+          this.dropDeletedRoom(envelope.r, 'This note has been deleted')
         }
         break
       }
       case 'base': {
         const room = this.rooms.get(envelope.r)
         if (room && envelope.p) {
-          this.sendToRoom(room, baseFrame(JSON.parse(envelope.p)))
+          this.sendToRoom(room, noticeFrame(JSON.parse(envelope.p)))
         }
         break
       }
       case 'access': {
-        this.disconnectNonManagers(envelope.r)
+        if (envelope.r.startsWith(DATA_ROOM_PREFIX)) {
+          this.disconnectDataRoom(envelope.r.slice(DATA_ROOM_PREFIX.length))
+        } else {
+          this.disconnectNonManagers(envelope.r)
+        }
         break
       }
       case 'saved': {

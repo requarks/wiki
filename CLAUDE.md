@@ -67,7 +67,8 @@ before working in an area — and add to it there, not here:
 - **Per subsystem** — `.claude/rules/*.md`, each loaded when a file matching its `paths:` is read:
   `storage` (storage targets, delivery, the git sync), `comments`, `app-shell-seo`,
   `distributing-blocks` (the `.wkblock` package), `emails`, `excalidraw`, `analytics`,
-  `live-notes`, `bases` (a base: tables edited live, the commit path, `@backend/records`),
+  `live-notes`, `data-rooms` (`/p/<key>`: private, encrypted, temporary rooms, kept apart from
+  everything else in the wiki), `bases` (a base: tables edited live, the commit path, `@backend/records`),
   `audit-log`, `notifications`, `mcp`, `page-lifecycle`, `page-templates`, `glossary`,
   `feedback-boards`, `metrics`, `icons`, `page-paths` (path segments, the ltree encoding),
   `personal-access-tokens` (`config.scope`, `requestUser(req)`), `content-fixes` (Check and Fix
@@ -222,7 +223,8 @@ any permission you touch.
 list as it stands — the one offered by the group editor
 (`GroupEditOverlay.vue`). They live on a group's `permissions` column, are flattened onto
 `req.session.permissions` at login (`models/users.ts` → `updateSession`), and are what the per-route
-`config.permissions` hook checks. `manage:system` bypasses every check everywhere.
+`config.permissions` hook checks. `manage:system` bypasses every check everywhere, but for entering a [data
+room](.claude/rules/data-rooms.md).
 
 **Five of them are ELEVATED ADMIN PERMISSIONS**: `write:users`, `manage:users`, `write:groups`,
 `manage:groups` and `manage:system`. `ELEVATED_PERMISSIONS` in `models/groups.ts` is the list that
@@ -312,7 +314,7 @@ that is already on it needs no permission from anybody.
 `review:pages`, `manage:pages`, `delete:pages`, `write:styles`, `write:scripts`, `read:source`,
 `read:history`, `read:assets`, `write:assets`, `manage:assets`, `read:comments`, `write:comments`,
 `manage:comments`, `manage:navigation`, `read:glossary`, `manage:glossary`, `read:notes`, `write:notes`,
-`write:feedback` (`PAGE_PERMISSIONS` in `models/groups.ts`). A group grants them through **rules**:
+`write:datarooms`, `write:feedback` (`PAGE_PERMISSIONS` in `models/groups.ts`). A group grants them through **rules**:
 each rule names some of them (`roles`) plus how it addresses pages (`match` + `path`, or tags) and
 what it does with them (`mode`: ALLOW / DENY / FORCEALLOW). Nothing is granted by default, and when
 several rules match, the most specific one wins — `helpers/pageRules.ts` documents the ordering.
@@ -357,6 +359,10 @@ Consequences worth knowing:
   can open a shared note and only administrators can start one. The guests group may be granted
   `read:notes` (it is in `GUEST_ROLES`, not in the seeded DENY rule) and never `write:notes`, which
   `permissionsFor` refuses to a requester with no account regardless of what the rules say.
+- **`write:datarooms` is asked the same way**, in the site's primary locale, and is only about CREATING a data
+  room (`dataRooms.mayCreate`). No group is seeded with it, and a guest never holds it. Who may enter a
+  room is the room's own list, and there **`manage:system` bypasses nothing**: an administrator can list
+  and delete rooms, and open only those they were added to. See [Data rooms](.claude/rules/data-rooms.md).
 - **Everything on a feedback board is ruled as the board**, all or nothing: every page permission on
   anything at or under a board's path — its ideas, and whatever older data left there before a
   board's folder was held to ideas alone (see [Feedback boards](.claude/rules/feedback-boards.md)) — is

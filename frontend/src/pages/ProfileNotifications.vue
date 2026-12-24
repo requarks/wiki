@@ -127,7 +127,8 @@ const CATEGORY_ICONS = {
   mention: 'contact',
   reviewRequested: 'todo-list',
   pageCreated: 'new-document',
-  pageDeleted: 'trash'
+  pageDeleted: 'trash',
+  dataRoomExpiry: 'timer'
 }
 
 // COMPOSABLES

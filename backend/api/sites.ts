@@ -24,6 +24,7 @@ const SITE_CONFIG_KEYS = [
   'banner',
   'maintenance',
   'cookieConsent',
+  'dataRooms',
   'pageExtensions',
   'colorizeBrokenLinks',
   'logoText',
@@ -295,6 +296,12 @@ async function routes(app: FastifyInstance) {
       banner?: { isEnabled?: boolean; title?: string; content?: string }
       maintenance?: { mode?: MaintenanceMode; bypassGroups?: string[] }
       cookieConsent?: { isEnabled?: boolean; message?: string }
+      dataRooms?: {
+        defaultLifetimeDays?: number
+        maxLifetimeDays?: number
+        allowNeverExpire?: boolean
+        maxRoomSize?: number
+      }
       pageExtensions?: string[]
       colorizeBrokenLinks?: boolean
       logoText?: boolean
@@ -425,6 +432,9 @@ async function routes(app: FastifyInstance) {
             },
             authStrategies: {
               $ref: 'Site#/properties/authStrategies'
+            },
+            dataRooms: {
+              $ref: 'Site#/properties/dataRooms'
             },
             defaults: {
               $ref: 'Site#/properties/defaults'
@@ -578,6 +588,17 @@ async function routes(app: FastifyInstance) {
           throw new CustomError(
             'siteUpdateMaintenanceLockout',
             'Add one of your own groups to the maintenance bypass list first: otherwise this maintenance mode would also apply to you, and you could not turn it off again.'
+          )
+        }
+      }
+
+      // -> Against what the site ends up with once the patch is merged, like the locales above
+      if (req.body.dataRooms) {
+        const dataRooms = { ...site.config.dataRooms, ...req.body.dataRooms }
+        if (dataRooms.defaultLifetimeDays > dataRooms.maxLifetimeDays) {
+          throw new CustomError(
+            'siteUpdateDataRoomLifetime',
+            'The default lifetime of a data room cannot be longer than the longest allowed.'
           )
         }
       }

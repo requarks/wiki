@@ -2,6 +2,7 @@ import { toMerged } from 'es-toolkit/object'
 import { isPlainObject } from 'es-toolkit/predicate'
 import chalk from 'chalk'
 import cfgHelper from '../helpers/config.ts'
+import { loadSuppliedKeys } from './dataRoomKeys.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { load } from 'js-yaml'
@@ -110,6 +111,22 @@ export default {
         console.error(err.message)
         process.exit(1)
       }
+    }
+
+    // Load the Data Rooms keys, when they are supplied rather than kept in the database
+    if (process.env.DATA_ROOMS_KEY_FILE && !silent) {
+      console.info(chalk.blue('DATA_ROOMS_KEY_FILE is defined. Will use data room keys from file.'))
+    }
+    try {
+      await loadSuppliedKeys()
+    } catch (err: any) {
+      console.error(
+        chalk.red.bold(
+          '>>> Failed to read the Data Rooms keys using path defined in DATA_ROOMS_KEY_FILE env variable!'
+        )
+      )
+      console.error(err.message)
+      process.exit(1)
     }
 
     fileConfig = structuredClone(appconfig)

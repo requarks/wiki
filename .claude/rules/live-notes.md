@@ -24,7 +24,8 @@ paths:
 A markdown scratch document written together in real time at `/n/<key>` (HedgeDoc-style), by whoever
 holds the URL and may use notes on the site. `models/liveNotes.ts`, `api/liveNotes.ts`, the note room in
 `core/collab.ts`; on the frontend `pages/LiveNote.vue`, `stores/liveNote.js`, and `EditorMarkdown.vue`
-under its `noteKey` prop. The site switch is `features.liveNotes` (on by default), which also needs
+under its `noteKey` prop (what it does differently is the note source in `composables/markdownSource.js`; the
+Reader is `MarkdownReader.vue`, shared with [data rooms](data-rooms.md)). The site switch is `features.liveNotes` (on by default), which also needs
 `collaborativeEditing`.
 
 - **Two permissions bound everything else**: `read:notes` to open a note and follow it live, and

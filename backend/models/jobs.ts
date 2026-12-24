@@ -54,6 +54,9 @@ export const SYSTEM_SCHEDULE: SystemScheduleEntry[] = [
   // -> Hourly, off the hour: an OAuth code lives minutes and an unused client a day, so neither is
   //    in anybody's way for long
   { task: 'purgeOauth', cron: '50 * * * *' },
+  // -> Expired data rooms, and the day-old recovery copies of documents. A room is closed from the
+  //    minute it expires (`dataRooms.rightsFor`); this is what deletes it
+  { task: 'purgeExpiredDataRooms', cron: '5 * * * *' },
   // -> Hourly, off the hour: the cutoff is counted in days, so a session goes at most an hour after
   //    it could last have been used
   { task: 'purgeSessions', cron: '55 * * * *' },

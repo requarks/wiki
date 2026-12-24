@@ -83,6 +83,28 @@ const routes = [
     path: '/_notes',
     component: () => import('@/pages/LiveNoteHistory.vue')
   },
+  /*
+    A data room, and the file open in it. The key only says which room: who may enter is the server's to
+    answer, and the secret an external person's link carries is after the `#` -- see
+    `helpers/dataRoomSecret.js`. The pattern is `isDataRoomPath` in `helpers/pagePaths.js`: anything
+    else under `/p/` is a page.
+
+    `sensitive`, on the route and on its child, which is matched by itself: a route matches regardless
+    of case otherwise, and `/P/<key>` would open the room in a document the server sent as a page's,
+    with the site's own policy and analytics rather than the room's. The server and `isDataRoomPath`
+    both read the shape as it is written, and all three have to agree.
+  */
+  {
+    path: '/p/:roomKey([A-Za-z0-9]{32})/:fileId([0-9a-f-]{36})?',
+    sensitive: true,
+    component: () => import('@/layouts/DataRoomLayout.vue'),
+    children: [{ path: '', sensitive: true, component: () => import('@/pages/DataRoom.vue') }]
+  },
+  // -> The data rooms this account is in
+  {
+    path: '/_rooms',
+    component: () => import('@/pages/DataRoomList.vue')
+  },
   {
     path: '/_profile',
     component: () => import('@/layouts/ProfileLayout.vue'),

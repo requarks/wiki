@@ -66,7 +66,10 @@ export const AUDIT_ACTIONS = {
     'createLiveNote',
     'changeLiveNoteAccess',
     'addLiveNoteImage',
-    'deleteLiveNote'
+    'deleteLiveNote',
+    'createDataRoom',
+    'shareDataRoom',
+    'deleteDataRoom'
   ],
   asset: ['uploadAsset', 'updateAsset', 'resizeAsset', 'editAsset', 'deleteAsset'],
   comment: [
@@ -195,6 +198,7 @@ export const AUDIT_ACTIONS = {
     'sendWelcomeEmail',
     'deleteUser',
     'deleteUnboundUsers',
+    'rotateDataRoomsKey',
     'purgeLiveNoteSpam',
     'updateUserDefaults',
     'updateAuditConfig',

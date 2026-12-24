@@ -1,4 +1,6 @@
-import { durationToSeconds } from './common.ts'
+import { createHash } from 'node:crypto'
+
+import { CustomError, durationToSeconds } from './common.ts'
 import { requestUserId } from './requester.ts'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import type { RateLimitPolicy } from '../models/rateLimits.ts'
@@ -26,6 +28,39 @@ const RENDER_LIMIT: RateLimitPolicy = {
   max: 10,
   windowSeconds: 300,
   banSeconds: 300
+}
+
+/**
+ * The limit on trying passwords on one link of a data room, from anywhere, on top of the limit on each
+ * address.
+ *
+ * Sixty in a quarter of an hour lets a whole team in at once with the password they were sent, and
+ * leaves whoever guesses from a thousand addresses some five thousand tries a day. Reaching it shuts
+ * that link's password out for a while and nothing else.
+ */
+const DATA_ROOM_PASSWORD_LIMIT: RateLimitPolicy = {
+  max: 60,
+  windowSeconds: 900,
+  banSeconds: 900
+}
+
+/**
+ * What one person may change in a data room over its API, and how often they may ask for a change
+ * that has the server go through every document in it: renaming a file, restoring a recovery copy.
+ *
+ * Somebody in a room may be there to do harm (`.claude/rules/data-rooms.md`), and a socket is already
+ * held to a budget. Ten changes a second is somebody dropping a folder of small files on a fast
+ * connection, and nobody renames a file every two seconds for long.
+ */
+const DATA_ROOM_CHANGE_LIMIT: RateLimitPolicy = {
+  max: 600,
+  windowSeconds: 60,
+  banSeconds: 60
+}
+const DATA_ROOM_REWRITE_LIMIT: RateLimitPolicy = {
+  max: 30,
+  windowSeconds: 60,
+  banSeconds: 60
 }
 
 /**
@@ -82,6 +117,66 @@ export async function limitAuthAttempts(req: FastifyRequest, reply: FastifyReply
   reply.header('Retry-After', String(verdict.retryAfter))
   return reply.tooManyRequests(
     `Too many attempts. Try again in ${Math.ceil(verdict.retryAfter / 60)} minute(s).`
+  )
+}
+
+/**
+ * Refuse a password for a data room's link once too many have been tried on it, whoever tried them.
+ *
+ * A `preHandler`, since the password comes with the request for the link itself, which often has none.
+ * Counted for the secret as it was sent, right or wrong: whoever does not have the link cannot shut its
+ * password out, and being refused says nothing about it. Under a hash, since the secret is stored nowhere.
+ */
+export async function limitDataRoomPasswords(
+  req: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  if (
+    WIKI.config.security?.authRateLimitEnabled === false ||
+    (req.body as { password?: string }).password === undefined
+  ) {
+    return
+  }
+  const { siteId, key } = req.params as { siteId: string; key: string }
+  const { secret } = req.body as { secret: string }
+  const link = createHash('sha256').update(`${siteId}/${key}/${secret}`).digest('hex')
+  const verdict = await WIKI.models.rateLimits.consume(`dataRoom:${link}`, DATA_ROOM_PASSWORD_LIMIT)
+  if (verdict.allowed) {
+    return
+  }
+  reply.header('Retry-After', String(verdict.retryAfter))
+  return reply.tooManyRequests(
+    `Too many attempts. Try again in ${Math.ceil(verdict.retryAfter / 60)} minute(s).`
+  )
+}
+
+/**
+ * Count a change to a data room against whoever is making it, and refuse it once they have made too
+ * many: 429 `dataRoomTooManyChanges`, thrown. Called by the route once it knows who that is, which a
+ * hook of its own could not.
+ *
+ * @param who What the changes are counted for: a member, or the link somebody came in by. A link
+ *   rather than each person using it, since whoever holds one comes in as many people as they like.
+ * @param rewrites Whether the change goes through the room's documents, which has a limit of its own
+ */
+export async function limitDataRoomChanges(
+  reply: FastifyReply,
+  roomId: string,
+  who: string,
+  rewrites = false
+): Promise<void> {
+  const verdict = await WIKI.models.rateLimits.consume(
+    `dataRoom${rewrites ? 'Rewrite' : 'Change'}:${roomId}:${who}`,
+    rewrites ? DATA_ROOM_REWRITE_LIMIT : DATA_ROOM_CHANGE_LIMIT
+  )
+  if (verdict.allowed) {
+    return
+  }
+  reply.header('Retry-After', String(verdict.retryAfter))
+  throw new CustomError(
+    'dataRoomTooManyChanges',
+    `Too many changes at once. Try again in ${verdict.retryAfter} second(s).`,
+    429
   )
 }
 

@@ -13,7 +13,8 @@ export const NOTIFICATION_EVENT_KINDS = [
   'comment:new',
   'comment:edit',
   'feedback:status',
-  'page:lifecycle'
+  'page:lifecycle',
+  'dataroom:expiring'
 ] as const
 
 export type NotificationEventKind = (typeof NOTIFICATION_EVENT_KINDS)[number]
@@ -95,6 +96,8 @@ export interface NotificationEventData {
   /** `feedback:status`: where the idea was, and where it is now. */
   statusFrom?: string
   statusTo?: string
+  /** `dataroom:expiring`. The key is what its URL is made of, and opens nothing. Never its name. */
+  dataRoom?: { id: string; key: string }
 }
 
 /** An event as the fan-out reads it back out of the outbox. */

@@ -5,7 +5,7 @@
     the caller asks otherwise -- see `showAlone`.
   -->
   <div
-    v-if="collabStore.people.length > (props.showAlone ? 0 : 1)"
+    v-if="people.length > (props.showAlone ? 0 : 1)"
     class="collab-presence"
     role="group"
     :aria-label="t('editor.collab.participants')">
@@ -91,7 +91,7 @@ import { useCollabStore } from '@/stores/collab'
 /**
  * Who is editing this page right now, as a row of overlapping faces in the page header.
  *
- * Fed entirely by `stores/collab.js`, so it is empty whenever there is no session — which covers the
+ * Fed by `stores/collab.js` unless it is given `people`, so it is empty whenever there is no session — which covers the
  * site having the feature off, the editor being anything other than markdown, and an edit being
  * suggested rather than made.
  */
@@ -107,6 +107,14 @@ const props = defineProps({
   showAlone: {
     type: Boolean,
     default: false
+  },
+  /**
+   * Who to draw, where it is not whoever is in the document that is open: a data room shows everybody in
+   * the room. In the shape of the collab store's `people`, which is what is drawn otherwise.
+   */
+  people: {
+    type: Array,
+    default: null
   }
 })
 
@@ -137,8 +145,9 @@ const state = reactive({
  */
 const slotIds = computed(() => collabStore.shownIds)
 
-const self = computed(() => collabStore.people.find((person) => person.isSelf) ?? null)
-const others = computed(() => collabStore.people.filter((person) => !person.isSelf))
+const people = computed(() => props.people ?? collabStore.people)
+const self = computed(() => people.value.find((person) => person.isSelf) ?? null)
+const others = computed(() => people.value.filter((person) => !person.isSelf))
 
 /** The reader's own face is always first, so the others have what is left of the row. */
 const slotCount = computed(() => MAX_VISIBLE - (self.value ? 1 : 0))
@@ -245,11 +254,16 @@ function personLabel(person) {
 
 /**
  * Up to two letters, from the first and last word of the name — `Ada Lovelace` gives `AL`, and a
- * mononym gives its first letter. Falls back to a neutral glyph rather than an empty circle for an
+ * mononym gives its first letter. What is in brackets is about the person rather than their name, as
+ * `Dana (Acme)` in a data room. Falls back to a neutral glyph rather than an empty circle for an
  * account with no name on it.
  */
 function initials(name) {
-  const words = (name ?? '').trim().split(/\s+/).filter(Boolean)
+  const words = (name ?? '')
+    .replace(/\s\(.*$/, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
   if (words.length < 1) {
     return '?'
   }
@@ -336,8 +350,7 @@ function initials(name) {
     height: 22px;
     font-size: 0.6rem;
 
-    @at-root .body--light &,
-      .body--dark & {
+    @at-root .body--light &, .body--dark & {
       box-shadow: none;
     }
   }

@@ -31,6 +31,7 @@ import {
   isCategoryKey
 } from '../notifications/index.ts'
 import type { NotificationCategoryKey } from '../notifications/index.ts'
+import { dataRoomGroupKey } from '../notifications/categories/dataRoomExpiry.ts'
 import { clearReviewEntries } from '../notifications/categories/reviewRequested.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
 import { enqueueOnce } from '../notifications/queue.ts'
@@ -176,6 +177,7 @@ class Notifications {
    *
    * @param watchersOf For a page about to be deleted: capture its watchers into the event now,
    *                   because the watch rows go with the page
+   * @param recipients Who to tell, where only the caller knows
    */
   async emit(
     kind: NotificationEventKind,
@@ -183,12 +185,14 @@ class Notifications {
       siteId,
       actorId,
       data,
-      watchersOf
+      watchersOf,
+      recipients
     }: {
       siteId: string
       actorId: string | null
       data: Omit<NotificationEventData, 'page'> & { page?: EmittedPageSnapshot }
       watchersOf?: string
+      recipients?: string[]
     }
   ): Promise<void> {
     try {
@@ -226,6 +230,7 @@ class Notifications {
         siteId,
         actorId,
         data: data.page ? this.withLiveState(data, data.page.id) : data,
+        ...(recipients && { recipients }),
         // -> In the same statement, so the ids never pass through here
         ...(watchersOf && {
           recipients: sql`ARRAY(SELECT "userId" FROM "pageWatching" WHERE "pageId" = ${watchersOf})`
@@ -655,6 +660,18 @@ class Notifications {
    */
   async clearReviews(submissionIds: string[]): Promise<number> {
     return clearReviewEntries(submissionIds)
+  }
+
+  /** Take the notices about some data rooms out of every inbox, the rooms being gone. */
+  async deleteForDataRooms(roomIds: string[]): Promise<void> {
+    if (roomIds.length > 0) {
+      await WIKI.db.delete(notificationsTable).where(
+        inArray(
+          notificationsTable.groupKey,
+          roomIds.map((id) => dataRoomGroupKey(id))
+        )
+      )
+    }
   }
 
   /**

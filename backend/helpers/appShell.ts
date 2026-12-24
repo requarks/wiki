@@ -926,6 +926,28 @@ function themeInjections(siteId: string | undefined): { head: string; body: stri
 }
 
 /**
+ * The document a data room is served as, `/p/<key>`: the bare shell, saying nothing.
+ *
+ * The same for a room that exists, one that is gone and one the visitor is not in, since which of them
+ * it is may be told to nobody who is not in it. No name for a chat preview to pick up, no analytics tag
+ * — a session replay would record what is in the room — and none of the theme's HTML or CSS injections,
+ * which could just as well be one. The headers it is sent with are `security.dataRoomPolicy`.
+ */
+export function renderDataRoomShell(
+  req: FastifyRequest,
+  siteId: string | undefined,
+  shell: string
+): AppShellDocument {
+  return {
+    html: shell
+      .replace(/[ \t]*<title>[\s\S]*?<\/title>\n?/i, '')
+      .replace('</head>', () => '  <title>Data Room</title>\n  </head>'),
+    status: effectiveMaintenance(req, siteId) === 'restricted' ? 503 : 200,
+    robots: 'noindex, nofollow'
+  }
+}
+
+/**
  * The document to answer a request for the app shell with.
  *
  * Every request gets a head describing the page at its URL; which page that is, and what else travels

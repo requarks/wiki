@@ -37,7 +37,12 @@ import { runStartupChecks } from './core/startupChecks.ts'
 import { grantsScope, requiredScope } from './models/personalTokens.ts'
 import { SESSION_MAX_AGE_DAYS } from './models/sessions.ts'
 import { replayedKeyId } from './mcp/inject.ts'
-import { legacyPathRedirect, renderAppShell, shellWithNonce } from './helpers/appShell.ts'
+import {
+  legacyPathRedirect,
+  renderAppShell,
+  renderDataRoomShell,
+  shellWithNonce
+} from './helpers/appShell.ts'
 import {
   MAINTENANCE_HEADER,
   maintenanceRefusal,
@@ -46,6 +51,7 @@ import {
 import {
   isCanonicalUuid,
   isLocalRedirectPath,
+  isDataRoomUrl,
   isPageUrl,
   originOf,
   RESERVED_ROOT_FILES,
@@ -1079,12 +1085,17 @@ async function initHTTPServer() {
     }
 
     // -> The Content-Security-Policy and framing headers, and the nonce this document's scripts carry
-    const policy = await WIKI.models.security.documentPolicy(siteId)
+    const isDataRoom = isDataRoomUrl(urlPath)
+    const policy = isDataRoom
+      ? WIKI.models.security.dataRoomPolicy()
+      : await WIKI.models.security.documentPolicy(siteId)
     shell = shellWithNonce(shell, policy.nonce)
 
     let doc = { html: shell, status: 200, robots: null as string | null }
     try {
-      doc = await renderAppShell(req, siteId, shell, policy.nonce)
+      doc = isDataRoom
+        ? renderDataRoomShell(req, siteId, shell)
+        : await renderAppShell(req, siteId, shell, policy.nonce)
     } catch (err: any) {
       WIKI.logger.warn(
         `Cannot describe ${urlPath} for a client that will not render it: ${err.message}`

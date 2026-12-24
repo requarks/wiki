@@ -351,6 +351,7 @@ import { useBlockCompletions } from '@/composables/blockCompletions'
 import {
   bindCollabEditor,
   isCollabActive,
+  pageSession,
   startCollabSession,
   stopCollabSession
 } from '@/composables/collab'
@@ -1809,7 +1810,7 @@ onMounted(async () => {
       this cannot strand an author in a page they are unable to type in.
     */
     editor.updateOptions({ readOnly: true })
-    startCollabSession({ siteId: siteStore.id, pageId: pageStore.id })
+    startCollabSession(pageSession(siteStore.id, pageStore.id))
 
     /*
       Both handles are kept, and both are stopped by hand on the way out. A watcher created during

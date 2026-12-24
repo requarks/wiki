@@ -76,3 +76,14 @@ export function humanizeDuration(start, end) {
   // -> Something that took under a millisecond still has to render as something
   return parts.length > 0 ? durationListFormat.format(parts) : '0ms'
 }
+
+/**
+ * How long until something happens, in whole days for as long as there is one left: `in 31 days`, where
+ * `relativeDate` says `next month`. For a deadline, which the reader is to act before.
+ *
+ * @param {string} value An ISO instant.
+ */
+export function daysUntil(value) {
+  const days = Temporal.Now.instant().until(Temporal.Instant.from(value)).total('days')
+  return days < 1 ? relativeDate(value) : relativeTimeFormat.format(Math.round(days), 'day')
+}

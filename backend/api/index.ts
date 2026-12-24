@@ -55,6 +55,7 @@ async function routes(app: FastifyInstance) {
   app.register(import('./icons.ts'), { prefix: '/icons' })
   app.register(import('./import.ts'))
   app.register(import('./liveNotes.ts'))
+  app.register(import('./dataRooms.ts'))
   app.register(import('./locales.ts'), { prefix: '/locales' })
   app.register(import('./mail.ts'), { prefix: '/mail' })
   app.register(import('./mcp.ts'))
