@@ -537,6 +537,19 @@ class LiveNotes {
     return row ?? null
   }
 
+  /**
+   * A note's markdown as last persisted, for `/n/<key>/download`. Up to the room's persist interval
+   * behind what is on screen while somebody is typing, and the same answer on every instance.
+   */
+  async contentOf(id: string): Promise<string | null> {
+    const [row] = await WIKI.db
+      .select({ content: liveNotesTable.content })
+      .from(liveNotesTable)
+      .where(eq(liveNotesTable.id, id))
+      .limit(1)
+    return row?.content ?? null
+  }
+
   /** The notes on a site with these ids, for the spam review's purge. Ids not found are left out. */
   async getManyById(siteId: string, ids: string[]): Promise<LiveNoteSummary[]> {
     if (ids.length < 1) {

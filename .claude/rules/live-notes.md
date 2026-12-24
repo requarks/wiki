@@ -2,6 +2,7 @@
 paths:
   - "backend/models/liveNotes.ts"
   - "backend/api/liveNotes.ts"
+  - "backend/controllers/liveNotes.ts"
   - "backend/core/collab.ts"
   - "frontend/src/pages/LiveNote.vue"
   - "frontend/src/pages/LiveNoteHistory.vue"
@@ -57,6 +58,14 @@ under its `noteKey` prop. The site switch is `features.liveNotes` (on by default
   reader gets a second tab there, My Notes (`?tab=mine`): the notes they created, from the server,
   through `composables/myLiveNotes.js`. It replaced the profile's My Live Notes, whose old URL
   `/_profile/notes` redirects to it.
+- **`/n/<key>/download` is the note's markdown as a file** (`controllers/liveNotes.ts`, saved as
+  `<key>.md`), answered by the server itself so `curl` and other tools can fetch it; it carries
+  HedgeDoc's `/<note>/download` over, so an old name (below) works too and the file is still named by
+  the key. The caller's own rights, as in the app (`noteCaller`, then `rightsFor`): a request with no
+  cookie is a guest, a bearer token is never read there. The stored `content`, so up to the persist
+  interval behind a room being typed in. `/n/s/download` and `/n/p/download` with no note keyed `s` /
+  `p` are handed back to the app as HedgeDoc published URLs. Every other path under `/n` stays the
+  frontend router's; the Vite dev proxy forwards just this one.
 - **The collaboration room is the storage.** A note room (id `note:<noteId>`) persists its Yjs
   document through `liveNotes.persist`: 2s after the last edit, at least every 10s while typing goes
   on, and once more when it closes. It writes under the row lock and merges into what is stored,

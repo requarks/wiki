@@ -448,7 +448,12 @@ export default defineConfig(({ mode }) => {
           bundle. A key starting with `^` is a regular expression to Vite, which is how the two are
           told apart. `backend/index.ts` draws the same line from the other side.
         */
-        '^/_user/[^/]+/avatar'
+        '^/_user/[^/]+/avatar',
+        /*
+          A live note's markdown download, which the backend answers itself while every other path
+          under `/n` is the app's -- see `backend/controllers/liveNotes.ts`.
+        */
+        '^/n/[^/]+/download(?:\\?|$)'
       ].reduce((result, key) => {
         result[key] = {
           target: {

@@ -29,7 +29,7 @@ the whole rule; read its header first.
   settings are behind the mode too, so they could not turn it off again.
 - **One request hook in `index.ts` refuses, before the body is read**, with 503 and the
   `X-Wiki-Maintenance` header naming the mode (`maintenanceRefusal`). It covers `/_api`, `/_scim`,
-  `/_mcp`, `/_files`, `/_thumb` and `/sitemap.xml`; `readonly` refuses only a write method, while
+  `/_mcp`, `/_files`, `/_thumb`, `/sitemap.xml` and a live note's `/n/<key>/download`; `readonly` refuses only a write method, while
   `restricted` refuses everything. Which site: the route's `:siteId` when it names one, otherwise the
   hostname's — so another site's hostname is no way round a closed one.
 - **A route stays open by saying so, with `config.maintenance`**: `open` for what signing in goes

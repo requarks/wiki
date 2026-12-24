@@ -991,6 +991,9 @@ async function initHTTPServer() {
   app.register(import('./controllers/site.ts'), { prefix: '/_site' })
   app.register(import('./controllers/icons.ts'), { prefix: '/_icons' })
   app.register(import('./controllers/mcp.ts'), { prefix: '/_mcp' })
+  // -> Under the frontend router's `/n`, matching only `/n/<key>/download`: every other path there
+  //    still falls through to the app shell
+  app.register(import('./controllers/liveNotes.ts'), { prefix: '/n' })
   // -> At the root: two of its addresses are under `/.well-known/`, which is fixed by convention
   app.register(import('./controllers/oauth.ts'))
   app.register(import('./controllers/render.ts'), { prefix: '/_render' })

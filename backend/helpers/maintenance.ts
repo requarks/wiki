@@ -112,11 +112,13 @@ function surfaceOf(routePath: string | undefined): 'api' | 'mcp' | 'content' | n
   if (routePath === '/_mcp' || routePath.startsWith('/_mcp/')) {
     return 'mcp'
   }
-  // -> Files, their thumbnails and the list of every public page: content, but never written to
+  // -> Files, their thumbnails, the list of every public page and a live note's markdown
+  //    (`controllers/liveNotes.ts`): content, but never written to
   if (
     routePath.startsWith('/_files/') ||
     routePath.startsWith('/_thumb/') ||
-    routePath === '/sitemap.xml'
+    routePath === '/sitemap.xml' ||
+    routePath === '/n/:key/download'
   ) {
     return 'content'
   }

@@ -23,6 +23,8 @@ path in silence.
   `/_icons/<prefix>/<name>.svg`). Public and cached hard — see [Icons](../.claude/rules/icons.md). `blocks.ts` serves
   compiled blocks under `/_blocks`, from the built tree or from an imported package depending on the
   block and the site — see [Distributing a block](../.claude/rules/distributing-blocks.md).
+  `liveNotes.ts` is mounted at `/n`, the frontend router's, and answers only `/n/<key>/download` — see
+  [Live notes](../.claude/rules/live-notes.md).
   `rootFiles.ts` is the exception that registers at the root rather than under a prefix: `robots.txt`,
   `sitemap.xml` and `favicon.ico`, the names in `RESERVED_ROOT_FILES` a crawler asks for by
   convention. The first two are driven by the site's **General → SEO** settings, and the sitemap

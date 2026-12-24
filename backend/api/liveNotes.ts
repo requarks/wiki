@@ -48,8 +48,14 @@ function requesterOf(req: FastifyRequest): NoteRequester {
  *
  * A guest who may not read notes is answered 401, since signing in may well change that; an account
  * that may not is answered 403 `notesForbidden`.
+ *
+ * Also asked by `/n/<key>/download` (`controllers/liveNotes.ts`), outside the API.
  */
-function noteCaller(req: FastifyRequest, reply: FastifyReply, siteId: string): NoteCaller | null {
+export function noteCaller(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  siteId: string
+): NoteCaller | null {
   if (!WIKI.sites[siteId]) {
     reply.notFound('Site does not exist.')
     return null
