@@ -9,7 +9,7 @@ import * as cheerio from 'cheerio'
 
 import { CustomError } from './common.ts'
 
-import type { AnyNode, Element } from 'domhandler'
+import type { AnyNode, Element, ParentNode } from 'domhandler'
 
 /** The image formats an upload may use. */
 export const imageMimeTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
@@ -350,6 +350,72 @@ function isSafeSvgUrl(value: string, element: string): boolean {
   return (element === 'image' || element === 'feImage') && SVG_INLINE_BITMAP.test(url)
 }
 
+/** What {@link cleanSvgElement} lets stay, beyond the attribute list every SVG is held to. */
+interface SvgRules {
+  elements: Set<string>
+  isSafeUrl: (value: string, element: string) => boolean
+  /** Whether an attribute already on the list may keep this value. */
+  isSafeValue: (value: string) => boolean
+  keepsCdata: boolean
+}
+
+const SVG_FILE_RULES: SvgRules = {
+  elements: SVG_ELEMENTS,
+  isSafeUrl: isSafeSvgUrl,
+  isSafeValue: () => true,
+  keepsCdata: true
+}
+
+/**
+ * Take what the rules do not allow out of an element's attributes and out of everything below it. The
+ * element itself is the caller's to have allowed.
+ *
+ * @returns Whether anything was taken out, comments aside
+ */
+function cleanSvgElement($: cheerio.CheerioAPI, element: Element, rules: SvgRules): boolean {
+  let removed = false
+  for (const [name, value] of Object.entries(element.attribs)) {
+    const allowed =
+      name === 'href' || name === 'xlink:href'
+        ? rules.isSafeUrl(value, element.name)
+        : (SVG_ATTRIBUTES.has(name) || name.startsWith('aria-')) && rules.isSafeValue(value)
+    if (!allowed) {
+      delete element.attribs[name]
+      removed = true
+    }
+  }
+  return cleanSvgChildren($, element, rules) || removed
+}
+
+/** {@link cleanSvgElement}, for the children of an element or of a whole document. */
+function cleanSvgChildren($: cheerio.CheerioAPI, parent: ParentNode, rules: SvgRules): boolean {
+  let removed = false
+  // -> A copy, since removing a node takes it out of the array being walked
+  for (const node of parent.children.slice()) {
+    if (nodeType(node) === 'text' || (nodeType(node) === 'cdata' && rules.keepsCdata)) {
+      continue
+    }
+    /*
+      An animation sets an attribute of its target to a value of its own, and an attribute it sets
+      is one nothing here ever looked at: `<animate attributeName="href" to="javascript:…">` on a
+      link is a script URL put back after the link was cleaned. Nothing legitimate animates a URL.
+    */
+    if (
+      !isElement(node) ||
+      !rules.elements.has(node.name) ||
+      ((node.name === 'animate' || node.name === 'set') &&
+        /href/i.test(node.attribs.attributeName ?? ''))
+    ) {
+      // -> In an array, since cheerio refuses a CDATA node handed to it on its own
+      $([node]).remove()
+      removed ||= nodeType(node) !== 'comment'
+      continue
+    }
+    removed = cleanSvgElement($, node, rules) || removed
+  }
+  return removed
+}
+
 /**
  * An uploaded SVG with everything that could run taken out, or null if it is not an SVG at all.
  *
@@ -378,42 +444,53 @@ export function sanitizeSvg(data: Buffer): Buffer | null {
   }
   $.root().contents().not(root).remove()
 
-  /** Keep what draws and drop the rest, in an element already allowed, and everything below it. */
-  const clean = (element: Element) => {
-    for (const [name, value] of Object.entries(element.attribs)) {
-      const allowed =
-        name === 'href' || name === 'xlink:href'
-          ? isSafeSvgUrl(value, element.name)
-          : SVG_ATTRIBUTES.has(name) || name.startsWith('aria-')
-      if (!allowed) {
-        delete element.attribs[name]
-      }
-    }
-    // -> A copy, since removing a node takes it out of the array being walked
-    for (const node of element.children.slice()) {
-      if (nodeType(node) === 'text' || nodeType(node) === 'cdata') {
-        continue
-      }
-      /*
-        An animation sets an attribute of its target to a value of its own, and an attribute it sets
-        is one nothing here ever looked at: `<animate attributeName="href" to="javascript:…">` on a
-        link is a script URL put back after the link was cleaned. Nothing legitimate animates a URL.
-      */
-      if (
-        !isElement(node) ||
-        !SVG_ELEMENTS.has(node.name) ||
-        ((node.name === 'animate' || node.name === 'set') &&
-          /href/i.test(node.attribs.attributeName ?? ''))
-      ) {
-        $(node).remove()
-        continue
-      }
-      clean(node)
-    }
-  }
-  clean(root[0] as Element)
+  cleanSvgElement($, root[0] as Element, SVG_FILE_RULES)
 
   return Buffer.from($.xml(), 'utf8')
+}
+
+/**
+ * What an icon body may hold: {@link SVG_ELEMENTS} without what an icon has no use for, each of which
+ * is a way out of the drawing once it is part of a page.
+ *
+ * `style` applies to the whole document it is drawn into, `a` is a link the author never wrote, and
+ * `image` and `feImage` fetch a file. `title` and `desc` are where an HTML parser goes back to reading
+ * HTML inside an SVG, so what is in them would not be read as the XML that was checked here.
+ */
+const ICON_ELEMENTS = SVG_ELEMENTS.difference(
+  new Set(['a', 'desc', 'feImage', 'image', 'style', 'title', 'view'])
+)
+
+/**
+ * A CSS value that fetches something: any function taking an address, unless it is `url()` naming an
+ * element of the same drawing. A backslash is refused with them, since CSS reads `u\72l(` as `url(`.
+ */
+const CSS_EXTERNAL_REFERENCE = /\\|(?:image|image-set|src)\(|url\((?!\s*["']?\s*#)/i
+
+const ICON_RULES: SvgRules = {
+  elements: ICON_ELEMENTS,
+  isSafeUrl: (value) => value.trim().startsWith('#'),
+  isSafeValue: (value) => !CSS_EXTERNAL_REFERENCE.test(value),
+  keepsCdata: false
+}
+
+/**
+ * The markup inside an icon's `<svg>`, with everything taken out that is not a drawing.
+ *
+ * Stricter than {@link sanitizeSvg}, because of where it goes: an uploaded SVG is a file of its own,
+ * while an icon is drawn INTO the page (`renderInlineSvg`) after the page was sanitized, and by
+ * `iconify-icon` as the `innerHTML` of a shadow root. So it may not refer to anything outside itself.
+ *
+ * It is also read back as HTML rather than as the XML it is parsed as here, and the two can disagree
+ * about CDATA: where HTML is being read, `<![CDATA[><img onerror=…>]]>` is a comment that ends at the
+ * first `>`. A drawing has no use for any, so it goes too.
+ *
+ * @returns The body, and whether anything was taken out of it. Empty when nothing was left.
+ */
+export function sanitizeIconBody(body: string): { body: string; removed: boolean } {
+  const $ = cheerio.load(body, { xml: true })
+  const removed = cleanSvgChildren($, $.root()[0], ICON_RULES)
+  return { body: $.xml().trim(), removed }
 }
 
 /**

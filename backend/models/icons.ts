@@ -6,6 +6,7 @@ import { escape } from 'es-toolkit/string'
 import { getIconData, iconToHTML, iconToSVG, replaceIDs } from '@iconify/utils'
 import { icons as iconsTable, iconSets as iconSetsTable } from '../db/schema.ts'
 import { internalDataPath } from '../helpers/common.ts'
+import { sanitizeIconBody } from '../helpers/images.ts'
 import { ICON_NAME_PATTERN, ICON_PREFIX_PATTERN, parseIconRef } from '../helpers/iconRef.ts'
 import type { IconifyIconCustomisations } from '@iconify/utils'
 import type { IconifyIcon, IconifyInfo, IconifyJSON } from '@iconify/types'
@@ -74,6 +75,15 @@ const UPSTREAM_BUDGET_PER_MINUTE = 60
  */
 const UPSTREAM_NAMES_PER_REQUEST = 100
 
+/**
+ * The folder the disk cache is kept in, under `cache/icons`.
+ *
+ * A cached file is read before the database is, so what is in one has to have been through the same
+ * checks as the rows. Change this when those checks do (`sanitizeIconBody`), along with a migration for
+ * the rows: `ensureCacheDir` drops every other folder at boot, on each instance.
+ */
+const DISK_CACHE_GENERATION = 'v2'
+
 /** How long a name that upstream does not know stays remembered as missing. */
 const NOT_FOUND_TTL_MS = 60 * 60 * 1000
 
@@ -94,26 +104,13 @@ function svgMarkup(body: string, attributes: Record<string, string>): string {
 }
 
 /**
- * Reject anything that could execute when an icon is opened directly rather than drawn into a page.
- *
- * Icon bodies come from a third-party API, and while Iconify publishes shape markup, a compromised or
- * misconfigured upstream is exactly the case worth being defensive about. Nothing legitimate in an
- * icon body needs a script, an event handler or an external reference.
- */
-function isSafeIconBody(body: string): boolean {
-  return !/<script|<foreignobject|<iframe|<use[^>]+href\s*=\s*["']?https?:|\son\w+\s*=|javascript:/i.test(
-    body
-  )
-}
-
-/**
  * Icons model
  *
  * Icons are addressed the way Iconify addresses them — `<prefix>:<name>`, e.g. `mdi:account-edit` —
  * and that reference is all content ever stores. Resolving one to markup goes through four tiers:
  *
  * 1. **memory**, per instance, for the icons a page is actually made of
- * 2. **disk**, under `<dataPath>/cache/icons`, one small JSON file per icon
+ * 2. **disk**, under `<dataPath>/cache/icons/v2`, one small JSON file per icon
  * 3. **the database**, the permanent record: every icon the wiki has ever served lives here, so a new
  *    instance with an empty disk (or an instance with no outbound network at all) serves everything
  *    that content references
@@ -137,7 +134,7 @@ class Icons {
   upstreamBudget = { windowStartedAt: 0, used: 0 }
 
   get cachePath(): string {
-    return internalDataPath('cache', 'icons')
+    return internalDataPath('cache', 'icons', DISK_CACHE_GENERATION)
   }
 
   get apiUrl(): string {
@@ -556,12 +553,20 @@ class Icons {
         this.notFoundCache.set(`${prefix}:${name}`, Date.now())
         continue
       }
-      if (!isSafeIconBody(data.body)) {
+      /*
+        The one place an icon's markup is checked: from here on it is stored, cached and drawn into
+        pages as it is. Iconify publishes shapes, so anything taken out means an upstream that is
+        compromised or misconfigured, which is worth a line in the log.
+      */
+      const { body, removed } = sanitizeIconBody(data.body)
+      if (removed) {
+        WIKI.logger.warn(`Removed unsafe markup from the icon ${prefix}:${name} [ OK ]`)
+      }
+      if (!body) {
         notFound.push(name)
-        WIKI.logger.warn(`Refused unsafe icon body for ${prefix}:${name} [ FAILED ]`)
         continue
       }
-      icons[name] = data
+      icons[name] = { ...data, body }
     }
 
     // -> Stored before they are cached or answered, so that nothing is served the database lacks
@@ -886,13 +891,20 @@ class Icons {
   }
 
   /**
-   * Make sure the cache directory exists, so that the first icon request is not the one to find out
+   * Make sure the cache directory exists, so that the first icon request is not the one to find out,
+   * and drop what an earlier generation of the cache left beside it.
    */
   async ensureCacheDir(): Promise<void> {
     try {
       await fs.mkdir(this.cachePath, { recursive: true })
+      const root = path.dirname(this.cachePath)
+      for (const entry of await fs.readdir(root)) {
+        if (entry !== DISK_CACHE_GENERATION) {
+          await fs.rm(path.join(root, entry), { recursive: true, force: true })
+        }
+      }
     } catch (err: any) {
-      WIKI.logger.warn(`Could not create the icon cache directory ${this.cachePath} [ SKIPPED ]`)
+      WIKI.logger.warn(`Could not prepare the icon cache directory ${this.cachePath} [ SKIPPED ]`)
       WIKI.logger.warn(err.message)
     }
   }

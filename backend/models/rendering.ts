@@ -453,7 +453,8 @@ class Rendering {
    * and this is the difference between a value that gets escaped on the way out and one that closes
    * the tag it was written into. `width` and `height` are the exception, since Iconify needs them to
    * draw: they are held to what a size can be (`iconSize`), and `renderInlineSvg` escapes them too.
-   * This runs after the sanitizer, so nothing in the markup it returns is ever checked again.
+   * This runs after the sanitizer, so nothing in the markup it returns is ever checked again. The icon's
+   * own body was, before it was stored (`sanitizeIconBody` in helpers/images.ts).
    */
   private iconSvg(
     $: cheerio.CheerioAPI,
@@ -1006,7 +1007,7 @@ class Rendering {
    * through `narrowRender` against that author's permissions.
    *
    * A `<style>` inside an `<svg>` is not counted: `inlineIcons` runs after the sanitizer, and an
-   * animated icon carries one of its own.
+   * icon drawn before icon bodies were sanitized could carry one of its own.
    */
   inheritedPermissions(render: string | null): RenderPermissions {
     if (!render) {

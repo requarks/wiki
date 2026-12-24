@@ -3,6 +3,7 @@ paths:
   - "backend/models/icons.ts"
   - "backend/controllers/icons.ts"
   - "backend/api/icons.ts"
+  - "backend/helpers/images.ts"
   - "frontend/src/**/*.vue"
   - "frontend/src/boot/iconify.js"
   - "frontend/scripts/generate-icons.mjs"
@@ -18,10 +19,17 @@ store; no SVG is ever written into content.
 - **Admin** (`AdminIcons.vue` → `/_api/icons`) manages which sets exist: adding a set stores its
   metadata only, and enabling/disabling one controls whether its icons can be searched and filled in.
 - **`models/icons.ts`** resolves a reference through four tiers — memory, disk
-  (`<dataPath>/cache/icons/<prefix>/<name>.json`), the `icons` db table, then the Iconify API. **Only
+  (`<dataPath>/cache/icons/v2/<prefix>/<name>.json`), the `icons` db table, then the Iconify API. **Only
   the db is permanent**; the disk cache is derived and starts empty on a fresh instance, so never treat
   it as storage. The upstream API is consulted only for an icon nobody has used yet, is capped per
   minute (public routes can trigger a fill), and is skipped entirely when `offline` is set.
+- **An icon's body is sanitized once, as it arrives from upstream** (`sanitizeIconBody` in
+  `helpers/images.ts`, called by `fetchIconsUpstream`), and is trusted everywhere after: it is inlined
+  into pages after the page sanitizer has run, and `iconify-icon` sets it as `innerHTML`. It is a parsed
+  allowlist, stricter than the one for uploaded SVGs: no `<style>`, links, images or `<title>`, and
+  references to `#fragments` only. Never go back to matching the text. Any other way of storing an icon
+  calls it too. Changing what it allows means a migration for the rows and a new
+  `DISK_CACHE_GENERATION`, since the disk cache is read before the database.
 - **Serving** is `controllers/icons.ts` under `/_icons`, cached for a year and immutable. Rendering a
   page never resolves an icon server-side.
 - **Frontend**: render every icon with `<w-icon :name>` (`components/shared/WIcon.vue`).
