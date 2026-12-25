@@ -26,3 +26,8 @@ Include as much detail as possible, such as:
 - Your GitHub username if you'd like to be included as a collaborator on the private fix branch
 
 The vulnerability will be investigated ASAP. If deemed valid, a fix will be worked on in a private branch to resolve the issue. Once a fix is available, the advisory will be published.
+
+## Reports We Don't Accept
+
+- Reports of vulnerabilities in npm dependencies that don't have a clear exploitable path in Wiki.js itself. Just because a library might have a vulnerability and your automated scan flagged it, it doesn't automatically make it exploitable in Wiki.js. If you can't **provide an actual exploit**, your report will be closed.
+- Reports that include a list of vulnerabilities or as an attachment. Open **ONE report PER vulnerability** and put the full details in the report itself, not as an attachment. Bundling multiple reports together makes it very difficult to manage and properly address in release notes.
