@@ -54,6 +54,9 @@ frontend `PageFeedback.vue` (the listing), `PageFeedbackIdea.vue` (an idea's hea
   `rendering.isSubmittedIdea` tells one by its render, and `proseOnly` has it rendered by
   `renderIdea` and held to `sanitizeProse`. A new way of re-rendering pages takes its permissions from
   `rendering.rerenderPermissions`, which carries it — never from whoever asked.
+- **A password on an idea binds every route that acts on it**, moderators and its author included:
+  `loadIdea` answers 403 while `page.isLocked`, as the comment routes do. A new idea route goes
+  through it.
 - **No `feedbackStatuses` row means `open`.** Status is not page content: setting one writes that
   row (and the audit log), never a page version. Changing it takes `review:pages` or `manage:pages`
   at the board.

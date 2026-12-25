@@ -137,6 +137,10 @@ function seesUnpublished(req: FastifyRequest, board: BoardRef): boolean {
  *
  * Read the way a reader reads it — not there when it is not live and they may not see it, not there
  * when they may not read it — so that a route acting on an idea cannot be used to find out about one.
+ *
+ * A password-protected idea is refused until the session has unlocked it, moderators and its own
+ * author included, unless the password does not bind them (`mayBypassPassword`): every route here
+ * edits, withdraws or comments on what the password covers, and the comment routes refuse the same.
  */
 async function loadIdea(
   req: FastifyRequest<{ Params: { siteId: string; pageId: string } }>,
@@ -161,6 +165,10 @@ async function loadIdea(
   )
   if (!board) {
     reply.notFound('This page is not an idea on a feedback board.')
+    return null
+  }
+  if (page.isLocked) {
+    reply.forbidden('This page is password protected.')
     return null
   }
   return { page, board }
@@ -578,7 +586,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get an idea to edit it',
         description:
-          "Its title, its markdown source and its categories, for the submission form opened on it. The page route gives the source only to whoever holds `read:source` or may write the page, which the author of an idea usually does not — this is the same text, for whoever the form edits it for.\n\nFor the idea's author while it is still open, with `write:feedback` on the board; and for whoever holds `review:pages` or `manage:pages` on the board, at any status.",
+          "Its title, its markdown source and its categories, for the submission form opened on it. The page route gives the source only to whoever holds `read:source` or may write the page, which the author of an idea usually does not — this is the same text, for whoever the form edits it for.\n\nFor the idea's author while it is still open, with `write:feedback` on the board; and for whoever holds `review:pages` or `manage:pages` on the board, at any status.\n\nA password-protected idea answers 403 until the session has unlocked it, unless the caller may edit the page.",
         tags: ['Pages'],
         params: ideaParams,
         response: {
@@ -640,7 +648,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Edit an idea through the submission form',
         description:
-          "Its title, description and categories, through the submission form. A change of title does not move the page — its URL is what was shared. Categories are replaced among the board's own tags only; any other tag on the page is kept.\n\nFor the idea's creator while it is still open, with `write:feedback` on the board; and for whoever holds `review:pages` or `manage:pages` on the board, at any status — who may also set categories on a board whose submitters do not pick them. Anybody who may write the page can also edit it in the editor.",
+          "Its title, description and categories, through the submission form. A change of title does not move the page — its URL is what was shared. Categories are replaced among the board's own tags only; any other tag on the page is kept.\n\nFor the idea's creator while it is still open, with `write:feedback` on the board; and for whoever holds `review:pages` or `manage:pages` on the board, at any status — who may also set categories on a board whose submitters do not pick them. Anybody who may write the page can also edit it in the editor.\n\nA password-protected idea answers 403 until the session has unlocked it, unless the caller may edit the page.",
         tags: ['Pages'],
         params: ideaParams,
         body: {
@@ -750,7 +758,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Withdraw an idea you submitted',
         description:
-          "Deletes the idea's page, the way the file manager deletes one: its history records the deletion and it can be recovered from the recycle bin by whoever may delete pages there. For the idea's author while it is still open; needs `write:feedback` on the board. Anybody who may delete pages there deletes it like any other page.",
+          "Deletes the idea's page, the way the file manager deletes one: its history records the deletion and it can be recovered from the recycle bin by whoever may delete pages there. For the idea's author while it is still open; needs `write:feedback` on the board. Anybody who may delete pages there deletes it like any other page.\n\nA password-protected idea answers 403 until the session has unlocked it, unless the caller may edit the page.",
         tags: ['Pages'],
         params: ideaParams,
         response: {
@@ -809,7 +817,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: "Change an idea's status",
         description:
-          "Moves the idea to another status, optionally posting `comment` to its discussion as the explanation — in the same transaction, so neither happens without the other. The comment is a real comment by the caller, marked with the change it was posted with, and is offered only where the discussion is shown: the site uses the built-in comments provider with comments on, and the idea takes comments. Without a comment nothing appears in the discussion. Every change is recorded in the audit log either way.\n\nNeeds `review:pages` or `manage:pages` on the board. Answers 409 when the idea already has that status: to say something without changing it, post a comment.\n\nTells the idea's author and everybody who voted for it, and — when there is a comment — whoever watches the idea or is mentioned in it.",
+          "Moves the idea to another status, optionally posting `comment` to its discussion as the explanation — in the same transaction, so neither happens without the other. The comment is a real comment by the caller, marked with the change it was posted with, and is offered only where the discussion is shown: the site uses the built-in comments provider with comments on, and the idea takes comments. Without a comment nothing appears in the discussion. Every change is recorded in the audit log either way.\n\nNeeds `review:pages` or `manage:pages` on the board. Answers 409 when the idea already has that status: to say something without changing it, post a comment.\n\nTells the idea's author and everybody who voted for it, and — when there is a comment — whoever watches the idea or is mentioned in it.\n\nA password-protected idea answers 403 until the session has unlocked it, unless the caller may edit the page.",
         tags: ['Pages'],
         params: ideaParams,
         body: {
