@@ -1,14 +1,13 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import { pickBy } from 'es-toolkit/object'
 
-import { CustomError, htmlEscape } from '../helpers/common.ts'
+import { renderBaseTable } from '../helpers/baseRender.ts'
+import { CustomError } from '../helpers/common.ts'
 import { liveCondition, maySeeUnpublished } from '../helpers/publishing.ts'
 import {
-  applyView,
   changesValueShape,
   comparePositioned,
   formatValue,
-  visibleFields,
   conversionOptions,
   convertValue,
   FieldError,
@@ -96,9 +95,6 @@ const EXPORT_QUIET_MS = 2 * 60 * 1000
 
 /** The longest a base's export waits while changes keep coming without pause. */
 const EXPORT_MAX_WAIT_MS = 30 * 60 * 1000
-
-/** The records of the first view the render shows, for a reader without the app. */
-const RENDER_ROW_LIMIT = 200
 
 /** The most text a base gives the search index. */
 const SEARCH_TEXT_LIMIT = 200000
@@ -2305,11 +2301,8 @@ class Bases {
     }
     const { seq, document } = await this.exportDocument(baseId)
     const tables = document.tables as any[]
-    const names = new Map<string, string>([
-      ...Object.entries(document.users as Record<string, string>),
-      ...Object.entries(document.pages as Record<string, string>)
-    ])
-    const ctx: FieldContext = { locale: page.locale, nameOf: (_kind, id) => names.get(id) ?? '' }
+    // -> With nobody to name: a user or a page is not among what is searchable
+    const ctx: FieldContext = { locale: page.locale }
 
     // -> The search text: names of tables and fields, and what the text-like cells say
     const parts: string[] = []
@@ -2345,7 +2338,11 @@ class Bases {
     }
 
     // -> The render: the first table's first view as a plain table, for a reader without the app
-    const html = this.renderTable(tables[0], ctx, document.pages as Record<string, string>)
+    const html = renderBaseTable(tables[0], {
+      locale: page.locale,
+      userNames: document.users as Record<string, string>,
+      pageIds: new Set(Object.keys(document.pages as Record<string, string>))
+    })
     const processed = await WIKI.models.rendering.postProcess(page.siteId, html, {
       scripts: false,
       styles: false
@@ -2410,43 +2407,6 @@ class Bases {
       .update(basesTable)
       .set({ exportedSeq: sql`GREATEST(${basesTable.exportedSeq}, ${seq})` })
       .where(eq(basesTable.id, baseId))
-  }
-
-  /**
-   * A table as HTML: its first view's fields and records, filtered and sorted as the view has them,
-   * up to `RENDER_ROW_LIMIT` rows. Every value is escaped here; a page cell is a link to its page.
-   */
-  private renderTable(table: any, ctx: FieldContext, pages: Record<string, string>): string {
-    if (!table) {
-      return ''
-    }
-    const view = table.views[0]
-    const fields = visibleFields(table.fields, view?.config ?? { fields: [] }, table.primaryFieldId)
-    const records = view
-      ? applyView(table.records, table.fields, view.config, ctx).records
-      : table.records
-    const head = fields.map((f) => `<th>${htmlEscape(f.name)}</th>`).join('')
-    const rows = records.slice(0, RENDER_ROW_LIMIT).map((record: any) => {
-      const cells = fields.map((field) => {
-        const value = record.cells[field.id]
-        if (field.type === 'page' && value) {
-          const links = (Array.isArray(value) ? value : [value])
-            .filter((id: string) => pages[id])
-            .map(
-              (id: string) =>
-                `<a href="/${htmlEscape(pages[id])}">${htmlEscape(pages[id].split('/').at(-1) ?? '')}</a>`
-            )
-          return `<td>${links.join(', ')}</td>`
-        }
-        return `<td>${htmlEscape(formatValue(field, value, ctx, { plain: field.type !== 'date' }))}</td>`
-      })
-      return `<tr>${cells.join('')}</tr>`
-    })
-    const more =
-      records.length > RENDER_ROW_LIMIT
-        ? `<p>${htmlEscape(`${records.length - RENDER_ROW_LIMIT} more records in ${table.name}.`)}</p>`
-        : ''
-    return `<h2>${htmlEscape(table.name)}</h2><table><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>${more}`
   }
 
   // ----------------------------------------

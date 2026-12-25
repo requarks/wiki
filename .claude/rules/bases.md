@@ -3,6 +3,7 @@ paths:
   - "backend/models/bases.ts"
   - "backend/api/bases.ts"
   - "backend/helpers/records/**"
+  - "backend/helpers/baseRender.ts"
   - "backend/tasks/simple/export-bases.ts"
   - "backend/core/collab.ts"
   - "backend/controllers/collab.ts"
@@ -81,7 +82,10 @@ editor. **`dev/specs/bases.md` is the design**; `models/bases.ts`, `api/bases.ts
 - **What the rest of the wiki sees is rebuilt, not kept live**: `exportBases` (every minute) takes a
   base quiet for two minutes, or unexported for thirty, and rebuilds its `searchContent`, its `render`
   (the first view of the first table as a plain table, through `postProcess` with no rights), its page
-  links and `contentUpdatedAt`, and mirrors its document to storage. Any save of the page mirrors the
+  links and `contentUpdatedAt`, and mirrors its document to storage. **The render is one document for
+  every reader of the base**, so it never says what a page in a cell is called or where it is
+  (`helpers/baseRender.ts`): the link is `/i/<id>`, and pages go unnamed into the sort too, since the
+  order of the rows would otherwise place a hidden page among known ones. Any save of the page mirrors the
   document too (`storage.mirrorPage` swaps it in for `{}`). **Storage is export-only for bases**:
   `adoptStoredPage` skips a base file.
 - **A base has its own layout, not the article's with pieces hidden** (`showBaseLayout` in

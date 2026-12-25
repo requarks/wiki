@@ -771,6 +771,11 @@ has N more records" line, built by the server at export cadence and sanitized li
 gives search engines and link previews something, and feeds `searchContent`. (See the app shell rule for
 where a page's render ends up.)
 
+It is one document for every reader, so a page cell in it is a link by id (`/i/<id>`) reading "Page",
+never the page's title or path, and a view sorted by a page field leaves its records in the table's
+order: either would tell a reader about a page they may not read
+([§11.2](#112-the-page-field)).
+
 ### 12.3 Comments
 
 A base page has **no Article / Talk / Links strip**: the base is a workspace rather than an article, so the strip would only be chrome over its own tabs, and a link to `#talk` or `#links` opens the base. Its backlinks are still recorded. Page Properties likewise leaves out what is about a page body: the Relations, Scripts, Sidebar and Social sections, and **Use as Template** under Visibility. Comments **on a record** (a discussion in the record
