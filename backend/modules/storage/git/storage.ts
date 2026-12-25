@@ -19,9 +19,17 @@ import {
 } from '../../../helpers/storageFiles.ts'
 import { generatePathHash, internalDataPath } from '../../../helpers/common.ts'
 import { gitRemoteKind, gitRemoteUrl, isSshRemote } from '../../../helpers/git.ts'
+import {
+  formatKnownHosts,
+  hostKeyRefusal,
+  parseKnownHosts,
+  sshEndpoint,
+  sshHostLabel
+} from '../../../helpers/sshHostKeys.ts'
 import { resolveStorageHost } from '../../../helpers/storageNetwork.ts'
 import { pageFileExtension } from '../../../models/pages.ts'
 import type { ImportSummary, StoredFile } from '../../../helpers/storageFiles.ts'
+import type { SshEndpoint, TrustedHostKeys } from '../../../helpers/sshHostKeys.ts'
 import type { SimpleGit } from 'simple-git'
 import type { StoragePolicy } from '../../../models/security.ts'
 import type {
@@ -72,7 +80,10 @@ interface Repo {
   root: string
   /** The configuration this was prepared from — see `configFingerprint`. */
   fingerprint: string
-  /** The ssh command as prepared, before `pinRemote` adds the address to connect to. */
+  /**
+   * The ssh command as prepared, before `pinRemote` adds the address to connect to and the host key
+   * to expect there. On its own it trusts no server it does not know already.
+   */
   sshCommand: string
 }
 
@@ -122,6 +133,11 @@ function configFingerprint(target: StorageTarget): string {
 /** Where an inline SSH key is written, one file per target so two of them cannot collide. */
 function sshKeyPath(target: StorageTarget): string {
   return internalDataPath('secure', `git-ssh-${target.id}.pem`)
+}
+
+/** Where ssh reads the host keys a target trusts, and writes the one it is shown first. */
+function knownHostsPath(target: StorageTarget): string {
+  return internalDataPath('secure', `git-known-hosts-${target.id}`)
 }
 
 /**
@@ -193,7 +209,8 @@ function shellQuote(value: string): string {
  * **With local credentials allowed**, ssh as the server runs it — its config, its agent, its keys —
  * with the target's key offered first when it has one.
  *
- * `pinRemote` adds the address to connect to on every fetch.
+ * `pinRemote` adds the address to connect to and the host key to expect (`trustSshRemote`) on every
+ * fetch.
  *
  * **The key path is shell-quoted.** Git runs `core.sshCommand` through `sh -c` (Git for Windows
  * through its bundled `sh`), and `sshPrivateKeyPath` is whatever `manage:storage` typed: inside
@@ -205,10 +222,104 @@ function shellQuote(value: string): string {
 function sshCommandFor(keyPath: string | null, policy: StoragePolicy): string {
   const key = keyPath ? ` -o IdentitiesOnly=yes -i ${shellQuote(keyPath)}` : ''
   if (policy.allowLocalCredentials) {
-    return `ssh -o StrictHostKeyChecking=no${key}`
+    return `ssh${key}`
   }
-  const base = 'ssh -F none -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=no'
+  const base = 'ssh -F none -o IdentityAgent=none -o BatchMode=yes'
   return keyPath ? `${base}${key}` : `${base} -o PubkeyAuthentication=no`
+}
+
+/** An SSH remote as `pinRemote` left it: where it is, and what it is trusted by. */
+interface SshRemote {
+  endpoint: SshEndpoint
+  /** Null until its host key has been seen. */
+  trusted: TrustedHostKeys | null
+  /** The addresses it was checked to resolve to, or null when ssh is to resolve it. */
+  addresses: string[] | null
+}
+
+/**
+ * Write out the host keys a remote is trusted by, and tell ssh to accept nothing else.
+ *
+ * **Known by its name, not its address.** `-o HostName=` would otherwise have ssh look the address up
+ * in `known_hosts`, so that a key recorded for the server says nothing about it once it moves — and a
+ * forged DNS answer leads to a server ssh has never seen, which is what a first connection looks like.
+ * `HostKeyAlias` is the name as configured.
+ *
+ * **A server not seen before is accepted, once** (`accept-new`): ssh writes the key it is presented to
+ * the target's own file, which `learnSshHostKey` records. While local credentials are allowed the
+ * server's own `known_hosts` is read as well, so a key the operator put there is held to; and a name
+ * only the ssh config can resolve keeps the name that config gives it, which is what it is under there.
+ *
+ * **Or any server at all**, for a target set to accept any host key. The known hosts are `/dev/null`
+ * then, since ssh restricts how it signs in to a server it finds under another key.
+ */
+async function trustSshRemote(repo: Repo, target: StorageTarget, remote: SshRemote): Promise<void> {
+  const { endpoint, trusted, addresses } = remote
+  const isLocalAllowed = WIKI.models.security.storagePolicy().allowLocalCredentials
+  const isAnyAccepted = trusted?.source === 'any'
+  const file = knownHostsPath(target)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  if (trusted && !isAnyAccepted) {
+    // -> Left alone when it says so already: an asset read may be fetching through it right now
+    const content = formatKnownHosts(endpoint, trusted.keys)
+    if ((await fs.readFile(file, 'utf8').catch(() => null)) !== content) {
+      await fs.writeFile(file, content, { encoding: 'utf8', mode: 0o600 })
+    }
+  } else {
+    await fs.rm(file, { force: true })
+  }
+
+  // -> Several files may be listed, so a path is quoted for ssh as well as for the shell, and `%` is
+  //    a token to it. Forward slashes on Windows too, where a backslash would be an escape
+  const files = [
+    isAnyAccepted ? '/dev/null' : `"${file.split(path.sep).join('/').replaceAll('%', '%%')}"`
+  ]
+  if (!trusted && isLocalAllowed) {
+    files.push('~/.ssh/known_hosts', '~/.ssh/known_hosts2')
+  }
+  const options = [
+    `StrictHostKeyChecking=${isAnyAccepted ? 'no' : trusted ? 'yes' : 'accept-new'}`,
+    `UserKnownHostsFile=${files.join(' ')}`,
+    // -> Each of these would have ssh trust, or write down, something other than the key itself
+    'UpdateHostKeys=no',
+    'VerifyHostKeyDNS=no',
+    'CheckHostIP=no'
+  ]
+  if (trusted || !isLocalAllowed) {
+    options.push('GlobalKnownHostsFile=/dev/null')
+  }
+  if (trusted || addresses) {
+    options.push(`HostKeyAlias=${sshHostLabel(endpoint)}`)
+  }
+  if (addresses) {
+    options.push(`HostName=${addresses[0]}`)
+  }
+  await repo.git.addConfig(
+    'core.sshCommand',
+    [repo.sshCommand, ...options.map((option) => `-o ${shellQuote(option)}`)].join(' ')
+  )
+}
+
+/**
+ * Record the host key ssh was presented by a server not seen before, and hold the rest of the
+ * operation — the push that follows a fetch — to it.
+ *
+ * There is nothing to record when the server was never reached, or when the operator's own
+ * `known_hosts` already had its key.
+ */
+async function learnSshHostKey(
+  repo: Repo,
+  target: StorageTarget,
+  remote: SshRemote
+): Promise<void> {
+  const written = await fs.readFile(knownHostsPath(target), 'utf8').catch(() => '')
+  const [presented] = parseKnownHosts(written)
+  if (presented) {
+    const { type, key } = presented
+    await WIKI.models.storage.learnHostKey(target, remote.endpoint, { type, key })
+    const trusted = await WIKI.models.storage.trustedHostKeys(target, remote.endpoint)
+    await trustSshRemote(repo, target, { ...remote, trusted })
+  }
 }
 
 /**
@@ -231,7 +342,7 @@ async function prepareRepo(target: StorageTarget): Promise<Repo> {
     `http.followRedirects`; `http.curloptResolve` pins the remote's host to the address `pinRemote`
     checked. That one, `http.sslVerify` and `core.symlinks` are listed only because simple-git does
     not know them, and warns that it will refuse unknown keys in its next major version. The ssh
-    command carries the key's path and the address `pinRemote` checked. The path is either
+    command carries the key's path, and the address and host keys `pinRemote` puts in. The path is either
     `sshPrivateKeyPath` — a `credential` path, used only while the operator allows local credentials
     — or this target's own file under the data directory's `secure` folder, which
     `storage.checkLocalPath` keeps every target out of.
@@ -492,16 +603,22 @@ function hasProxyEnv(): boolean {
  * Git and ssh resolve the host themselves, so checking a name and handing it over would let a second
  * lookup answer differently (DNS rebinding). So the checked address goes with it: `-o HostName=` on
  * the ssh command, `http.curloptResolve` for HTTP(S) (the certificate is still checked against the
- * name), and the address itself in place of the name for the git protocol, which has neither.
+ * name), and the address itself in place of the name for the git protocol, which has neither. An ssh
+ * remote also gets the host key to expect there — see `trustSshRemote`.
  *
  * Two cases are left to resolve where they always did, when the name does not resolve here: an
  * HTTP(S) remote while a proxy is set in the environment, since the proxy resolves it; and an SSH
  * remote while local credentials are allowed, since the server's ssh config may name it as an alias.
  * Both are the operator's configuration rather than anything typed into the target.
  *
+ * @returns The remote as ssh was told to reach it, or null when it is not reached over SSH
  * @throws When the remote is not on another machine, or leads somewhere the settings do not allow
  */
-async function pinRemote(repo: Repo, target: StorageTarget, policy: StoragePolicy): Promise<void> {
+async function pinRemote(
+  repo: Repo,
+  target: StorageTarget,
+  policy: StoragePolicy
+): Promise<SshRemote | null> {
   const repoUrl: string = target.config.repoUrl ?? ''
   // -> Refused on save as well; this is the module not taking a stored value's word for it
   if (gitRemoteKind(repoUrl) !== 'network') {
@@ -542,11 +659,13 @@ async function pinRemote(repo: Repo, target: StorageTarget, policy: StoragePolic
   const bracket = (address: string) => (address.includes(':') ? `[${address}]` : address)
 
   if (isSshRemote(repoUrl)) {
-    await repo.git.addConfig(
-      'core.sshCommand',
-      addresses ? `${repo.sshCommand} -o HostName=${addresses[0]}` : repo.sshCommand
-    )
-  } else if (scheme === 'https' || scheme === 'http') {
+    const endpoint = sshEndpoint(bare, Number(port))
+    const trusted = await WIKI.models.storage.trustedHostKeys(target, endpoint)
+    const remote = { endpoint, trusted, addresses }
+    await trustSshRemote(repo, target, remote)
+    return remote
+  }
+  if (scheme === 'https' || scheme === 'http') {
     // -> A literal address needs no pinning, and curl's `host:port:addresses` cannot carry an IPv6
     //    one. Every address is pinned, which keeps curl's fallback from one to the next
     if (addresses && !net.isIP(bare)) {
@@ -563,6 +682,37 @@ async function pinRemote(repo: Repo, target: StorageTarget, policy: StoragePolic
     const parsed = new URL(url)
     parsed.hostname = bracket(addresses[0])
     await repo.git.remote(['set-url', 'origin', parsed.toString()])
+  }
+  return null
+}
+
+/**
+ * Fetch, checking the host key of an SSH remote.
+ *
+ * @throws With what ssh said, or with what an administrator has to know when it is the host key that
+ *   was refused, of which ssh says little that the admin area could show
+ */
+async function fetchOrigin(
+  repo: Repo,
+  target: StorageTarget,
+  remote: SshRemote | null
+): Promise<void> {
+  try {
+    await repo.git.raw(['fetch', '--prune', 'origin'])
+  } catch (err: any) {
+    const said = String(err?.message ?? '')
+    if (remote && said.includes('Host key verification failed')) {
+      const presented = /key sent by the remote host is\s+(SHA256:[A-Za-z0-9+/]+)/.exec(said)?.[1]
+      throw new Error(hostKeyRefusal(remote.endpoint, remote.trusted, presented ?? null), {
+        cause: err
+      })
+    }
+    throw err
+  } finally {
+    // -> Even when the fetch failed: a server is first met before its key has been given access
+    if (remote && !remote.trusted) {
+      await learnSshHostKey(repo, target, remote)
+    }
   }
 }
 
@@ -592,9 +742,8 @@ async function fetchRemote(repo: Repo, target: StorageTarget): Promise<string | 
         : 'This repository is reached over SSH, and this target has no SSH key to authenticate with. Set the authentication type to SSH and give it a private key: the server\'s own SSH keys and agent are used only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
     )
   }
-  await pinRemote(repo, target, policy)
+  await fetchOrigin(repo, target, await pinRemote(repo, target, policy))
   const branch = branchOf(target)
-  await repo.git.raw(['fetch', '--prune', 'origin'])
   const head = await resolveRef(repo, `refs/remotes/origin/${branch}`)
   if (head) {
     return head
@@ -1611,6 +1760,11 @@ const gitStorage: StorageModule = {
         })
       )
     })
+  },
+
+  /** Trust whichever host key the server presents next. */
+  async forgetHostKey(target: StorageTarget): Promise<string> {
+    return WIKI.models.storage.forgetHostKey(target)
   },
 
   /**

@@ -88,6 +88,24 @@ props:
     hint: Some hosts require SSL certificate checking to be disabled. Leave enabled for proper security.
     icon: security-ssl
     order: 14
+  acceptAnyHostKey:
+    type: Boolean
+    default: false
+    title: Accept Any Host Key
+    ssh: any-host-key
+    hint: For a repository reached over SSH. Connect without checking the server's SSH host key, for a server whose key changes regularly. Whoever can answer in the server's place is then trusted with everything this target sends and receives. Can be enabled only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Storage.
+    icon: security-ssl
+    order: 15
+  knownHosts:
+    type: String
+    title: Known Host Keys
+    hint: For a repository reached over SSH. The public host keys the server is recognized by, one per line as printed by ssh-keyscan or published by the git host. A server presenting any other key is refused. Leave empty to trust the key presented on the first connection, and only that one from then on.
+    icon: fingerprint-scan
+    multiline: true
+    ssh: known-hosts
+    order: 16
+    if:
+      - { key: 'acceptAnyHostKey', eq: false }
   basicUsername:
     type: String
     title: Username
@@ -148,6 +166,11 @@ actions:
     hint: Take everything the repository held at the last sync into the wiki, whatever the last commit did. For picking up content from a remote repository that existed before Git was enabled here, which the first sync does not take in.
     warn: The repository wins every collision, except with changes the wiki has not published yet. A page it replaces keeps its previous version in its history, but a file has none - the bytes it replaces are gone from every storage target holding them.
     icon: database-daily-import
+  forgetHostKey:
+    label: Forget Host Key
+    hint: Forget the SSH host key recorded on the first connection to the server, for when the server's key was replaced. The next connection records the one it is presented. Known Host Keys above are not affected.
+    warn: Whichever server answers the next connection is trusted. Check with whoever runs it that its key was really replaced, or enter the new key under Known Host Keys instead.
+    icon: key
   purge:
     label: Purge Local Repository
     hint: Delete the working copy of the instance that answers this request. The next sync there takes it again from the remote, with the changes the wiki has queued on top, so nothing is lost. The remote is not touched and nothing is committed.

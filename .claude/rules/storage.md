@@ -8,6 +8,7 @@ paths:
   - "backend/helpers/storageObjects.ts"
   - "backend/helpers/git.ts"
   - "backend/helpers/storageNetwork.ts"
+  - "backend/helpers/sshHostKeys.ts"
   - "backend/models/security.ts"
   - "frontend/src/pages/AdminSecurity.vue"
   - "backend/controllers/files.ts"
@@ -357,6 +358,10 @@ misconfigured one reads healthy until something is actually asked of it.
   the server's ssh config while local credentials are allowed. simple-git warns that it will refuse
   config keys it does not know in its next major version, so every key `prepareRepo` writes that is
   not on its list goes in `allowConfig`.
+- **ssh is told which host key to expect with the address** (`trustSshRemote`, from `pinRemote`):
+  `HostKeyAlias` keeps the server known by its NAME, since `-o HostName=` alone would have ssh look
+  the address up, and a forged DNS answer would then pass for a server never seen before. See **An SSH
+  server is recognized by its host key** below.
 - **The git binary is the operator's**, `gitBinaryPath` in `config.yml`, empty for the one on PATH —
   never a target prop, since it is a program this server runs.
 - The rest of the operator's git config is inherited on purpose — including `commit.gpgsign`, which
@@ -389,7 +394,7 @@ derived and swept; a storage target is where content actually lives.
 **What a target reaches is the operator's to say.** `manage:storage` configures a target completely,
 and the rules for what it may hold are the same for every caller — `manage:system` is not a way round
 them, and nothing in `api/storage.ts` asks who the caller is. What a target may reach BEYOND its own
-configuration is four settings in the `security` blob, on the Storage card under **Admin → Security**,
+configuration is five settings in the `security` blob, on the Storage card under **Admin → Security**,
 which take `manage:system`: whoever configures a target cannot widen its reach. All off by default
 and read per operation (`security.storagePolicy()`):
 
@@ -433,6 +438,9 @@ and read per operation (`security.storagePolicy()`):
   credential` prop (git's `sshPrivateKeyPath`) can be set only while local credentials are allowed.
   Anything new the wiki writes under the data directory is built with `internalDataPath` into one of
   `INTERNAL_DATA_DIRS`, or goes on that list.
+- **`storageAllowAnyHostKey`** — whether a git or SFTP target may be set to accept any SSH host key.
+  Whoever holds `manage:storage` is never shown a target's password, and could otherwise have it sent
+  to a server answering in place of the real one. See **An SSH server is recognized by its host key**.
 
 **A stored secret is kept only for the destination it was entered for.** The mask a `sensitive`
 prop reads as means "unchanged" on a save, and on its own it would mean that whatever else changed —
@@ -462,6 +470,35 @@ rather than being sent, so another bucket the same keys reach is the most a re-p
 — written to by Export Everything, read for files at the wiki's own paths — and re-entering a key
 to move a bucket was judged the larger cost. A new prop that decides where a credential is SENT
 declares the flag.
+
+**An SSH server is recognized by its host key**, for `git` and `sftp` alike, and neither client does
+that by itself: `ssh` was run with `StrictHostKeyChecking=no`, and `ssh2` accepts any key unless given
+a `hostVerifier`. Whoever answered in the server's place was pushed the repository, or sent the SFTP
+password. `storage.trustedHostKeys` is the answer both ask for on every connection:
+
+- **The `acceptAnyHostKey` prop** (Accept Any Host Key), off by default, answers `any`: nothing is
+  checked and nothing recorded, and `knownHosts` is hidden. An administrator's explicit choice, like
+  turning `verifySSL` off, and the only way back to an unchecked connection. Only while
+  `storageAllowAnyHostKey` is on: `validateConfig` refuses turning it on otherwise (the prop's
+  `ssh: any-host-key`), and `trustedHostKeys` refuses to connect a target that already has it, rather
+  than quietly checking a key the target says it does not check. A key recorded earlier is
+  kept, and held to again once it is turned off.
+- **The `knownHosts` prop** (Known Host Keys) when it is filled in, and nothing else. Read by
+  `helpers/sshHostKeys.ts`, checked on save through the prop's `ssh: known-hosts`. One that has no
+  key for the server fails the connection rather than falling back on trust.
+- **Otherwise the key presented on the first connection**, in `storageHostKeys` — in the database so
+  that every instance holds to the same one and a replaced container does not start over. Recorded
+  against `host` (`[host]:port` off port 22), so a target pointed elsewhere learns that server's key.
+  Recorded once: `learnHostKey` never replaces a key for the same server.
+- **A different key is refused before anything is authenticated with**, with both fingerprints in the
+  target's `error` (`hostKeyRefusal`). The way on is the module's Forget Host Key action
+  (`storage.forgetHostKey`), or the new key in `knownHosts`. Nothing accepts it by itself.
+- **The server's own `known_hosts` counts only while local credentials are allowed**, for a git target
+  with neither of the above: a key in there is held to, and never recorded.
+- `hostKeyAlgorithms` puts the kinds of key already known first. A server has several and presents
+  the kind the client prefers, so a target knowing only its RSA key would otherwise refuse it.
+
+A new module speaking SSH asks `trustedHostKeys` too.
 
 **A git remote is always on another machine**, for every caller: `storage.checkGitRemote` refuses
 anything but an `https://`, `http://`, `ssh://` or `git://` URL, or `user@host:path` — never a path, a

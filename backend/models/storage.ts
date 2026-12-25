@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { load } from 'js-yaml'
-import { and, asc, desc, eq, getTableColumns, inArray, lt } from 'drizzle-orm'
+import { and, asc, desc, eq, getTableColumns, inArray, lt, ne } from 'drizzle-orm'
 import { isEqual } from 'es-toolkit/predicate'
 import {
   CustomError,
@@ -16,12 +16,20 @@ import {
 } from '../helpers/common.ts'
 import { gitRemoteKind, isValidBranchName } from '../helpers/git.ts'
 import {
+  knownHostKeysFor,
+  parseKnownHosts,
+  sshFingerprint,
+  sshHostLabel
+} from '../helpers/sshHostKeys.ts'
+import {
   sites as sitesTable,
   storage as storageTable,
+  storageHostKeys as storageHostKeysTable,
   storageOutbox as storageOutboxTable,
   storageSyncState as storageSyncStateTable
 } from '../db/schema.ts'
 import type { ModuleProp } from '../helpers/common.ts'
+import type { SshEndpoint, SshHostKey, TrustedHostKeys } from '../helpers/sshHostKeys.ts'
 import type { AssetKind } from './assets.ts'
 
 /** The kinds of content a target can be asked to hold. */
@@ -1187,6 +1195,23 @@ class Storage {
       ) {
         return `"${value}" is not a valid ${prop.title}. A branch name cannot start with a dash or contain spaces, "..", or any of ~ ^ : ? * [ \\.`
       }
+      // -> Left alone when it is on already, so that the rest of the form stays saveable once the setting
+      //    is turned off; `trustedHostKeys` is what refuses to connect then
+      if (
+        prop.ssh === 'any-host-key' &&
+        value === true &&
+        options.stored?.[key] !== true &&
+        !WIKI.models.security.storagePolicy().allowAnyHostKey
+      ) {
+        return `${prop.title} can be enabled only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Storage.`
+      }
+      if (prop.ssh === 'known-hosts' && typeof value === 'string') {
+        try {
+          parseKnownHosts(value)
+        } catch (err: any) {
+          return `${prop.title} cannot be read: ${err.message}.`
+        }
+      }
       if (prop.enum) {
         // -> Enum entries are declared as `value` or `value|label`
         const allowed = prop.enum.map((entry) => entry.split('|')[0])
@@ -2282,6 +2307,107 @@ class Storage {
           })
       }
     })
+  }
+
+  /**
+   * The host keys a target trusts its SSH server by, or null when it has yet to connect to it.
+   *
+   * The Known Host Keys an administrator entered (the `knownHosts` prop) when there are any, and those
+   * alone; otherwise the key the server presented on the first connection (`learnHostKey`). Null means
+   * the caller accepts the key it is shown and records it.
+   *
+   * A target set to accept any host key (the `acceptAnyHostKey` prop) answers `any` before either is
+   * looked at, while `security.storageAllowAnyHostKey` is on: the caller checks nothing and records
+   * nothing. What was recorded earlier stays, and is held to again once the target's setting is off.
+   *
+   * Asked on every connection rather than cached, so that a key learned or forgotten on one instance
+   * counts on all of them.
+   *
+   * @throws When Known Host Keys is set and has nothing for this server, which is a target pointed
+   *   elsewhere since: falling back on trusting the first key shown is what filling it in rules out.
+   *   And when the target accepts any host key and the operator does not allow that
+   */
+  async trustedHostKeys(
+    target: StorageTarget,
+    endpoint: SshEndpoint
+  ): Promise<TrustedHostKeys | null> {
+    if (target.config.acceptAnyHostKey === true) {
+      if (!WIKI.models.security.storagePolicy().allowAnyHostKey) {
+        throw new Error(
+          'This target is set to accept any host key, which is allowed only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Storage. Turn off Accept Any Host Key on the target to have the server checked instead.'
+        )
+      }
+      return { source: 'any', keys: [] }
+    }
+    const label = sshHostLabel(endpoint)
+    const configured: string = target.config.knownHosts ?? ''
+    if (configured.trim().length > 0) {
+      const keys = knownHostKeysFor(configured, endpoint)
+      if (keys.length < 1) {
+        throw new Error(
+          `Known Host Keys has no key for ${label}, so the server cannot be verified. Add its key, or empty the field to trust the one it presents.`
+        )
+      }
+      return { source: 'configured', keys }
+    }
+    const [row] = await WIKI.db
+      .select({ type: storageHostKeysTable.type, key: storageHostKeysTable.key })
+      .from(storageHostKeysTable)
+      .where(
+        and(eq(storageHostKeysTable.targetId, target.id), eq(storageHostKeysTable.host, label))
+      )
+    return row ? { source: 'learned', keys: [row] } : null
+  }
+
+  /**
+   * Record the host key a target's SSH server presented on the first connection to it.
+   *
+   * Never over a key already recorded for the same server: two instances connecting for the first time
+   * together each bring one, and the first stands. A key recorded for another server is replaced, the
+   * target having been pointed away from it.
+   */
+  async learnHostKey(target: StorageTarget, endpoint: SshEndpoint, key: SshHostKey): Promise<void> {
+    const host = sshHostLabel(endpoint)
+    const recorded = await WIKI.db
+      .insert(storageHostKeysTable)
+      .values({ targetId: target.id, host, ...key })
+      .onConflictDoUpdate({
+        target: storageHostKeysTable.targetId,
+        set: { host, ...key, createdAt: new Date() },
+        setWhere: ne(storageHostKeysTable.host, host)
+      })
+      .returning({ targetId: storageHostKeysTable.targetId })
+    if (recorded.length > 0) {
+      WIKI.logger.info(
+        `(STORAGE/${target.module.toUpperCase()}) First connection to ${host}: trusting its host key ${sshFingerprint(key)} (${key.type}) from now on.`
+      )
+    }
+  }
+
+  /**
+   * Forget the host key recorded for a target, so that the next connection trusts the one it is shown.
+   * What a module's Forget Host Key action does.
+   *
+   * @returns What was done, for whoever ran it
+   */
+  async forgetHostKey(target: StorageTarget): Promise<string> {
+    const [row] = await WIKI.db
+      .delete(storageHostKeysTable)
+      .where(eq(storageHostKeysTable.targetId, target.id))
+      .returning()
+    const parts = [
+      row
+        ? `Forgot the host key of ${row.host}, ${sshFingerprint(row)} (${row.type}).`
+        : 'There was no recorded host key to forget.'
+    ]
+    parts.push(
+      target.config.acceptAnyHostKey === true
+        ? 'This target accepts any host key.'
+        : target.config.knownHosts?.trim()
+          ? 'This target only trusts the keys in Known Host Keys, which were not changed.'
+          : 'The key presented on the next connection will be trusted.'
+    )
+    return parts.join(' ')
   }
 
   /**

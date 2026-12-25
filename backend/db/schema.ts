@@ -2386,6 +2386,26 @@ export const storageSyncState = pgTable('storageSyncState', {
   updatedAt: timestamp().notNull().defaultNow()
 })
 
+/**
+ * The host key a target's SSH server presented the first time it was connected to, which is what it is
+ * recognized by from then on. See `storage.trustedHostKeys`.
+ *
+ * Here rather than in a `known_hosts` file, so that every instance trusts the same key and a container
+ * that is replaced does not start over. Only meaningful for the server it was recorded against, which
+ * is why `host` is kept with it: a target pointed somewhere else learns that server's key instead.
+ */
+export const storageHostKeys = pgTable('storageHostKeys', {
+  targetId: uuid()
+    .primaryKey()
+    .references(() => storage.id, { onDelete: 'cascade' }),
+  // -> As `known_hosts` names it: `host`, or `[host]:port`
+  host: text().notNull(),
+  type: varchar({ length: 64 }).notNull(),
+  // -> The public key, base64-encoded
+  key: text().notNull(),
+  createdAt: timestamp().notNull().defaultNow()
+})
+
 // TAGS --------------------------------
 export const tags = pgTable(
   'tags',

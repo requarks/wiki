@@ -181,6 +181,10 @@ affinity: {}
 topologySpreadConstraints: []
 
 # Added to the pod, next to the chart's own (config, data, tmp, home).
+#
+# The known_hosts below is read only while "Allow Use of Local Credentials / Environment Variables" is on
+# under Admin > Security > Storage. Otherwise a Git or SFTP target is given its server's host keys in its
+# own Known Host Keys field.
 volumes: []
 #  - name: git-known-hosts
 #    configMap:

@@ -36,6 +36,7 @@ export const SECURITY_FIELDS = [
   'framing',
   'hstsDuration',
   'privateFetchAllowList',
+  'storageAllowAnyHostKey',
   'storageAllowExternalPaths',
   'storageAllowLocalCredentials',
   'storageAllowLoopback',
@@ -107,6 +108,7 @@ export interface CspSettings {
 /** What a storage target may use beyond its own configuration. See `Security.storagePolicy`. */
 export interface StoragePolicy {
   allowLocalCredentials: boolean
+  allowAnyHostKey: boolean
   allowPrivateNetworks: boolean
   allowLoopback: boolean
   allowExternalPaths: boolean
@@ -530,6 +532,9 @@ class Security {
    * - `allowLoopback`: a host may resolve to this machine.
    * - `allowExternalPaths`: a folder a target writes into may be outside the data directory. See
    *   `storage.checkLocalPath`.
+   * - `allowAnyHostKey`: a git or SFTP target may be set to connect without checking the server's SSH
+   *   host key. Whoever configures a target is never shown its password, and could otherwise have it
+   *   sent to a server answering in place of the real one. See `storage.trustedHostKeys`.
    *
    * A cloud metadata service is never reachable, regardless of what these are set to.
    */
@@ -539,7 +544,8 @@ class Security {
       allowLocalCredentials: security.storageAllowLocalCredentials === true,
       allowPrivateNetworks: security.storageAllowPrivateNetworks === true,
       allowLoopback: security.storageAllowLoopback === true,
-      allowExternalPaths: security.storageAllowExternalPaths === true
+      allowExternalPaths: security.storageAllowExternalPaths === true,
+      allowAnyHostKey: security.storageAllowAnyHostKey === true
     }
   }
 }

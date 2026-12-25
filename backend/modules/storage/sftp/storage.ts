@@ -8,6 +8,14 @@ import {
   serializePage
 } from '../../../helpers/storageFiles.ts'
 import { resolveStorageHost } from '../../../helpers/storageNetwork.ts'
+import {
+  hostKeyAlgorithms,
+  hostKeyRefusal,
+  sshEndpoint,
+  sshFingerprint,
+  sshHostKeyFrom
+} from '../../../helpers/sshHostKeys.ts'
+import type { SshHostKey } from '../../../helpers/sshHostKeys.ts'
 import type { ImportSummary, StoredFile } from '../../../helpers/storageFiles.ts'
 import type { StorageModule, StoragePageRef, StorageTarget } from '../../../models/storage.ts'
 
@@ -21,6 +29,8 @@ const IGNORED_NAME = /^\./
 interface Connection {
   client: SftpClient
   fingerprint: string
+  /** Settles once connected, or fails with why it could not be. */
+  ready: Promise<void>
   queue: Promise<unknown>
 }
 
@@ -42,6 +52,8 @@ function configFingerprint(target: StorageTarget): string {
     c.privateKey,
     c.passphrase,
     c.password,
+    c.knownHosts,
+    c.acceptAnyHostKey,
     WIKI.models.security.storagePolicy()
   ])
 }
@@ -86,21 +98,22 @@ async function withClient<T>(
     connection = undefined
   }
   if (!connection) {
-    connection = { client: new SftpClient(), fingerprint, queue: Promise.resolve() }
-    connections.set(target.id, connection)
-    connection.queue = connect(target, connection.client).catch((err) => {
+    const client = new SftpClient()
+    const ready = connect(target, client).catch((err) => {
       connections.delete(target.id)
       throw err
     })
+    connection = { client, fingerprint, ready, queue: Promise.resolve() }
+    connections.set(target.id, connection)
   }
 
   const entry = connection
-  const result = entry.queue.then(
-    () => run(entry.client),
-    // -> The previous operation failed; this one still gets its turn, on a connection that may well
-    //    have been replaced underneath it
-    () => run(entry.client)
-  )
+  // -> The queue never fails, so an operation gets its turn after one that did. What does fail it is
+  //    the connection, with the reason: running it anyway would only report that there is none
+  const result = entry.queue.then(async () => {
+    await entry.ready
+    return run(entry.client)
+  })
   entry.queue = result.catch(() => {})
   try {
     return await result
@@ -119,6 +132,10 @@ async function withClient<T>(
  * Connected to the address `resolveStorageHost` checked against the storage settings rather than to
  * the name, so that a second lookup cannot answer differently. Nothing of the server's own is used to
  * authenticate: the SSH library offers an agent only when given one, and it is given none.
+ *
+ * The server's host key is checked before anything is authenticated with, since the library accepts any
+ * key when it is not told how to check one, and whoever answers in the server's place is then sent the
+ * password. See `storage.trustedHostKeys`.
  */
 async function connect(target: StorageTarget, client: SftpClient): Promise<void> {
   const { host, port, authMode, username, privateKey, passphrase, password } = target.config
@@ -127,14 +144,48 @@ async function connect(target: StorageTarget, client: SftpClient): Promise<void>
     String(host ?? ''),
     WIKI.models.security.storagePolicy()
   )
-  await client.connect({
-    host: address,
-    port: Number(port) || 22,
-    username,
-    ...(authMode === 'password'
-      ? { password }
-      : { privateKey, ...(passphrase ? { passphrase } : {}) })
+  const endpoint = sshEndpoint(String(host ?? ''), Number(port) || 22)
+  const trusted = await WIKI.models.storage.trustedHostKeys(target, endpoint)
+  let accepted: SshHostKey | null = null
+  let refusal: string | null = null
+  let isHandshakeDone = false
+  // -> The key is only proven to be the server's own once the handshake is over
+  client.on('handshake', () => {
+    isHandshakeDone = true
   })
+  try {
+    await client.connect({
+      host: address,
+      port: endpoint.port,
+      username,
+      algorithms: { serverHostKey: hostKeyAlgorithms(trusted?.keys ?? []) as any },
+      hostVerifier: (blob: Buffer) => {
+        if (trusted?.source === 'any') {
+          return true
+        }
+        const presented = sshHostKeyFrom(blob)
+        // -> Asked again whenever the session renews its keys, which must not bring another server
+        const allowed = trusted?.keys ?? (accepted ? [accepted] : null)
+        if (!presented || (allowed && !allowed.some(({ key }) => key === presented.key))) {
+          refusal = hostKeyRefusal(endpoint, trusted, presented && sshFingerprint(presented))
+          return false
+        }
+        accepted = presented
+        return true
+      },
+      ...(authMode === 'password'
+        ? { password }
+        : { privateKey, ...(passphrase ? { passphrase } : {}) })
+    })
+  } catch (err: any) {
+    throw refusal ? new Error(refusal, { cause: err }) : err
+  } finally {
+    // -> Recorded even when signing in failed, so that the server the credentials are corrected
+    //    for is the one they were first offered to
+    if (!trusted && accepted && isHandshakeDone) {
+      await WIKI.models.storage.learnHostKey(target, endpoint, accepted)
+    }
+  }
   const base = baseDir(target)
   if (!(await client.exists(base))) {
     // -> Not created: the base path is where somebody has decided this site's content belongs, and
@@ -410,6 +461,11 @@ const sftpStorage: StorageModule = {
         await storedPagePath(client, target, ref)
       )
     )
+  },
+
+  /** Trust whichever host key the server presents next. */
+  async forgetHostKey(target: StorageTarget): Promise<string> {
+    return WIKI.models.storage.forgetHostKey(target)
   },
 
   /**

@@ -794,6 +794,18 @@ export type ModuleLocalPathScope = 'data' | 'credential'
  */
 export type ModuleGitValue = 'remote' | 'branch'
 
+/**
+ * What a prop says about recognizing an SSH server.
+ *
+ * `known-hosts` holds the host keys it is recognized by, in the format of a `known_hosts` file
+ * (`parseKnownHosts`).
+ *
+ * `any-host-key` is a switch that has none of them checked. It is set and followed only while the
+ * operator allows it (`security.storageAllowAnyHostKey`), since whoever answers in the server's place
+ * is then sent the target's credentials.
+ */
+export type ModuleSshValue = 'known-hosts' | 'any-host-key'
+
 export interface ModulePropDefinition {
   type: string
   default?: unknown
@@ -807,6 +819,7 @@ export interface ModulePropDefinition {
   readOnly?: boolean
   localPath?: ModuleLocalPathScope
   git?: ModuleGitValue
+  ssh?: ModuleSshValue
   pattern?: string
   min?: number
   icon?: string
@@ -837,6 +850,8 @@ export interface ModuleProp {
   localPath: ModuleLocalPathScope | null
   /** Null unless git reads this prop. See `ModuleGitValue`. */
   git: ModuleGitValue | null
+  /** Null unless this prop is about recognizing an SSH server. See `ModuleSshValue`. */
+  ssh: ModuleSshValue | null
   /**
    * A regular expression a string value has to match in full, or null. Written without `^` and `$`:
    * the check anchors it, so an alternation cannot leave one end open. Checked for every caller by
@@ -990,6 +1005,7 @@ export function parseModuleProps(
       readOnly: def.readOnly || false,
       localPath: def.localPath ?? null,
       git: def.git ?? null,
+      ssh: def.ssh ?? null,
       pattern: def.pattern ?? null,
       min: def.min ?? null,
       icon: def.icon || 'rename',

@@ -1561,6 +1561,8 @@
   "admin.security.storageAllowLoopbackHint": "Lets a storage target connect to this server itself (127.0.0.0/8, ::1), such as a MinIO server running alongside the wiki. Everything else listening on this server becomes reachable to whoever can configure storage targets.",
   "admin.security.storageAllowExternalPaths": "Allow Local Paths Outside the Data Directory",
   "admin.security.storageAllowExternalPathsHint": "Lets the folder a storage target writes into - a Local Disk target's path, a Git target's working copy - be anywhere on this server rather than inside the wiki's data directory (dataPath in config.yml, ./data by default). The wiki's installation folder stays off limits regardless of what this is set to.",
+  "admin.security.storageAllowAnyHostKey": "Allow Accepting Any SSH Host Key",
+  "admin.security.storageAllowAnyHostKeyHint": "Lets a Git or SFTP target be set to connect without checking the server's SSH host key. Whoever can answer in the server's place is then sent the target's content, and its password if it signs in with one. Off, a target already set to accept any host key refuses to connect.",
   "admin.security.webhooks": "Webhooks",
   "admin.security.webhooksInfo": "Applies to all webhooks. A cloud metadata service is never reachable, regardless of what is set here.",
   "admin.security.webhookAllowPrivateNetworks": "Allow Private IPs as Webhook Destinations",

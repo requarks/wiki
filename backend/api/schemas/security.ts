@@ -128,6 +128,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           'Whether a folder a storage target writes into — a Local Disk target’s path, a git target’s working copy — may be anywhere on this server rather than a folder of its own inside the data directory. Even on, it may not be the wiki’s installation folder or anything inside it but the data directory, nor contain the data directory, and two targets may not share a folder. Off by default. Applies at once.'
       },
+      storageAllowAnyHostKey: {
+        type: 'boolean',
+        description:
+          'Whether a git or SFTP storage target may be set to accept any SSH host key, i.e. to connect without checking that the server is the one it was before. Whoever answers in the server’s place is then sent the target’s content and, with password authentication, its password. Off, a target cannot be set to, and one that already is refuses to connect. Off by default. Applies at once.'
+      },
       webhookAllowPrivateNetworks: {
         type: 'boolean',
         description:

@@ -255,6 +255,7 @@ defaults:
       storageAllowPrivateNetworks: false
       storageAllowLoopback: false
       storageAllowExternalPaths: false
+      storageAllowAnyHostKey: false
       # Where a webhook may be delivered beyond the public internet. Both off: only public addresses.
       # A cloud metadata service is never reachable, regardless of what these are set to.
       webhookAllowPrivateNetworks: false

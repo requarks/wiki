@@ -250,6 +250,21 @@
                 :aria-label="t(`admin.security.storageAllowExternalPaths`)" />
             </w-item-section>
           </w-item>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon icon="fingerprint-scan" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.storageAllowAnyHostKey`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.storageAllowAnyHostKeyHint`)
+              }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.storageAllowAnyHostKey"
+                :aria-label="t(`admin.security.storageAllowAnyHostKey`)" />
+            </w-item-section>
+          </w-item>
         </w-card>
         <!-- ----------------------- -->
         <!-- WEBHOOKS -->
@@ -919,6 +934,7 @@ const state = reactive({
     storageAllowPrivateNetworks: false,
     storageAllowLoopback: false,
     storageAllowExternalPaths: false,
+    storageAllowAnyHostKey: false,
     webhookAllowPrivateNetworks: false,
     webhookAllowLoopback: false
   },

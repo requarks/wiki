@@ -77,13 +77,32 @@ props:
     order: 6
     if:
       - { key: 'authMode', eq: 'password' }
+  acceptAnyHostKey:
+    type: Boolean
+    default: false
+    title: Accept Any Host Key
+    ssh: any-host-key
+    hint: Connect without checking the server's SSH host key, for a server whose key changes regularly. Whoever can answer in the server's place is then trusted with everything this target sends and receives. Can be enabled only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Storage.
+    icon: security-ssl
+    order: 7
+  knownHosts:
+    type: String
+    title: Known Host Keys
+    default: ''
+    hint: The public host keys the server is recognized by, one per line as printed by ssh-keyscan. A server presenting any other key is refused. Leave empty to trust the key presented on the first connection, and only that one from then on.
+    icon: fingerprint-scan
+    multiline: true
+    ssh: known-hosts
+    order: 8
+    if:
+      - { key: 'acceptAnyHostKey', eq: false }
   basePath:
     type: String
     title: Base Directory Path
     default: '/var/wiki'
     hint: Where this site's folder tree is written on the remote server. It must already exist and be writable by the user above. Give each site its own path unless you turn on Add Site ID Prefix under Configuration.
     icon: symlink-directory
-    order: 7
+    order: 9
 actions:
   exportAll:
     label: Export Everything
@@ -98,3 +117,8 @@ actions:
     hint: The same walk, with the remote server winning every collision. For a restore, or a tree edited on the server that is meant to be taken as the new truth.
     warn: This replaces what the wiki currently has wherever a remote file lands on it. An overwritten page keeps its previous version in its history, but a file has none - the bytes it replaces are gone from every storage target holding them.
     icon: database-restore
+  forgetHostKey:
+    label: Forget Host Key
+    hint: Forget the SSH host key recorded on the first connection to the server, for when the server's key was replaced. The next connection records the one it is presented. Known Host Keys above are not affected.
+    warn: Whichever server answers the next connection is trusted. Check with whoever runs it that its key was really replaced, or enter the new key under Known Host Keys instead.
+    icon: key
