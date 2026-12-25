@@ -145,9 +145,7 @@
           bordered>
           <w-item v-for="(rule, idx) of lifecycleRules" :key="rule.id ?? rule.key">
             <w-item-section>
-              <w-item-label
-                ><strong>{{ rule.name }}</strong></w-item-label
-              >
+              <w-item-label><strong>{{ rule.name }}</strong></w-item-label>
               <w-item-label caption>{{ triggerSummary(rule) }}</w-item-label>
               <w-item-label v-if="removalSummary(rule)" caption>
                 {{ removalSummary(rule) }}
@@ -158,6 +156,29 @@
                 :class="{ 'text-negative': rule.lastOutcome?.status === `failed` }">
                 {{ outcomeSummary(rule) }}
               </w-item-label>
+              <!-- -> Without an author the rule neither moves nor tags the page: see `isOrphaned` -->
+              <template v-if="rule.isOrphaned">
+                <w-item-label v-if="rule.adopt" caption>
+                  {{ t('editor.lifecycle.adoptPending') }}
+                </w-item-label>
+                <template v-else>
+                  <w-item-label caption class="text-negative">
+                    {{ t('editor.lifecycle.orphaned') }}
+                  </w-item-label>
+                  <div v-if="mayAdopt(rule)">
+                    <w-btn
+                      class="mt-1"
+                      :label="t(`editor.lifecycle.adopt`)"
+                      icon="la:user-check"
+                      no-caps
+                      dense
+                      outline
+                      color="primary"
+                      padding="none sm"
+                      @click="adoptLifecycleRule(idx)" />
+                  </div>
+                </template>
+              </template>
             </w-item-section>
             <w-item-section side>
               <span class="flex flex-nowrap gap-1">
@@ -305,9 +326,7 @@
           <w-item v-for="rel of pageStore.relations" :key="`rel-id-` + rel.id">
             <w-item-section side><w-icon :name="rel.icon" /></w-item-section>
             <w-item-section>
-              <w-item-label
-                ><strong>{{ rel.label }}</strong></w-item-label
-              >
+              <w-item-label><strong>{{ rel.label }}</strong></w-item-label>
               <w-item-label caption>{{ rel.caption }}</w-item-label>
             </w-item-section>
             <w-item-section side>
@@ -956,12 +975,13 @@ function outcomeSummary(rule) {
 function setLifecycleRules(rules) {
   const essentials = (list) =>
     JSON.stringify(
-      (list ?? []).map(({ id, name, trigger, triggerDays, actions }) => ({
+      (list ?? []).map(({ id, name, trigger, triggerDays, actions, adopt = false }) => ({
         id,
         name,
         trigger,
         triggerDays,
-        actions
+        actions,
+        adopt
       }))
     )
   editorStore.lifecycleRules =
@@ -981,9 +1001,26 @@ function saveLifecycleRule(rule) {
     // -> No id until the server gives it one; `key` only tells the list rows apart until then
     rules.push({ ...rule, id: null, key: uuid() })
   } else {
-    rules[state.editLifecycleRuleIdx] = rule
+    // -> Saving an orphaned rule takes it over, whether or not anything in it was changed
+    rules[state.editLifecycleRuleIdx] = rule.isOrphaned ? { ...rule, adopt: true } : rule
   }
   setLifecycleRules(rules)
+}
+/**
+ * Whether the reader may become the author of a rule: the server asks the same of whoever adopts one,
+ * and of the destination of a move besides.
+ */
+function mayAdopt(rule) {
+  return rule.actions.every(
+    ({ kind }) =>
+      (kind !== 'move' || userStore.pagePermissions.includes('manage:pages')) &&
+      (kind !== 'tags' || userStore.pagePermissions.includes('write:tags'))
+  )
+}
+function adoptLifecycleRule(idx) {
+  setLifecycleRules(
+    lifecycleRules.value.map((rule, i) => (i === idx ? { ...rule, adopt: true } : rule))
+  )
 }
 function removeLifecycleRule(idx) {
   setLifecycleRules(lifecycleRules.value.filter((_rule, i) => i !== idx))

@@ -718,7 +718,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
           '`contentAge`: days since the body last changed or the page was last marked reviewed. `commentAge`: days since the last comment (or the page’s creation) or the last review. `interval`: every so many days, from the rule’s creation and then from its last firing. The first two fire once each time their clock runs out.'
       },
       triggerDays: { type: 'integer', minimum: 1, maximum: 3650 },
-      actions: { type: 'array', minItems: 1, maxItems: 5, items: { $ref: 'LifecycleAction#' } }
+      actions: { type: 'array', minItems: 1, maxItems: 5, items: { $ref: 'LifecycleAction#' } },
+      adopt: {
+        type: 'boolean',
+        description:
+          'Makes the caller the author of a rule kept as it was, as changing it would. How a rule whose `isOrphaned` is true is taken over.'
+      }
     }
   })
 
@@ -740,6 +745,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description: 'Who last wrote the rule, and who its actions are carried out as.'
       },
       authorName: { type: ['string', 'null'] },
+      isOrphaned: {
+        type: 'boolean',
+        description:
+          'Whether the rule moves or tags the page while its author’s account is gone or deactivated. Those actions are skipped until somebody takes the rule over, by changing it or with `adopt`.'
+      },
       createdAt: { type: 'string', format: 'date-time' },
       updatedAt: { type: 'string', format: 'date-time' },
       lastFiredAt: { type: ['string', 'null'], format: 'date-time' },

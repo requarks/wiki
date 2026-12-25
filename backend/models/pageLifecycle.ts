@@ -1,4 +1,5 @@
 import { and, asc, eq, notInArray, sql } from 'drizzle-orm'
+import { isEqual } from 'es-toolkit/predicate'
 import {
   comments as commentsTable,
   pageLifecycleRules as rulesTable,
@@ -57,6 +58,8 @@ export interface LifecycleRuleInput {
   trigger: LifecycleTrigger
   triggerDays: number
   actions: LifecycleAction[]
+  /** Make the saver the rule's author even though it says nothing new: taking over an orphaned one. */
+  adopt?: boolean
 }
 
 export interface LifecycleOutcome {
@@ -66,10 +69,12 @@ export interface LifecycleOutcome {
 }
 
 /** A rule as it is stored and read back. */
-export interface LifecycleRule extends LifecycleRuleInput {
+export interface LifecycleRule extends Omit<LifecycleRuleInput, 'adopt'> {
   id: string
   authorId: string | null
   authorName: string | null
+  /** It has actions carried out as its author, whose account is gone or deactivated. */
+  isOrphaned: boolean
   createdAt: Date
   updatedAt: Date
   lastFiredAt: Date | null
@@ -130,13 +135,19 @@ export function isDue(candidate: DueCandidate, now: Temporal.Instant): boolean {
   return Temporal.Instant.compare(rule.lastFiredAt.toTemporalInstant(), anchor) < 0
 }
 
+/** Whether a rule does anything that is carried out as its author, and so needs one. */
+function needsAuthor(actions: LifecycleAction[]): boolean {
+  return actions.some((action) => action.kind === 'move' || action.kind === 'tags')
+}
+
 /** Two rules say the same thing, which is what decides whether saving one makes its saver its author. */
 function sameRule(a: LifecycleRuleInput, b: LifecycleRuleInput): boolean {
   return (
     a.name === b.name &&
     a.trigger === b.trigger &&
     a.triggerDays === b.triggerDays &&
-    JSON.stringify(a.actions) === JSON.stringify(b.actions)
+    // -> Not as strings: `jsonb` hands an action back with its keys in an order of its own
+    isEqual(a.actions, b.actions)
   )
 }
 
@@ -151,12 +162,16 @@ class PageLifecycle {
   /** A page's rules, oldest first, with the name of whoever last wrote each. */
   async rulesOf(pageId: string): Promise<LifecycleRule[]> {
     const rows = await WIKI.db
-      .select({ rule: rulesTable, authorName: usersTable.name })
+      .select({
+        rule: rulesTable,
+        authorName: usersTable.name,
+        authorIsActive: usersTable.isActive
+      })
       .from(rulesTable)
       .leftJoin(usersTable, eq(usersTable.id, rulesTable.authorId))
       .where(eq(rulesTable.pageId, pageId))
       .orderBy(asc(rulesTable.createdAt), asc(rulesTable.id))
-    return rows.map(({ rule, authorName }) => ({
+    return rows.map(({ rule, authorName, authorIsActive }) => ({
       id: rule.id,
       name: rule.name,
       trigger: rule.trigger as LifecycleTrigger,
@@ -164,6 +179,7 @@ class PageLifecycle {
       actions: rule.actions as LifecycleAction[],
       authorId: rule.authorId,
       authorName: authorName ?? null,
+      isOrphaned: !authorIsActive && needsAuthor(rule.actions as LifecycleAction[]),
       createdAt: rule.createdAt,
       updatedAt: rule.updatedAt,
       lastFiredAt: rule.lastFiredAt,
@@ -274,29 +290,34 @@ class PageLifecycle {
       name,
       trigger: input.trigger,
       triggerDays: input.triggerDays,
-      actions
+      actions,
+      adopt: input.adopt ?? false
     }
   }
 
   /**
-   * Which of these rules are new or say something different from what is stored — the ones whose
-   * saver becomes their author, and whose actions the route therefore has to check the saver may
-   * take.
+   * Which of these rules are new, say something different from what is stored, or are being adopted —
+   * the ones whose saver becomes their author, and whose actions the route therefore has to check the
+   * saver may take.
    */
   async changedRules(pageId: string, inputs: LifecycleRuleInput[]): Promise<LifecycleRuleInput[]> {
     const stored = new Map((await this.rulesOf(pageId)).map((rule) => [rule.id, rule]))
     return inputs.filter((input) => {
       const current = input.id ? stored.get(input.id) : undefined
-      return !current || !sameRule(input, current)
+      return !current || input.adopt || !sameRule(input, current)
     })
   }
 
   /**
    * Replace a page's rules with these, already normalized.
    *
-   * By id: a rule left out is deleted, a rule that says something new is rewritten with its saver as
-   * its author, and a rule that is unchanged is not touched at all — its author, and when it last
+   * By id: a rule left out is deleted, a rule that says something new or is adopted is rewritten with
+   * its saver as its author, and any other is not touched at all — its author, and when it last
    * fired, stay as they were. An id this page does not have is a new rule, given an id of its own.
+   *
+   * A rule that changes hands after a firing that did not do all it should is due again: what stopped
+   * it may have been its author, and a "days since" rule would otherwise wait for the page to change
+   * before trying as the new one.
    *
    * A banner whose rule this save removes, or stops putting one up, is taken down with it: nothing
    * would ever explain it, and nobody could tell which rule to change to stop it coming back.
@@ -358,6 +379,7 @@ class PageLifecycle {
         if (!current) {
           await tx.insert(rulesTable).values({ ...fields, pageId: page.id })
         } else if (
+          input.adopt ||
           !sameRule(input, {
             name: current.name,
             trigger: current.trigger as LifecycleTrigger,
@@ -365,7 +387,13 @@ class PageLifecycle {
             actions: current.actions as LifecycleAction[]
           })
         ) {
-          await tx.update(rulesTable).set(fields).where(eq(rulesTable.id, current.id))
+          const lastOutcome = current.lastOutcome as LifecycleOutcome | null
+          const isDueAgain =
+            current.authorId !== actorId && lastOutcome && lastOutcome.status !== 'applied'
+          await tx
+            .update(rulesTable)
+            .set({ ...fields, ...(isDueAgain && { lastFiredAt: null, lastOutcome: null }) })
+            .where(eq(rulesTable.id, current.id))
         }
       }
     })
@@ -451,8 +479,12 @@ class PageLifecycle {
   }
 
   /**
-   * Carry out one rule's actions, as its author — or, when that account is gone or disabled, as the
-   * wiki's own longest-standing administrator — and record how it went on the rule.
+   * Carry out one rule's actions, as its author, and record how it went on the rule.
+   *
+   * With no author left to act as — the account is gone or deactivated — the actions that edit the
+   * page are skipped, and never carried out as anybody else: losing the account must not get a rule
+   * further than losing a permission does. The banner and the notification still happen, since
+   * neither is done in anybody's name.
    *
    * Tags, then the banner, then the move, then the notification: the owners are told last, so the
    * link they get is to where the page now is. One action failing does not stop the others.
@@ -472,6 +504,11 @@ class PageLifecycle {
     }
 
     const actors = await this.actorsFor(rule.authorId)
+    let isOrphaned = false
+    const skipOrphaned = (message: string) => {
+      isOrphaned = true
+      skip(`${message}: the account of the rule's author is gone or deactivated.`)
+    }
     const actions = rule.actions as LifecycleAction[]
     const reason = `Lifecycle rule: ${rule.name}`.slice(0, 255)
     const mayAt = (
@@ -482,115 +519,119 @@ class PageLifecycle {
       actors !== null &&
       WIKI.models.groups.checkAccess(actors.access, permission, { siteId, ...ref }, options)
 
-    if (!actors) {
-      fail('Nobody to act as: the author is gone and the wiki has no active administrator.')
-    } else {
-      for (const action of actions
-        .filter((action) => LIFECYCLE_ORDER.includes(action.kind))
-        .sort((a, b) => LIFECYCLE_ORDER.indexOf(a.kind) - LIFECYCLE_ORDER.indexOf(b.kind))) {
-        const page = await WIKI.models.pages.getPage({ siteId, id: rule.pageId })
-        if (!page) {
-          fail('The page is gone.')
-          break
-        }
-        try {
-          switch (action.kind) {
-            case 'tags': {
-              const tags = [...new Set([...(page.tags ?? []), ...action.tags])]
-              if (tags.length === (page.tags ?? []).length) {
-                break
-              }
-              // -> Skipped rather than failed: the lock is somebody's decision, not a fault
-              if (page.isEditLocked) {
-                skip('Tags not applied: the page is locked against edits.')
-                break
-              }
-              /*
-                Asked again now, not only when the rule was saved: the author may have lost it since.
-                The same three questions `retagRefusal` asked when the rule was saved, the new tags
-                passed as `retaggedTo` so that a board's front page is asked about them rather than
-                about the tags the board list holds for it (`feedback.ruleRefFor`).
-              */
-              const retagged = { retaggedTo: tags }
-              if (!mayAt('write:tags', page) || !mayAt('write:tags', page, retagged)) {
-                skip('Tags not applied: the author may no longer change tags here.')
-                break
-              }
-              if (!mayAt('write:pages', page, retagged)) {
-                skip('Tags not applied: the author may not give this page those tags.')
-                break
-              }
-              await WIKI.models.pages.updatePage(
-                siteId,
-                page.id,
-                { tags, reasonForChange: reason },
-                actors.page
-              )
+    for (const action of actions
+      .filter((action) => LIFECYCLE_ORDER.includes(action.kind))
+      .sort((a, b) => LIFECYCLE_ORDER.indexOf(a.kind) - LIFECYCLE_ORDER.indexOf(b.kind))) {
+      const page = await WIKI.models.pages.getPage({ siteId, id: rule.pageId })
+      if (!page) {
+        fail('The page is gone.')
+        break
+      }
+      try {
+        switch (action.kind) {
+          case 'tags': {
+            const tags = [...new Set([...(page.tags ?? []), ...action.tags])]
+            if (tags.length === (page.tags ?? []).length) {
               break
             }
-            case 'banner':
-              await this.setBanner(page.id, {
-                message: action.message,
-                icon: action.icon,
-                ruleId: rule.id,
-                setAt: Temporal.Now.instant().toString({ smallestUnit: 'millisecond' })
-              })
-              break
-            case 'move': {
-              const path = this.destinationOf(action.path, page.path)
-              if (path === page.path) {
-                break
-              }
-              if (page.isEditLocked) {
-                skip(`Not moved to /${path}: the page is locked against edits.`)
-                break
-              }
-              const destination = { path, locale: page.locale, tags: page.tags ?? [] }
-              if (!mayAt('manage:pages', page) || !mayAt('manage:pages', destination)) {
-                skip(`Not moved to /${path}: the author may no longer move this page there.`)
-                break
-              }
-              const taken = await WIKI.db
-                .select({ id: pagesTable.id })
-                .from(pagesTable)
-                .where(
-                  and(
-                    eq(pagesTable.siteId, siteId),
-                    eq(pagesTable.locale, page.locale),
-                    eq(pagesTable.path, path)
-                  )
-                )
-                .limit(1)
-              if (taken.length > 0) {
-                skip(`Not moved: a page already exists at /${path}.`)
-                break
-              }
-              await WIKI.models.pages.movePage(siteId, page.id, { path }, actors.page)
-              await WIKI.models.pages.relinkMovedPage(
-                siteId,
-                page.id,
-                { locale: page.locale, path: page.path },
-                actors.page,
-                (ref) => WIKI.models.groups.checkAccess(actors.access, 'write:pages', ref)
-              )
-              notes.push(`Moved to /${path}.`)
+            // -> Skipped rather than failed: the lock is somebody's decision, not a fault
+            if (page.isEditLocked) {
+              skip('Tags not applied: the page is locked against edits.')
               break
             }
-            case 'notify':
-              await WIKI.models.notifications.emit('page:lifecycle', {
-                siteId,
-                actorId: null,
-                data: {
-                  variant: 'triggered',
-                  page: WIKI.models.notifications.pageSnapshot(page),
-                  excerpt: rule.name
-                }
-              })
+            if (!actors) {
+              skipOrphaned('Tags not applied')
               break
+            }
+            /*
+              Asked again now, not only when the rule was saved: the author may have lost it since.
+              The same three questions `retagRefusal` asked when the rule was saved, the new tags
+              passed as `retaggedTo` so that a board's front page is asked about them rather than
+              about the tags the board list holds for it (`feedback.ruleRefFor`).
+            */
+            const retagged = { retaggedTo: tags }
+            if (!mayAt('write:tags', page) || !mayAt('write:tags', page, retagged)) {
+              skip('Tags not applied: the author may no longer change tags here.')
+              break
+            }
+            if (!mayAt('write:pages', page, retagged)) {
+              skip('Tags not applied: the author may not give this page those tags.')
+              break
+            }
+            await WIKI.models.pages.updatePage(
+              siteId,
+              page.id,
+              { tags, reasonForChange: reason },
+              actors.page
+            )
+            break
           }
-        } catch (err: any) {
-          fail(`${action.kind}: ${err.message}`)
+          case 'banner':
+            await this.setBanner(page.id, {
+              message: action.message,
+              icon: action.icon,
+              ruleId: rule.id,
+              setAt: Temporal.Now.instant().toString({ smallestUnit: 'millisecond' })
+            })
+            break
+          case 'move': {
+            const path = this.destinationOf(action.path, page.path)
+            if (path === page.path) {
+              break
+            }
+            if (page.isEditLocked) {
+              skip(`Not moved to /${path}: the page is locked against edits.`)
+              break
+            }
+            if (!actors) {
+              skipOrphaned(`Not moved to /${path}`)
+              break
+            }
+            const destination = { path, locale: page.locale, tags: page.tags ?? [] }
+            if (!mayAt('manage:pages', page) || !mayAt('manage:pages', destination)) {
+              skip(`Not moved to /${path}: the author may no longer move this page there.`)
+              break
+            }
+            const taken = await WIKI.db
+              .select({ id: pagesTable.id })
+              .from(pagesTable)
+              .where(
+                and(
+                  eq(pagesTable.siteId, siteId),
+                  eq(pagesTable.locale, page.locale),
+                  eq(pagesTable.path, path)
+                )
+              )
+              .limit(1)
+            if (taken.length > 0) {
+              skip(`Not moved: a page already exists at /${path}.`)
+              break
+            }
+            await WIKI.models.pages.movePage(siteId, page.id, { path }, actors.page)
+            await WIKI.models.pages.relinkMovedPage(
+              siteId,
+              page.id,
+              { locale: page.locale, path: page.path },
+              actors.page,
+              (ref) => WIKI.models.groups.checkAccess(actors.access, 'write:pages', ref)
+            )
+            notes.push(`Moved to /${path}.`)
+            break
+          }
+          case 'notify':
+            await WIKI.models.notifications.emit('page:lifecycle', {
+              siteId,
+              actorId: null,
+              data: {
+                variant: 'triggered',
+                page: WIKI.models.notifications.pageSnapshot(page),
+                excerpt: rule.name
+              }
+            })
+            break
         }
+      } catch (err: any) {
+        fail(`${action.kind}: ${err.message}`)
       }
     }
 
@@ -612,11 +653,13 @@ class PageLifecycle {
     /*
       Last, once everything else has been done and recorded: a rule that removes itself after this
       firing has still done what it fires for. Every firing counts, whatever came of it -- it is the
-      trigger that is being counted, not the success of the actions.
+      trigger that is being counted, not the success of the actions. The exception is a rule that was
+      stopped for want of an author, which stays to be taken over: gone, nobody would know that what
+      it was there to do never happened.
     */
     const remove = actions.find((action) => action.kind === 'remove')
     let removed = false
-    if (remove && counted && counted.fireCount >= remove.after) {
+    if (remove && !isOrphaned && counted && counted.fireCount >= remove.after) {
       await WIKI.db.delete(rulesTable).where(eq(rulesTable.id, rule.id))
       removed = true
     }
@@ -631,27 +674,25 @@ class PageLifecycle {
   }
 
   /**
-   * Who a rule acts as: its author while their account is active, else the system actor. Both the
-   * actor a page save takes and the one a page rule is asked about.
+   * Who a rule acts as: its author, or null once their account is gone or deactivated. Both the actor
+   * a page save takes and the one a page rule is asked about.
    */
   private async actorsFor(
     authorId: string | null
   ): Promise<{ page: PageActor; access: AccessActor } | null> {
-    let userId = authorId
-    if (userId) {
-      const active = await WIKI.db
-        .select({ id: usersTable.id })
-        .from(usersTable)
-        .where(and(eq(usersTable.id, userId), eq(usersTable.isActive, true)))
-        .limit(1)
-      userId = active.length > 0 ? userId : null
-    }
-    userId ??= await WIKI.models.users.getSystemActorId()
-    if (!userId) {
+    if (!authorId) {
       return null
     }
-    const access = await WIKI.models.groups.actorForUser(userId)
-    return { page: { id: userId, ...access }, access }
+    const active = await WIKI.db
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(and(eq(usersTable.id, authorId), eq(usersTable.isActive, true)))
+      .limit(1)
+    if (active.length < 1) {
+      return null
+    }
+    const access = await WIKI.models.groups.actorForUser(authorId)
+    return { page: { id: authorId, ...access }, access }
   }
 }
 

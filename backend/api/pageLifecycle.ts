@@ -41,7 +41,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: "Set a page's lifecycle rules",
         description:
-          'Replaces the page’s lifecycle rules with these. A rule sent with its `id` and unchanged is left exactly as it was — its author, and when it last fired. A rule that is new or says something different is written with the caller as its author, and its actions are later carried out as them.\n\nNeeds `write:pages` on the page. A new or changed rule that moves the page also needs `manage:pages` on it and at where it would go; one that applies tags needs `write:tags` on the page as it stands and as the tags leave it. Only one rule may show a banner. Records no page version.',
+          'Replaces the page’s lifecycle rules with these. A rule sent with its `id` and unchanged is left exactly as it was — its author, and when it last fired. A rule that is new, says something different or is sent with `adopt` is written with the caller as its author, and its actions are later carried out as them. Once its author’s account is gone or deactivated, a rule no longer moves or tags the page until somebody takes it over.\n\nNeeds `write:pages` on the page. A new, changed or adopted rule that moves the page also needs `manage:pages` on it and at where it would go; one that applies tags needs `write:tags` on the page as it stands and as the tags leave it. Only one rule may show a banner. Records no page version.',
         tags: ['Pages'],
         params: pageParams,
         body: {

@@ -1584,7 +1584,7 @@ export const usePageStore = defineStore('page', {
         await API_CLIENT.put(`sites/${siteStore.id}/pages/${this.id}/lifecycle-rules`, {
           json: {
             rules: rules.map((rule) =>
-              pick(rule, ['id', 'name', 'trigger', 'triggerDays', 'actions'])
+              pick(rule, ['id', 'name', 'trigger', 'triggerDays', 'actions', 'adopt'])
             )
           }
         }).json()
