@@ -2519,7 +2519,12 @@ async function routes(app: FastifyInstance) {
                     content: { type: 'string' },
                     contentHash: { type: 'string' },
                     config: { type: 'object', additionalProperties: true },
-                    pageExtensions: { type: 'array', items: { type: 'string' } }
+                    pageExtensions: { type: 'array', items: { type: 'string' } },
+                    proseOnly: {
+                      type: 'boolean',
+                      description:
+                        'True for an idea on a feedback board that is still as it was submitted: render it with the markdown ideas are submitted in, not a page’s.'
+                    }
                   }
                 }
               }
@@ -2717,7 +2722,12 @@ async function routes(app: FastifyInstance) {
                     contentHash: { type: 'string' },
                     tags: { type: 'array', items: { type: 'string' } },
                     config: { type: 'object', additionalProperties: true },
-                    pageExtensions: { type: 'array', items: { type: 'string' } }
+                    pageExtensions: { type: 'array', items: { type: 'string' } },
+                    proseOnly: {
+                      type: 'boolean',
+                      description:
+                        'True for an idea on a feedback board that is still as it was submitted: render it with the markdown ideas are submitted in, not a page’s.'
+                    }
                   }
                 }
               }

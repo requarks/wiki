@@ -47,6 +47,8 @@ export interface PageFixPreview {
   /** What rendering the new source needs: the site's config for the editor, and its page extensions. */
   config: Record<string, any>
   pageExtensions: string[]
+  /** Whether to render it as a submitted idea — see `rendering.rerenderPermissions`. */
+  proseOnly: boolean
 }
 
 /** A tag rule that would stop matching the pages it was written for once their tags are normalized. */
@@ -133,6 +135,7 @@ class ContentFixes {
         editor: pagesTable.editor,
         content: pagesTable.content,
         tags: pagesTable.tags,
+        render: pagesTable.render,
         isEditLocked: pagesTable.isEditLocked
       })
       .from(pagesTable)
@@ -157,7 +160,8 @@ class ContentFixes {
         contentHash: hashContent(row.content),
         tags: result.tags,
         config: WIKI.models.rendering.editorConfigFor(siteId, row.editor),
-        pageExtensions: WIKI.sites[siteId]?.config?.pageExtensions ?? []
+        pageExtensions: WIKI.sites[siteId]?.config?.pageExtensions ?? [],
+        proseOnly: WIKI.models.rendering.isSubmittedIdea({ ...row, siteId })
       })
     }
     return previews
@@ -181,6 +185,8 @@ class ContentFixes {
       .select({
         editor: pagesTable.editor,
         content: pagesTable.content,
+        locale: pagesTable.locale,
+        path: pagesTable.path,
         tags: pagesTable.tags,
         render: pagesTable.render,
         isEditLocked: pagesTable.isEditLocked
@@ -230,7 +236,7 @@ class ContentFixes {
           actor,
           // -> What the page was allowed to carry, never what the administrator running this may:
           //    see `rendering.storeRerender`, which faces the same question
-          { renderPermissions: WIKI.models.rendering.inheritedPermissions(page.render) }
+          { renderPermissions: WIKI.models.rendering.rerenderPermissions({ ...page, siteId }) }
         )
       )
     )

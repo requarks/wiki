@@ -2810,7 +2810,7 @@ class Pages {
    *   this page. For a save made on the page's behalf rather than as its author's own writing — Check
    *   and Fix Content rewrites the syntax of somebody else's page and renders it again, and a render
    *   sanitized against an administrator's permissions would bring back every embed the sanitizer once
-   *   took out of it. See `rendering.inheritedPermissions`.
+   *   took out of it. See `rendering.rerenderPermissions`.
    */
   async updatePage(
     siteId: string,
@@ -4482,13 +4482,21 @@ class Pages {
    * across the whole instance. See `models/rendering.ts`.
    *
    * What the render may carry is settled here, while there is still an actor to ask, and travels with
-   * the queued request.
+   * the queued request. It is what the actor may embed when the content is theirs, just written, and
+   * what the page could carry already with `unchanged`: asking for somebody else's page to be drawn
+   * again is not vouching for what is in it. See `rendering.rerenderPermissions`.
    *
+   * @param options.unchanged The actor is not the one who wrote the content, only asking
    * @returns False when there is no such page
    * @throws `renderUnsupportedEditor` for a page the server cannot render, or
    *         `renderPuppeteerMissing` when nothing here could drain the queue
    */
-  async queueRerender(siteId: string, id: string, actor: PageActor): Promise<boolean> {
+  async queueRerender(
+    siteId: string,
+    id: string,
+    actor: PageActor,
+    { unchanged = false }: { unchanged?: boolean } = {}
+  ): Promise<boolean> {
     const page = await this.getPage({ siteId, id })
     if (!page) {
       return false
@@ -4498,8 +4506,15 @@ class Pages {
     await WIKI.models.rendering.queuePage({
       siteId,
       pageId: page.id,
-      permissions: renderPermissionsFor(actor, page),
-      requestedById: actor.id
+      permissions: unchanged
+        ? WIKI.models.rendering.rerenderPermissions({
+            ...page,
+            siteId,
+            render: page.render ?? null
+          })
+        : renderPermissionsFor(actor, page),
+      requestedById: actor.id,
+      keepPending: unchanged
     })
     return true
   }

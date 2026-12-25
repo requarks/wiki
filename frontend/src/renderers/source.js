@@ -1,3 +1,4 @@
+import { renderIdea } from './feedback'
 import { MarkdownRenderer } from './markdown'
 
 /**
@@ -20,11 +21,16 @@ import { MarkdownRenderer } from './markdown'
  *                        would have produced in it
  * @param {object} context What the source cannot say about itself: `pagePath`, which a relative image
  *                         in it resolves against, `pageExtensions`, the site's, which tell a link to
- *                         a page from one to a file, and `editor`, which picks the pipeline
+ *                         a page from one to a file, and `editor`, which picks the pipeline.
+ *                         `proseOnly` picks the one ideas are submitted in instead, for an idea that
+ *                         is still as it was submitted
  * @returns {Promise<string>} Rendered HTML, before the server's own post-processing
  */
 export async function renderSource(content, config = {}, context = {}) {
-  const { editor = 'markdown', ...rest } = context
+  const { editor = 'markdown', proseOnly = false, ...rest } = context
+  if (proseOnly) {
+    return renderIdea(content)
+  }
   if (editor === 'asciidoc') {
     const { AsciidocRenderer } = await import('./asciidoc')
     return new AsciidocRenderer(config).render(content ?? '', rest)

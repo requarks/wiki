@@ -1,0 +1,1 @@
+ALTER TABLE "pageRenderQueue" ADD COLUMN "proseOnly" boolean DEFAULT false NOT NULL;

@@ -327,7 +327,8 @@ async function renderPage(page, source) {
     html = await renderSource(source.content, source.config, {
       pagePath: source.path,
       pageExtensions: source.pageExtensions,
-      editor: source.editor
+      editor: source.editor,
+      proseOnly: source.proseOnly
     })
     rendering.finish(
       t('admin.utilities.pageRenders.logRendered', {

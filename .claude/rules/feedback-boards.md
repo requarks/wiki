@@ -48,6 +48,12 @@ frontend `PageFeedback.vue` (the listing), `PageFeedbackIdea.vue` (an idea's hea
 - **That is also what lets the listing be SQL** — filtered, counted, sorted and paged by the
   database, where a blog reads every post and filters in code. Don't add a per-idea access check to
   it.
+- **An idea stays the prose it was submitted in until somebody saves it from the full editor**, however
+  it is rendered again. Its source is whatever was typed, so a re-render through the page pipeline
+  would bring in blocks, images and raw HTML the submission was refused.
+  `rendering.isSubmittedIdea` tells one by its render, and `proseOnly` has it rendered by
+  `renderIdea` and held to `sanitizeProse`. A new way of re-rendering pages takes its permissions from
+  `rendering.rerenderPermissions`, which carries it — never from whoever asked.
 - **No `feedbackStatuses` row means `open`.** Status is not page content: setting one writes that
   row (and the audit log), never a page version. Changing it takes `review:pages` or `manage:pages`
   at the board.

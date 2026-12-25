@@ -311,7 +311,8 @@ async function fixPage(page, { runId, siteId, fixes }) {
       render = await renderSource(page.content, page.config, {
         pagePath: page.path,
         pageExtensions: page.pageExtensions,
-        editor: page.editor
+        editor: page.editor,
+        proseOnly: page.proseOnly
       })
       rendering.finish(t('admin.utilities.contentFixes.logRendered', { ms: rendering.elapsed() }))
     } catch (err) {

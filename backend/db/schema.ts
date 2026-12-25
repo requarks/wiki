@@ -2171,6 +2171,8 @@ export const pageRenderQueue = pgTable(
     allowScripts: boolean().notNull().default(false),
     /** `write:styles` — whether this render may keep `<style>` and inline `style` attributes. */
     allowStyles: boolean().notNull().default(false),
+    /** Whether this is an idea still held to the prose it was submitted in — see `RenderPermissions`. */
+    proseOnly: boolean().notNull().default(false),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp().notNull().defaultNow(),
     pageId: uuid()

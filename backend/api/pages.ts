@@ -1998,7 +1998,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Queue a page to be rendered again from its source',
         description:
-          'For when a stored render has gone stale and nobody has the page open to re-save it. The markdown pipeline lives in the frontend, so the server drives it in a headless browser and the result matches what the editor would produce — which means this needs the Puppeteer extension, and answers 503 without it.\n\nAnswers 202: a browser is far too heavy to hold a request open for, so the page joins a queue that is drained one page at a time and its render is replaced when its turn comes. Asking twice for the same page is one render of whatever the content has become by then. Rate limited, to bound how fast the queue can be filled.',
+          'For when a stored render has gone stale and nobody has the page open to re-save it. The markdown pipeline lives in the frontend, so the server drives it in a headless browser and the result matches what the editor would produce — which means this needs the Puppeteer extension, and answers 503 without it.\n\nAnswers 202: a browser is far too heavy to hold a request open for, so the page joins a queue that is drained one page at a time and its render is replaced when its turn comes. Asking twice for the same page is one render of whatever the content has become by then. Rate limited, to bound how fast the queue can be filled.\n\nWhat the render may carry is what the page’s current render shows it was allowed to, not what the caller may embed: an `<iframe>` or a `<style>` that is not in the current render is stripped, and a page with no render yet gets neither. To add one, save the page with its `render`.',
         tags: ['Pages'],
         params: pageIdParam,
         response: {
@@ -2032,7 +2032,9 @@ async function routes(app: FastifyInstance) {
       const queued = await WIKI.models.pages.queueRerender(
         req.params.siteId,
         req.params.pageId,
-        actor
+        actor,
+        // -> Whoever asks did not write what is there, so it keeps what it could carry and no more
+        { unchanged: true }
       )
       if (!queued) {
         return reply.notFound('This page does not exist.')

@@ -38,7 +38,7 @@ stands, refusing with 409 when the source hash no longer matches what the render
 fix has to be deterministic, and has to skip anything inside a fenced code block.
 
 **Rendering is the browser's**, as for Rerender All Pages, because the markdown renderer is in the
-frontend. The render is sanitized against `rendering.inheritedPermissions(page.render)`, passed to
+frontend. The render is sanitized against `rendering.rerenderPermissions(page)`, passed to
 `updatePage` as `renderPermissions` — never the administrator's own permissions, which would bring
 back every embed the sanitizer once stripped from the page. That trusts the render to speak for the
 source beside it, which `updatePage` keeps true: a save of source without HTML narrows the old render

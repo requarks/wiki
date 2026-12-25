@@ -29,6 +29,11 @@ export interface RenderPermissions {
   scripts: boolean
   /** `write:styles` — may embed `<style>`. */
   styles: boolean
+  /**
+   * Hold the render to the prose an idea on a feedback board is submitted in (`sanitizeProse`), which
+   * is less than any page: no block, no image, no raw HTML. For rendering such an idea again.
+   */
+  proseOnly?: boolean
 }
 
 /** A block element a render may carry, with every attribute its component reads. */
@@ -346,7 +351,7 @@ const ALLOWED_SCHEMES = ['http', 'https', 'mailto', 'tel', 'ftp']
  * code spans and fenced code, quotes, lists and links. A change to the rules enabled there is a change
  * here too.
  */
-const PROSE_ALLOWED_TAGS = [
+export const PROSE_ALLOWED_TAGS = [
   'p',
   'br',
   'em',
@@ -360,6 +365,12 @@ const PROSE_ALLOWED_TAGS = [
   'li',
   'a'
 ]
+
+/**
+ * What the links of an idea on a feedback board leave with, set by whoever submitted it. The same as
+ * the frontend's `renderers/feedback.js`.
+ */
+export const IDEA_LINK_REL = 'nofollow ugc noopener'
 
 /**
  * Sanitize HTML that is meant to be prose markdown, and only that.

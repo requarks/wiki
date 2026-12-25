@@ -12,7 +12,12 @@ import { CustomError } from '../helpers/common.ts'
 import { selfOrigin } from '../helpers/network.ts'
 import { iconSize } from '../helpers/iconRef.ts'
 import { hrefsFrom } from '../helpers/pageLinks.ts'
-import { sanitizeRender } from '../helpers/sanitizeRender.ts'
+import {
+  IDEA_LINK_REL,
+  PROSE_ALLOWED_TAGS,
+  sanitizeProse,
+  sanitizeRender
+} from '../helpers/sanitizeRender.ts'
 import { isUrlProp } from './blocks.ts'
 import type { IconifyIcon } from '@iconify/types'
 import type { RenderableBlocks } from './blocks.ts'
@@ -156,6 +161,17 @@ export interface RerenderSource {
   config: Record<string, any>
   /** The site's page extensions, which tell the renderer a link to a page from one to a file. */
   pageExtensions: string[]
+  /** Whether to render it as a submitted idea rather than as a page — see `rerenderPermissions`. */
+  proseOnly: boolean
+}
+
+/** What `rerenderPermissions` reads off a page. */
+export interface RerenderedPage {
+  siteId: string
+  locale: string
+  path: string
+  editor: string
+  render: string | null
 }
 
 /** Why a render posted back by Rerender All Pages was or was not stored. */
@@ -334,7 +350,10 @@ class Rendering {
     permissions: RenderPermissions,
     siteBlocks: RenderableBlocks
   ): string {
-    return sanitizeRender(sanitizeHtml, html, {
+    const allowed = permissions.proseOnly
+      ? sanitizeProse(sanitizeHtml, html, { rel: IDEA_LINK_REL })
+      : html
+    return sanitizeRender(sanitizeHtml, allowed, {
       permissions,
       blocks: this.blockAllowances(siteBlocks)
     })
@@ -679,6 +698,10 @@ class Rendering {
    * whatever the content has become. `createdAt` is left alone on that path, since a repeat request is
    * not a new one and must not overtake pages that have been waiting longer.
    *
+   * What the page may carry is the latest request's say, except with `keepPending`: a request that
+   * brings no content of its own leaves a waiting one as it is, since that one was made by whoever
+   * wrote the content and settled what they may embed.
+   *
    * The drain job is only added when the queue has none pending, and a spare one is harmless anyway:
    * it finds the table empty and returns without so much as launching a browser.
    */
@@ -686,31 +709,30 @@ class Rendering {
     siteId,
     pageId,
     permissions,
-    requestedById
+    requestedById,
+    keepPending = false
   }: {
     siteId: string
     pageId: string
     permissions: RenderPermissions
     requestedById?: string | null
+    keepPending?: boolean
   }): Promise<void> {
-    await WIKI.db
-      .insert(renderQueueTable)
-      .values({
-        siteId,
-        pageId,
-        allowScripts: permissions.scripts,
-        allowStyles: permissions.styles,
-        requestedById: requestedById ?? null
-      })
-      .onConflictDoUpdate({
+    const request = {
+      allowScripts: permissions.scripts,
+      allowStyles: permissions.styles,
+      proseOnly: permissions.proseOnly ?? false,
+      requestedById: requestedById ?? null
+    }
+    const insert = WIKI.db.insert(renderQueueTable).values({ siteId, pageId, ...request })
+    if (keepPending) {
+      await insert.onConflictDoNothing({ target: renderQueueTable.pageId })
+    } else {
+      await insert.onConflictDoUpdate({
         target: renderQueueTable.pageId,
-        set: {
-          allowScripts: permissions.scripts,
-          allowStyles: permissions.styles,
-          requestedById: requestedById ?? null,
-          updatedAt: sql`now()`
-        }
+        set: { ...request, updatedAt: sql`now()` }
       })
+    }
 
     const pending = await WIKI.db
       .select({ id: jobsTable.id })
@@ -853,12 +875,14 @@ class Rendering {
             {
               pagePath: page.path,
               pageExtensions: WIKI.sites[entry.siteId]?.config?.pageExtensions ?? [],
-              editor: page.editor
+              editor: page.editor,
+              proseOnly: entry.proseOnly
             }
           )
           await WIKI.models.pages.storeRender(entry.siteId, page.id, html, {
             scripts: entry.allowScripts,
-            styles: entry.allowStyles
+            styles: entry.allowStyles,
+            proseOnly: entry.proseOnly
           })
           WIKI.logger.debug(`Rendered page ${label} from its source.`)
           rendered++
@@ -931,9 +955,11 @@ class Rendering {
       .select({
         id: pagesTable.id,
         siteId: pagesTable.siteId,
+        locale: pagesTable.locale,
         path: pagesTable.path,
         editor: pagesTable.editor,
-        content: pagesTable.content
+        content: pagesTable.content,
+        render: pagesTable.render
       })
       .from(pagesTable)
       .where(inArray(pagesTable.id, ids))
@@ -947,7 +973,8 @@ class Rendering {
         content: row.content ?? '',
         contentHash: hashContent(row.content),
         config: this.editorConfigFor(row.siteId, row.editor),
-        pageExtensions: WIKI.sites[row.siteId]?.config?.pageExtensions ?? []
+        pageExtensions: WIKI.sites[row.siteId]?.config?.pageExtensions ?? [],
+        proseOnly: this.isSubmittedIdea(row)
       }))
   }
 
@@ -959,7 +986,7 @@ class Rendering {
    * HTML describing the content before it.
    *
    * What the render may carry is the page's own say, read off the render it has now — see
-   * `inheritedPermissions`. Not the permissions of whoever pressed the button, which on this route is
+   * `rerenderPermissions`. Not the permissions of whoever pressed the button, which on this route is
    * always `manage:system`: that would bring back, on every page at once, each `<iframe>` the
    * sanitizer stripped from an author who was not allowed one, and everything an import brought in.
    */
@@ -967,6 +994,8 @@ class Rendering {
     const rows = await WIKI.db
       .select({
         siteId: pagesTable.siteId,
+        locale: pagesTable.locale,
+        path: pagesTable.path,
         editor: pagesTable.editor,
         content: pagesTable.content,
         render: pagesTable.render
@@ -984,13 +1013,35 @@ class Rendering {
     if (hashContent(page.content) !== contentHash) {
       return 'changed'
     }
-    await WIKI.models.pages.storeRender(
-      page.siteId,
-      id,
-      html,
-      this.inheritedPermissions(page.render)
-    )
+    await WIKI.models.pages.storeRender(page.siteId, id, html, this.rerenderPermissions(page))
     return 'stored'
+  }
+
+  /**
+   * What a page may carry when it is rendered again from content nobody is changing, or changed on
+   * its behalf: what it could carry before, regardless of who asks. Every such path takes its
+   * permissions from here — the page's own Rerender action, Rerender All Pages, Check and Fix Content.
+   */
+  rerenderPermissions(page: RerenderedPage): RenderPermissions {
+    return { ...this.inheritedPermissions(page.render), proseOnly: this.isSubmittedIdea(page) }
+  }
+
+  /**
+   * Whether a page is an idea on a feedback board that is still as somebody submitted it.
+   *
+   * A submission is cut down to prose as it is stored (`ideaRender` in `api/feedback.ts`), but its
+   * source is whatever was typed: rendered as a page's markdown, it would bring in every block, image
+   * and piece of raw HTML the submitter wrote and was refused. Nothing records which ideas have since
+   * been saved from the full editor, so as for `inheritedPermissions` it is the render that says: one
+   * holding only what a submission may is taken for one, which costs an idea written in plain prose
+   * nothing. A blank render says nothing either way, and is held to the same.
+   */
+  isSubmittedIdea(page: RerenderedPage): boolean {
+    if (!WIKI.models.feedback.boardOfIdea(page.siteId, page.locale, page.path, page.editor)) {
+      return false
+    }
+    const $ = cheerio.load(page.render ?? '', null, false)
+    return $('*').not(PROSE_ALLOWED_TAGS.join(',')).length < 1
   }
 
   /**

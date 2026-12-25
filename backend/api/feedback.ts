@@ -8,7 +8,7 @@ import {
   pathSegmentFromTitle
 } from '../helpers/common.ts'
 import { requestUser } from '../helpers/requester.ts'
-import { sanitizeProse } from '../helpers/sanitizeRender.ts'
+import { IDEA_LINK_REL, sanitizeProse } from '../helpers/sanitizeRender.ts'
 import { actorFrom, mayOnPage, unlockedFor, unpublishedFor, userRequired } from './pages.ts'
 import { COMMENT_MAX_LENGTH } from '../models/comments.ts'
 import { FEEDBACK_STATUSES, IDEA_ICON, isFeedbackStatus } from '../models/feedback.ts'
@@ -54,9 +54,10 @@ const IDEA_EXCERPT_LENGTH = 200
  * `updatePage` run, it could carry whatever a page may: every enabled block, with props the submitter
  * chose. So the narrow set is enforced here, before the page save sanitizes it again as nobody's.
  * Somebody who may write the page can still edit it in the full editor afterwards, sanitized as theirs.
+ * Rendering the idea again keeps it to the same set until they do: see `rendering.rerenderPermissions`.
  */
 function ideaRender(render: string): string {
-  return sanitizeProse(sanitizeHtml, render, { rel: 'nofollow ugc noopener' })
+  return sanitizeProse(sanitizeHtml, render, { rel: IDEA_LINK_REL })
 }
 
 /** What a submission or an author's edit carries, as a route body schema's properties. */
