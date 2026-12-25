@@ -132,6 +132,8 @@ export default {
   pool: null as Pool | null,
   config: null as PoolConfig | null,
   dbName: null as string | null | undefined,
+  /** The host connected to, regardless of whether `DATABASE_URL` or the config file named it. */
+  dbHost: null as string | null | undefined,
   VERSION: null as string | null,
   onReady: createDeferred(),
   connectAttempts: 0,
@@ -147,7 +149,9 @@ export default {
       this.config = {
         connectionString: process.env.DATABASE_URL
       }
-      this.dbName = parse(process.env.DATABASE_URL).database
+      const { database, host } = parse(process.env.DATABASE_URL)
+      this.dbName = database
+      this.dbHost = host
     } else {
       this.config = {
         host: WIKI.config.db.host.toString(),
@@ -157,6 +161,7 @@ export default {
         port: WIKI.config.db.port
       }
       this.dbName = this.config.database
+      this.dbHost = this.config.host
     }
 
     // Handle SSL Options

@@ -1,4 +1,4 @@
-import path from 'node:path'
+import { existsSync } from 'node:fs'
 import os from 'node:os'
 import { filesize } from 'filesize'
 import { isNil } from 'es-toolkit/predicate'
@@ -10,6 +10,7 @@ import {
   tags as tagsTable,
   users as usersTable
 } from '../db/schema.ts'
+import { describeInstanceKey } from '../core/dataRoomKeys.ts'
 import maintenance from '../core/maintenance.ts'
 import { audit } from '../helpers/audit.ts'
 import { requestUserId } from '../helpers/requester.ts'
@@ -142,6 +143,51 @@ function toInstantString(value: string | null): string | null {
   return value ? Temporal.Instant.from(value).toString({ smallestUnit: 'millisecond' }) : null
 }
 
+/** Whether this process runs in a container, by the marks Docker, Podman and Kubernetes leave. */
+const IS_CONTAINER =
+  existsSync('/.dockerenv') ||
+  existsSync('/run/.containerenv') ||
+  Boolean(process.env.KUBERNETES_SERVICE_HOST)
+
+/**
+ * The memory this process may use, in bytes: the container's limit where there is one, and all of the
+ * host's otherwise. `os.totalmem()` alone is the host's even in a container.
+ */
+function availableMemory(): number {
+  // -> 0 where it cannot be told, and a number far above any real memory where there is no limit
+  return Math.min(process.constrainedMemory() || Infinity, os.totalmem())
+}
+
+/**
+ * How large and how busy the database is, and the last migration it had.
+ *
+ * Connections come from `pg_stat_database` rather than `pg_stat_activity`, which hides what the
+ * sessions of other roles are from a role without `pg_read_all_stats`. They are counted across the whole
+ * server, as `max_connections` is. The size is null for a role without the privilege to ask for it,
+ * where asking anyway is an error.
+ */
+async function getDatabaseInfo() {
+  const [stats, migrations] = await Promise.all([
+    WIKI.db.execute(sql`
+      SELECT
+        CASE WHEN has_database_privilege(current_database(), 'CONNECT')
+          THEN pg_database_size(current_database()) END AS size,
+        (SELECT sum(numbackends) FROM pg_stat_database WHERE datid <> 0) AS connections,
+        current_setting('max_connections') AS "maxConnections"
+    `),
+    WIKI.db.execute(sql`
+      SELECT name FROM ${sql.identifier(WIKI.config.db.schema)}.migrations ORDER BY id DESC LIMIT 1
+    `)
+  ])
+  const { size, connections, maxConnections } = stats.rows[0] as Record<string, string | null>
+  return {
+    size: size === null ? null : filesize(Number(size)),
+    connections: Number(connections),
+    maxConnections: Number(maxConnections),
+    lastMigration: (migrations.rows[0]?.name as string | undefined) ?? null
+  }
+}
+
 /** The earlier or later of two ISO instants, either of which may be unknown. */
 function pickInstant(
   a: string | null,
@@ -192,10 +238,49 @@ async function routes(app: FastifyInstance) {
                 type: 'string'
               },
               cpuCores: {
-                type: 'number'
+                type: 'number',
+                description: 'Available to the wiki: a container’s CPU limit counts, rounded down.'
               },
               currentVersion: {
                 type: 'string'
+              },
+              database: {
+                type: 'object',
+                description: 'Only for a caller holding `manage:system`.',
+                properties: {
+                  size: {
+                    type: ['string', 'null'],
+                    description: 'Null when the database role may not ask for it.'
+                  },
+                  connections: {
+                    type: 'number',
+                    description: 'Open on the whole database server, not only by the wiki.'
+                  },
+                  maxConnections: { type: 'number' },
+                  lastMigration: { type: ['string', 'null'] }
+                }
+              },
+              dataRoomsKey: {
+                type: 'object',
+                description:
+                  'Which key data rooms are encrypted under, by id and never the key itself. As the instance answering sees it: each reads its own key file. Only for a caller holding `manage:system`.',
+                properties: {
+                  activeKeyId: {
+                    type: 'string',
+                    description: 'The start of the SHA-256 of the key.'
+                  },
+                  source: {
+                    type: 'string',
+                    enum: ['stored', 'supplied', 'missing'],
+                    description:
+                      '`stored` in the database, `supplied` through `DATA_ROOMS_KEY_FILE`, or `missing` from this server.'
+                  },
+                  pendingKeyId: {
+                    type: ['string', 'null'],
+                    description:
+                      'The key this server was supplied with to use, while the wiki still uses another: `rotate-data-rooms-key` has not been run.'
+                  }
+                }
               },
               dbHost: {
                 type: 'string'
@@ -212,9 +297,27 @@ async function routes(app: FastifyInstance) {
               httpPort: {
                 type: 'number'
               },
+              instance: {
+                type: 'object',
+                description:
+                  'The instance answering this request. Only for a caller holding `manage:system`.',
+                properties: {
+                  id: { type: 'string' },
+                  startedAt: { type: 'string', format: 'date-time' },
+                  memoryUsed: {
+                    type: 'string',
+                    description:
+                      'Held by the process itself, worker threads included. Programs it starts, such as git or a browser, are not.'
+                  }
+                }
+              },
               instancesTotal: {
                 type: 'number',
                 description: 'Instances currently connected to this database.'
+              },
+              isContainer: {
+                type: 'boolean',
+                description: 'Whether the instance answering runs in a container.'
               },
               isMailConfigured: {
                 type: 'boolean'
@@ -269,7 +372,8 @@ async function routes(app: FastifyInstance) {
                 type: 'string'
               },
               ramTotal: {
-                type: 'string'
+                type: 'string',
+                description: 'Available to the wiki: a container’s memory limit, where it has one.'
               },
               tagsTotal: {
                 type: 'number'
@@ -291,22 +395,33 @@ async function routes(app: FastifyInstance) {
         }
       }
     },
-    async () => {
+    async (req) => {
       const assetsTotals = await WIKI.models.assets.totals()
       return {
         assetsSize: assetsTotals.bytes,
         assetsTotal: assetsTotals.count,
         commentsTotal: await WIKI.models.comments.countAll(),
-        configFile: path.join(process.cwd(), 'config.yml'),
-        cpuCores: os.cpus().length,
+        configFile: WIKI.configSvc.configFile,
+        cpuCores: os.availableParallelism(),
         currentVersion: WIKI.version,
-        dbHost: WIKI.config.db.host,
+        // -> The rest of this route answers anybody in the admin area, who has no business with these
+        ...(WIKI.models.groups.holdsSystemPermission(req) && {
+          database: await getDatabaseInfo(),
+          dataRoomsKey: describeInstanceKey(),
+          instance: {
+            id: WIKI.INSTANCE_ID,
+            startedAt: WIKI.startedAt.toString({ smallestUnit: 'millisecond' }),
+            memoryUsed: filesize(process.memoryUsage.rss())
+          }
+        }),
+        dbHost: WIKI.dbManager.dbHost,
         dbVersion: WIKI.dbManager.VERSION,
         groupsTotal: await WIKI.db.$count(groupsTable),
         hostname: os.hostname(),
         httpPort: 0,
         instancesTotal: (await getInstances()).length,
         isApiEnabled: WIKI.config.api.isEnabled === true,
+        isContainer: IS_CONTAINER,
         isMailConfigured: WIKI.config?.mail?.host?.length > 2,
         isMetricsEnabled: WIKI.config.metrics.isEnabled === true,
         isMCPEnabled: WIKI.models.mcp.isEnabled(),
@@ -323,7 +438,7 @@ async function routes(app: FastifyInstance) {
         operatingSystem: `${os.type()} (${os.platform()}) ${os.release()} ${os.arch()}`,
         pagesTotal: await WIKI.db.$count(pagesTable),
         platform: os.platform(),
-        ramTotal: filesize(os.totalmem()),
+        ramTotal: filesize(availableMemory()),
         tagsTotal: await WIKI.db.$count(tagsTable),
         upgradeCapable: !isNil(process.env.UPGRADE_COMPANION),
         usersTotal: await WIKI.db.$count(usersTable),

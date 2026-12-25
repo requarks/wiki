@@ -117,16 +117,26 @@ export function instanceKey(
   if (supplied) {
     return supplied
   }
-  if (settings.storedKey) {
-    const stored = Buffer.from(settings.storedKey, 'base64')
-    if (instanceKeyId(stored) === keyId) {
-      return stored
-    }
+  const stored = storedKeyFor(keyId, settings)
+  if (stored) {
+    return stored
   }
   throw new MissingInstanceKeyError(keyId)
 }
 
-/** What the admin screen says about the key in use. Ids and booleans only, never a key. */
+/**
+ * The key kept in the settings, if it is the one with this id. It is not always: a rotation changes the
+ * active key first and deletes the stored one last, so one that was interrupted leaves both.
+ */
+function storedKeyFor(keyId: string, settings: DataRoomKeySettings): Buffer | null {
+  if (!settings.storedKey) {
+    return null
+  }
+  const stored = Buffer.from(settings.storedKey, 'base64')
+  return instanceKeyId(stored) === keyId ? stored : null
+}
+
+/** What the admin screens say about the key in use. Ids and booleans only, never a key. */
 export function describeInstanceKey(): {
   activeKeyId: string
   source: 'stored' | 'supplied' | 'missing'
@@ -138,7 +148,7 @@ export function describeInstanceKey(): {
   let source: 'stored' | 'supplied' | 'missing' = 'missing'
   if (suppliedKeys.has(activeKeyId)) {
     source = 'supplied'
-  } else if (settings.storedKey) {
+  } else if (storedKeyFor(activeKeyId, settings)) {
     source = 'stored'
   }
   return {

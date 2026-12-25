@@ -5,7 +5,9 @@
         <img class="admin-icon animated fadeInLeft" src="/_assets/icons/fluent-processor.svg" />
       </div>
       <div class="min-w-0 flex-1 pl-4">
-        <div class="text-h5 admin-page-title animated fadeInLeft">{{ t('admin.system.title') }}</div>
+        <div class="text-h5 admin-page-title animated fadeInLeft">
+          {{ t('admin.system.title') }}
+        </div>
         <div class="text-subtitle1 text-grey animated fadeInLeft wait-p2s">
           {{ t('admin.system.subtitle') }}
         </div>
@@ -84,6 +86,46 @@
               </div>
             </w-item-section>
           </w-item>
+          <template v-if="state.info.instance">
+            <w-separator inset />
+            <w-item>
+              <blueprint-icon icon="unit" :hue-rotate="-45" />
+              <w-item-section>
+                <w-item-label>{{ t('admin.system.instanceId') }}</w-item-label>
+                <w-item-label caption>{{ t('admin.system.instanceIdHint') }}</w-item-label>
+              </w-item-section>
+              <w-item-section>
+                <w-item-label class="dark-value" caption>{{ state.info.instance.id }}</w-item-label>
+              </w-item-section>
+            </w-item>
+            <w-separator inset />
+            <w-item>
+              <blueprint-icon icon="timer" :hue-rotate="-45" />
+              <w-item-section>
+                <w-item-label>{{ t('admin.system.started') }}</w-item-label>
+                <w-item-label caption>{{ t('admin.system.startedHint') }}</w-item-label>
+              </w-item-section>
+              <w-item-section>
+                <w-item-label class="dark-value" caption>{{ startedAt }}</w-item-label>
+              </w-item-section>
+            </w-item>
+            <w-separator inset />
+            <w-item>
+              <blueprint-icon icon="microchip" :hue-rotate="-45" />
+              <w-item-section>
+                <w-item-label>{{ t('admin.system.memoryUsage') }}</w-item-label>
+                <w-item-label caption>{{ t('admin.system.memoryUsageHint') }}</w-item-label>
+              </w-item-section>
+              <w-item-section>
+                <w-item-label class="dark-value" caption>{{
+                  t('admin.system.memoryUsageValue', {
+                    used: state.info.instance.memoryUsed,
+                    total: state.info.ramTotal
+                  })
+                }}</w-item-label>
+              </w-item-section>
+            </w-item>
+          </template>
         </w-card>
         <!-- ----------------------- -->
         <!-- CLIENT -->
@@ -145,6 +187,50 @@
             </w-item-section>
           </w-item>
         </w-card>
+        <!-- ----------------------- -->
+        <!-- DATA ROOMS KEY -->
+        <!-- ----------------------- -->
+        <w-card v-if="state.info.dataRoomsKey" class="mt-4 pb-2">
+          <w-card-header>{{ t('admin.system.dataRoomsKey') }}</w-card-header>
+          <w-item>
+            <blueprint-icon icon="key" :hue-rotate="-45" />
+            <w-item-section>
+              <w-item-label>{{ t('admin.system.dataRoomsKeyId') }}</w-item-label>
+              <w-item-label caption>{{ t('admin.system.dataRoomsKeyIdHint') }}</w-item-label>
+            </w-item-section>
+            <w-item-section>
+              <w-item-label class="dark-value" caption>{{
+                state.info.dataRoomsKey.activeKeyId
+              }}</w-item-label>
+            </w-item-section>
+          </w-item>
+          <w-separator inset />
+          <w-item>
+            <blueprint-icon icon="database" :hue-rotate="-45" />
+            <w-item-section>
+              <w-item-label>{{ t('admin.system.dataRoomsKeySource') }}</w-item-label>
+              <w-item-label caption>{{ t('admin.system.dataRoomsKeySourceHint') }}</w-item-label>
+            </w-item-section>
+            <w-item-section>
+              <w-item-label class="dark-value" caption>{{ dataRoomsKeySource }}</w-item-label>
+            </w-item-section>
+          </w-item>
+          <template v-if="state.info.dataRoomsKey.pendingKeyId">
+            <w-separator inset />
+            <w-item>
+              <blueprint-icon icon="grand-master-key" :hue-rotate="-45" />
+              <w-item-section>
+                <w-item-label>{{ t('admin.system.dataRoomsKeyPending') }}</w-item-label>
+                <w-item-label caption>{{ t('admin.system.dataRoomsKeyPendingHint') }}</w-item-label>
+              </w-item-section>
+              <w-item-section>
+                <w-item-label class="dark-value" caption>{{
+                  state.info.dataRoomsKey.pendingKeyId
+                }}</w-item-label>
+              </w-item-section>
+            </w-item>
+          </template>
+        </w-card>
       </div>
       <div class="col-span-12 lg:col-span-6">
         <!-- ----------------------- -->
@@ -184,6 +270,50 @@
               <w-item-label class="dark-value" caption>{{ state.info.dbHost }}</w-item-label>
             </w-item-section>
           </w-item>
+          <template v-if="state.info.database">
+            <w-separator inset />
+            <w-item>
+              <blueprint-icon icon="ssd" :hue-rotate="-45" />
+              <w-item-section>
+                <w-item-label>{{ t('admin.system.databaseSize') }}</w-item-label>
+                <w-item-label caption>{{ t('admin.system.databaseSizeHint') }}</w-item-label>
+              </w-item-section>
+              <w-item-section>
+                <w-item-label class="dark-value" caption>{{
+                  state.info.database.size ?? t('admin.system.databaseSizeUnknown')
+                }}</w-item-label>
+              </w-item-section>
+            </w-item>
+            <w-separator inset />
+            <w-item>
+              <blueprint-icon icon="link" :hue-rotate="-45" />
+              <w-item-section>
+                <w-item-label>{{ t('admin.system.databaseConnections') }}</w-item-label>
+                <w-item-label caption>{{ t('admin.system.databaseConnectionsHint') }}</w-item-label>
+              </w-item-section>
+              <w-item-section>
+                <w-item-label class="dark-value" caption>{{
+                  t('admin.system.databaseConnectionsValue', {
+                    used: state.info.database.connections,
+                    max: state.info.database.maxConnections
+                  })
+                }}</w-item-label>
+              </w-item-section>
+            </w-item>
+            <w-separator inset />
+            <w-item>
+              <blueprint-icon icon="historical" :hue-rotate="-45" />
+              <w-item-section>
+                <w-item-label>{{ t('admin.system.databaseMigration') }}</w-item-label>
+                <w-item-label caption>{{ t('admin.system.databaseMigrationHint') }}</w-item-label>
+              </w-item-section>
+              <w-item-section>
+                <w-item-label class="dark-value" caption>{{
+                  state.info.database.lastMigration
+                }}</w-item-label>
+              </w-item-section>
+            </w-item>
+          </template>
         </w-card>
         <!-- ----------------------- -->
         <!-- HOST INFORMATION -->
@@ -198,8 +328,8 @@
             </w-item-section>
             <w-item-section>
               <w-item-label class="dark-value" caption>{{
-                state.info.platform === 'docker'
-                  ? 'Docker Container (Linux)'
+                state.info.isContainer
+                  ? t('admin.system.osContainer', { os: state.info.operatingSystem })
                   : state.info.operatingSystem
               }}</w-item-label>
             </w-item-section>
@@ -276,8 +406,10 @@ import { useMeta } from '@/composables/meta'
 import { notify } from '@/composables/notify'
 import { loading } from '@/composables/loading'
 import { dialog } from '@/composables/dialog'
+import { relativeDate } from '@/helpers/datetime'
 
 import { useSiteStore } from '@/stores/site'
+import { useUserStore } from '@/stores/user'
 
 import ClipboardJS from 'clipboard'
 import CheckUpdateDialog from '../components/CheckUpdateDialog.vue'
@@ -289,6 +421,7 @@ const dark = useDark()
 // STORES
 
 const siteStore = useSiteStore()
+const userStore = useUserStore()
 
 // I18N
 
@@ -323,9 +456,10 @@ const dbVersion = computed(() => {
   return state.info?.dbVersion?.replace(/(?:\r\n|\r|\n)/g, ', ')
 })
 const platformLogo = computed(() => {
+  if (state.info.isContainer) {
+    return 'docker-container'
+  }
   switch (state.info.platform) {
-    case 'docker':
-      return 'docker-container'
     case 'darwin':
       return 'apple-logo'
     case 'linux':
@@ -338,6 +472,24 @@ const platformLogo = computed(() => {
       return 'windows8'
     default:
       return 'washing-machine'
+  }
+})
+const startedAt = computed(() => {
+  const value = state.info.instance?.startedAt
+  return t('admin.system.startedValue', {
+    date: userStore.formatDateTime(t, value),
+    relative: relativeDate(value)
+  })
+})
+/** Where the server that answered holds the key data rooms are encrypted with. */
+const dataRoomsKeySource = computed(() => {
+  switch (state.info.dataRoomsKey?.source) {
+    case 'supplied':
+      return t('admin.system.dataRoomsKeySourceSupplied')
+    case 'stored':
+      return t('admin.system.dataRoomsKeySourceStored')
+    default:
+      return t('admin.system.dataRoomsKeySourceMissing')
   }
 })
 const clientBrowser = computed(() => {
@@ -386,7 +538,7 @@ onMounted(() => {
 Postgres ${dbVersion.value}
 Node.js ${state.info.nodeVersion}
 OS: ${state.info.operatingSystem}
-Platform: ${state.info.platform}
+Platform: ${state.info.platform}${state.info.isContainer ? ' (container)' : ''}
 CPU Cores: ${state.info.cpuCores}
 Total RAM: ${state.info.ramTotal}`
     }

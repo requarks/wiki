@@ -21,6 +21,8 @@ type ConfigObject = Record<string, any>
 let fileConfig: ConfigObject = {}
 
 export default {
+  /** The path of the config file in use, set by `init`. */
+  configFile: '',
   /**
    * Load root config from disk
    */
@@ -33,6 +35,7 @@ export default {
     if (process.env.CONFIG_FILE) {
       confPaths.config = path.resolve(WIKI.ROOTPATH, process.env.CONFIG_FILE)
     }
+    this.configFile = confPaths.config
 
     if (!silent) {
       process.stdout.write(chalk.blue(`Loading configuration from ${confPaths.config}... `))

@@ -1,4 +1,3 @@
-import path from 'node:path'
 import chalk from 'chalk'
 import { and, eq, gte } from 'drizzle-orm'
 import {
@@ -26,13 +25,7 @@ export const info: Command = {
     ctx.heading('Installation')
     field(ctx, 'Wiki.js', WIKI.version)
     field(ctx, 'Node.js', process.version)
-    field(
-      ctx,
-      'Config file',
-      process.env.CONFIG_FILE
-        ? path.resolve(WIKI.ROOTPATH, process.env.CONFIG_FILE)
-        : path.join(WIKI.ROOTPATH, 'config.yml')
-    )
+    field(ctx, 'Config file', WIKI.configSvc.configFile)
     field(ctx, 'Database', describeDatabase())
     field(ctx, 'PostgreSQL', WIKI.dbManager.VERSION ?? '?')
     field(
