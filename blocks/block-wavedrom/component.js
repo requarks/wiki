@@ -24,6 +24,74 @@ const SKINS = { ...defaultSkin, ...narrowSkin, ...narrowerSkin, ...lowkeySkin, .
  */
 let drawingCount = 0
 
+/** The elements a drawing is made of: what WaveDrom and its skins draw with, and plain shapes. */
+const DRAWN_ELEMENTS = new Set([
+  'circle',
+  'defs',
+  'desc',
+  'ellipse',
+  'g',
+  'line',
+  'marker',
+  'path',
+  'polygon',
+  'polyline',
+  'rect',
+  'style',
+  'svg',
+  'text',
+  'title',
+  'tspan',
+  'use'
+])
+
+/**
+ * A drawing with only what a drawing is made of left in it.
+ *
+ * WaveDrom lets a label be a tree of elements, so whatever the author wrote is in here. The library
+ * filters it by naming what may NOT stay, which leaves two ways through: `stringify` writes the text
+ * of a `style` element as it is, and inside an `svg` a browser reads that text as markup; and an
+ * address is checked as written, so one spelled with an entity is not seen for the script it is.
+ *
+ * So this names what may stay. A `style` is kept only as a child of the drawing itself, where the
+ * skin puts its own and no label reaches, and an address only when it points into the drawing. A
+ * link is kept as the text it was around, since a diagram has no business linking anywhere.
+ *
+ * @param {any} node An element as `[name, attributes?, ...children]`, or a text
+ * @param {number} depth How far under the drawing's own `svg` it sits
+ * @returns {any} The same, cleaned, or null for an element that may not stay
+ */
+function cleanDrawing(node, depth = 0) {
+  if (!Array.isArray(node)) {
+    return node
+  }
+  const name = node[0] === 'a' ? 'tspan' : node[0]
+  if (!DRAWN_ELEMENTS.has(name) || (name === 'style' && depth !== 1)) {
+    return null
+  }
+  const parts = node.slice(1).map((part) => {
+    if (Array.isArray(part)) {
+      return cleanDrawing(part, depth + 1)
+    }
+    return part && typeof part === 'object' ? cleanAttributes(part) : part
+  })
+  return [name, ...parts.filter((part) => part !== null)]
+}
+
+/**
+ * An element's attributes without its event handlers, or any address leading out of the drawing.
+ */
+function cleanAttributes(attributes) {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(([name, value]) => {
+      if (/^on/i.test(name)) {
+        return false
+      }
+      return !/href$/i.test(name) || String(value).startsWith('#')
+    })
+  )
+}
+
 /**
  * The source read as WaveJSON, or a message saying why it is not.
  *
@@ -252,13 +320,13 @@ export class BlockWavedromElement extends LitElement {
 
     try {
       /*
-        `renderAny` strips what could run from the tree before it is returned -- WaveDrom lets a label
-        be a tree of SVG elements, so a label could otherwise be a <script> or carry an `onload` --
-        and `stringify` escapes every text and attribute value. Nothing from the props goes in.
+        `cleanDrawing` leaves nothing in the tree that could run, which `renderAny`'s own filter does
+        not manage, and `stringify` escapes the attribute values and every text but a style's. Nothing
+        from the props goes in.
         Every block is drawn as the first on the page (no `notFirst…` flags), as its skin's styles
         and markers have to be inside its own shadow root to reach it.
       */
-      const tree = WaveDrom.renderAny(++drawingCount, drawn, SKINS)
+      const tree = cleanDrawing(WaveDrom.renderAny(++drawingCount, drawn, SKINS))
       this._svg = WaveDrom.onml.stringify(tree)
       this._inverted = inverted
       this._error = ''

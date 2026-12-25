@@ -53,8 +53,10 @@ something the server sanitized or a library produced from a non-HTML input, neve
 loaders evaluate their source — WaveDrom's `eva`/`evaSource` hand it to `eval` / `new Function` so a
 diagram can be computed — which would run the page author's text in every reader's browser, and the
 CSP refuses it anyway. `block-wavedrom` parses with `json5` and calls `renderAny` itself. A library
-that draws markup from the body must also drop what could run: `block-wavedrom` relies on
-`renderAny`'s own sanitizing of label trees, `block-music` reads abcjs's HTML warnings back as text.
+that draws markup from the body must also drop what could run, by naming what may STAY and never by trusting the library's own
+sanitizer: `block-wavedrom` holds WaveDrom's tree to a list of elements (`cleanDrawing`), since
+`renderAny` strips a list of dangerous ones that a `<style>` full of markup and an entity-encoded
+`javascript:` both got past; `block-music` reads abcjs's HTML warnings back as text.
 
 **A prop that addresses a file is `type: 'file'`**, not a `string` flagged `url: true` —
 `block-pdf`, `block-media-player` and `block-asciinema`'s `src`, `block-infobox`'s `image`. The form
