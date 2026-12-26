@@ -13,7 +13,7 @@
       land under the pointer as the menu opened, and the trigger would see the mouse leave at once.
     -->
     <div
-      v-if="shown && !hover"
+      v-if="shown && !hover && !suspended"
       class="fixed inset-0"
       :style="{ zIndex: catcherZ }"
       @click="hide"
@@ -26,7 +26,7 @@
         v-bind="$attrs"
         class="w-menu fixed overflow-auto rounded shadow-menu"
         :class="[surfaceClass, contentClass]"
-        :style="[floatStyle, { zIndex: catcherZ + 1 }]"
+        :style="[floatStyle, { zIndex: catcherZ + 1 }, suspended ? { display: 'none' } : null]"
         @click="onContentClick"
         @mouseenter="onHoverEnter"
         @mouseleave="onHoverLeave">
@@ -38,7 +38,7 @@
 
 <script setup>
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
-import { POPUP_CLOSE } from '@/composables/popup'
+import { POPUP_CLOSE, POPUP_SUSPEND } from '@/composables/popup'
 import { anchoredPosition } from '@/composables/anchoredPosition'
 
 /*
@@ -75,6 +75,18 @@ provide(POPUP_DEPTH, depth)
   inherits the provide even though it is written at the call site.
 */
 provide(POPUP_CLOSE, () => hide())
+
+/*
+  And to put it out of sight while a dialog it opened is up -- see `useSuspendPopup`. Hidden by style
+  rather than unmounted, so the content keeps its state and is there to receive the dialog's answer.
+*/
+provide(POPUP_SUSPEND, (suspend) => {
+  suspended.value = suspend
+  if (shown.value && !suspend) {
+    // -> The window may have been resized meanwhile, which moves the trigger
+    reposition()
+  }
+})
 
 /**
  * Base 6500, a step per level. Capped so deep nesting cannot climb over the tooltip (7000) and
@@ -179,6 +191,8 @@ const surfaceClass = computed(() =>
 const emit = defineEmits(['update:modelValue', 'show', 'hide'])
 
 const shown = ref(false)
+/** Open, but hidden behind a dialog its content opened. */
+const suspended = ref(false)
 const floatEl = ref(null)
 const placeholderEl = ref(null)
 const floatStyle = ref({ left: '0px', top: '0px' })
@@ -274,6 +288,7 @@ function hide() {
     return
   }
   shown.value = false
+  suspended.value = false
   pointerRect = null
   placement = null
   dropdownSide = null
@@ -368,8 +383,15 @@ function onContentClick() {
 }
 
 function onKeydown(ev) {
-  if (ev.key === 'Escape' && shown.value) {
+  // -> Suspended, the key belongs to the dialog in front
+  if (ev.key === 'Escape' && shown.value && !suspended.value) {
     ev.stopPropagation()
+    hide()
+  }
+}
+
+function onResize() {
+  if (!suspended.value) {
     hide()
   }
 }
@@ -414,7 +436,7 @@ onMounted(() => {
     }
   }
   document.addEventListener('keydown', onKeydown, true)
-  window.addEventListener('resize', hide)
+  window.addEventListener('resize', onResize)
 
   if (props.modelValue === true) {
     show()
@@ -430,7 +452,7 @@ onBeforeUnmount(() => {
   }
   cancelHoverHide()
   document.removeEventListener('keydown', onKeydown, true)
-  window.removeEventListener('resize', hide)
+  window.removeEventListener('resize', onResize)
 })
 
 /*

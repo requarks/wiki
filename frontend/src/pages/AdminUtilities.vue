@@ -245,22 +245,6 @@
             </w-item-section>
           </w-item>
           <w-item>
-            <blueprint-icon icon="scan" :hue-rotate="45" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.utilities.liveNoteSpam`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.utilities.liveNoteSpamHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section side>
-              <w-btn
-                class="acrylic-btn"
-                flat
-                icon="la:arrow-circle-right"
-                color="primary"
-                @click="openLiveNoteSpamReview"
-                :label="t(`common.actions.proceed`)" />
-            </w-item-section>
-          </w-item>
-          <w-item>
             <blueprint-icon icon="lock" :hue-rotate="45" />
             <w-item-section>
               <w-item-label>{{ t(`admin.utilities.dataRooms.title`) }}</w-item-label>
@@ -273,6 +257,22 @@
                 icon="la:arrow-circle-right"
                 color="primary"
                 @click="openDataRooms"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
+            <blueprint-icon icon="scan" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.liveNoteSpam`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.liveNoteSpamHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="openLiveNoteSpamReview"
                 :label="t(`common.actions.proceed`)" />
             </w-item-section>
           </w-item>

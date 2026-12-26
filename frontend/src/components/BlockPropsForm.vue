@@ -60,7 +60,7 @@
             <w-field-cap icon="la:icons" :aria-label="t(`iconPicker.open`)">
               <w-tooltip>{{ t('iconPicker.open') }}</w-tooltip>
               <w-menu content-class="shadow-7" anchor="bottom right" self="top right">
-                <icon-picker-dialog v-model="values[field.name]" />
+                <icon-picker-dialog v-model="values[field.name]" :browse="browse" />
               </w-menu>
             </w-field-cap>
           </template>
@@ -209,10 +209,10 @@ const props = defineProps({
     default: null
   },
   /**
-   * Whether a `file` field offers the file manager. Off in the administrator's form, which is about a
-   * site that need not be the one being browsed -- the manager lists the site in front of the reader,
-   * and a default picked from another site's files points at nothing. Off in a data room as well, whose
-   * documents name files of the room and never the wiki's.
+   * Whether a `file` field, or the image of an `icon` one, offers the file manager. Off in the
+   * administrator's form, which is about a site that need not be the one being browsed -- the manager
+   * lists the site in front of the reader, and a default picked from another site's files points at
+   * nothing. Off in a data room as well, whose documents name files of the room and never the wiki's.
    */
   browse: {
     type: Boolean,

@@ -11,12 +11,16 @@
         <w-btn-group push>
           <w-btn
             push
-            color="white"
-            text-color="grey-7"
-            :label="t(`common.actions.refresh`)"
+            color="grey-6"
+            text-color="white"
+            :aria-label="t(`common.actions.refresh`)"
             icon="la:redo-alt"
             :loading="state.loading"
-            @click="load" />
+            @click="load">
+            <w-tooltip anchor="center left" self="center right">{{
+              t(`common.actions.refresh`)
+            }}</w-tooltip>
+          </w-btn>
           <w-btn
             push
             color="white"

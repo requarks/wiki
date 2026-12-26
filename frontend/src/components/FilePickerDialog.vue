@@ -1,9 +1,8 @@
 <template>
   <!--
     `main-overlay` for the backdrop and the panel the manager is drawn to fill, so that it looks the
-    same as when it is the overlay. Those rules ship with `MainOverlayDialog`, which every screen that
-    can open a picker already mounts. Persistent for the same reason as there: the manager has its own
-    Close, and Escape is the key its search and menus answer to.
+    same as when it is the overlay (`css/_overlay.scss`). Persistent for the same reason as there: the
+    manager has its own Close, and Escape is the key its search and menus answer to.
   -->
   <w-dialog
     v-model="dialogVisible"

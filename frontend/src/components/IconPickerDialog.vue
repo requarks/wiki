@@ -86,7 +86,16 @@
           prefix="img:"
           :label="t(`iconPicker.imageUrl`)"
           :aria-label="t(`iconPicker.imageUrl`)"
-          placeholder="/_assets/icons/my-icon.svg" />
+          placeholder="/_assets/icons/my-icon.svg">
+          <template v-if="props.browse" #append>
+            <w-field-cap
+              icon="la:folder-open"
+              :aria-label="t(`iconPicker.browseImages`)"
+              @click="browseImages">
+              <w-tooltip>{{ t('iconPicker.browseImages') }}</w-tooltip>
+            </w-field-cap>
+          </template>
+        </w-input>
         <div class="mt-4 text-caption text-black/60 dark:text-white/70">
           {{ t('iconPicker.imageSizeHint') }}
         </div>
@@ -124,20 +133,30 @@
 
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
 
+import { dialog } from '@/composables/dialog'
 import { notify } from '@/composables/notify'
 import { useDark } from '@/composables/dark'
 
 import { debounce } from 'es-toolkit/function'
-import { useClosePopup } from '@/composables/popup'
+import { useClosePopup, useSuspendPopup } from '@/composables/popup'
 import { apiErrorMessage } from '@/helpers/apiError'
+import { assetFolderOf, assetUrl } from '@/helpers/assets'
+import { useSiteStore } from '@/stores/site'
+
+const FilePickerDialog = defineAsyncComponent(() => import('@/components/FilePickerDialog.vue'))
+
+// STORES
+
+const siteStore = useSiteStore()
 
 // I18N
 
 const { t } = useI18n()
 
 const closePopup = useClosePopup()
+const suspendPopup = useSuspendPopup()
 
 // PROPS
 
@@ -156,6 +175,14 @@ const props = defineProps({
   noImage: {
     type: Boolean,
     default: false
+  },
+  /**
+   * Whether the image path offers the file manager. Off wherever the icon is for something other than
+   * the site being browsed, since that is the site the manager lists -- see `BlockPropsForm`.
+   */
+  browse: {
+    type: Boolean,
+    default: true
   }
 })
 
@@ -289,6 +316,33 @@ async function apply() {
 function applyAndClose() {
   apply()
   closePopup()
+}
+
+/**
+ * Pick the image with the file manager, stacked over whatever this picker was opened from. It opens
+ * beside the image already named, when that is one of this wiki's files.
+ *
+ * Written as the `/_files/` URL, not the path a page's source stores: an icon is handed straight to an
+ * `<img>`, and no renderer resolves it on the way.
+ */
+function browseImages() {
+  const { folderPath, locale } = assetFolderOf(state.image, siteStore.localePrefixes)
+  suspendPopup(true)
+  dialog({
+    component: FilePickerDialog,
+    componentProps: { folderPath, startLocale: locale, accept: 'image/*' }
+  })
+    .onOk((item) => {
+      state.image = assetUrl(
+        siteStore.assetLocalePrefix(item.locale),
+        item.folderPath,
+        item.fileName
+      )
+    })
+    .onDismiss(() => {
+      suspendPopup(false)
+      focusCurrentTab()
+    })
 }
 
 /**

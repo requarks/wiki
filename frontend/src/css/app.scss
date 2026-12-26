@@ -1,5 +1,6 @@
 @use 'base';
 @use 'animation';
+@use 'overlay';
 @use 'page-chrome';
 @use 'page-contents';
 /* -> After it, and reads as a layer on top: every selector in it is `.page-contents.is-asciidoc` */

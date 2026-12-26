@@ -362,10 +362,7 @@
                 <w-item-label caption>{{ t(`navEdit.iconHint`) }}</w-item-label>
               </w-item-section>
               <w-item-section>
-                <w-input
-                  v-model="state.current.icon"
-                  dense
-                  :aria-label="t(`navEdit.icon`)">
+                <w-input v-model="state.current.icon" dense :aria-label="t(`navEdit.icon`)">
                   <template #append>
                     <!--
                       A button, not a bare `w-icon`: for a bundled icon WIcon renders an <svg> whose
@@ -376,7 +373,9 @@
                     <w-field-cap icon="la:icons" :aria-label="t(`iconPicker.open`)">
                       <w-tooltip>{{ t('iconPicker.open') }}</w-tooltip>
                       <w-menu content-class="shadow-7">
-                        <icon-picker-dialog v-model="state.current.icon" />
+                        <icon-picker-dialog
+                          v-model="state.current.icon"
+                          :browse="siteId === siteStore.id" />
                       </w-menu>
                     </w-field-cap>
                   </template>
@@ -548,16 +547,15 @@
                 <w-item-label caption>{{ t(`navEdit.iconHint`) }}</w-item-label>
               </w-item-section>
               <w-item-section>
-                <w-input
-                  v-model="state.current.icon"
-                  dense
-                  :aria-label="t(`navEdit.icon`)">
+                <w-input v-model="state.current.icon" dense :aria-label="t(`navEdit.icon`)">
                   <template #append>
                     <!-- -> The link panel's icon picker, for the reason given there -->
                     <w-field-cap icon="la:icons" :aria-label="t(`iconPicker.open`)">
                       <w-tooltip>{{ t('iconPicker.open') }}</w-tooltip>
                       <w-menu content-class="shadow-7">
-                        <icon-picker-dialog v-model="state.current.icon" />
+                        <icon-picker-dialog
+                          v-model="state.current.icon"
+                          :browse="siteId === siteStore.id" />
                       </w-menu>
                     </w-field-cap>
                   </template>
