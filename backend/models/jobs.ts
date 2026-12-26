@@ -65,12 +65,13 @@ export const SYSTEM_SCHEDULE: SystemScheduleEntry[] = [
   // -> Daily, off the hour: every trigger is counted in days, so a rule is never more than a day late
   { task: 'processLifecycleRules', cron: '35 0 * * *' },
   /*
-    Safety nets, not the schedule. Both are queued the moment there is work — an event written, an
-    email coming due — and each asks for its own next run; these only catch what an instance that
-    went down still owed, and a claim somebody abandoned.
+    Safety nets, not the schedule. Each is queued the moment there is work — an event written, an
+    email coming due, an audit entry to forward — and asks for its own next run; these only catch
+    what an instance that went down still owed, and a claim somebody abandoned.
   */
   { task: 'dispatchNotifications', cron: '*/5 * * * *' },
   { task: 'sendNotificationMail', cron: '*/5 * * * *' },
+  { task: 'dispatchSiemEvents', cron: '*/5 * * * *' },
   { task: 'updateLocales', cron: '0 0 * * *' },
   // -> Every minute, and the task decides which sites are actually due: the interval is a per-site
   //    setting, so the tick has to be as fine as the shortest one anybody can ask for

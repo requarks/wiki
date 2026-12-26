@@ -11,20 +11,22 @@
         </div>
       </div>
       <div class="flex flex-none items-center">
-        <!--
-          Ahead of the utility buttons and fenced off from them: this is the one control here that
-          takes something away with it, where the three beside it read documentation, reload the
-          screen, or open a setting.
-        -->
-        <w-btn
-          class="mr-2 acrylic-btn"
-          flat
-          icon="la:file-download"
-          :color="dark.isActive ? `indigo-4` : `indigo`"
-          :label="t(`admin.audit.export`)"
-          :loading="state.exporting"
-          @click="exportLog" />
-        <w-separator vertical class="mr-2 h-6 self-center" />
+        <template v-if="state.displayMode === `log`">
+          <!--
+            Ahead of the utility buttons and fenced off from them: this is the one control here that
+            takes something away with it, where the three beside it read documentation, reload the
+            screen, or open a setting.
+          -->
+          <w-btn
+            class="mr-2 acrylic-btn"
+            flat
+            icon="la:file-download"
+            :color="dark.isActive ? `indigo-4` : `indigo`"
+            :label="t(`admin.audit.export`)"
+            :loading="state.exporting"
+            @click="exportLog" />
+          <w-separator vertical class="mr-2 h-6 self-center" />
+        </template>
         <w-btn
           class="mr-2 acrylic-btn"
           icon="la:question-circle"
@@ -40,7 +42,7 @@
           icon="la:redo-alt"
           flat
           color="secondary"
-          :loading="state.loading > 0"
+          :loading="isBusy"
           :aria-label="t(`common.actions.refresh`)"
           @click="refresh">
           <w-tooltip>{{ t(`common.actions.refresh`) }}</w-tooltip>
@@ -51,17 +53,47 @@
           is only offered to somebody who holds it.
         -->
         <w-btn
-          v-if="canManageRetention"
+          v-if="canManageSystem && state.displayMode === `log`"
           unelevated
           icon="la:hourglass-half"
           color="secondary"
           :label="t(`admin.audit.retention`)">
           <audit-retention-menu />
         </w-btn>
+        <template v-if="state.displayMode === `siem`">
+          <w-btn
+            class="mr-2 acrylic-btn"
+            flat
+            icon="la:paper-plane"
+            :color="dark.isActive ? `indigo-4` : `indigo`"
+            :label="t(`admin.audit.siem.test`)"
+            :loading="siemRef?.isTesting"
+            :disable="!siemRef?.canTest"
+            @click="siemRef.sendTest()" />
+          <w-btn
+            unelevated
+            icon="mdi:check"
+            :label="t(`common.actions.apply`)"
+            color="secondary"
+            :loading="isBusy"
+            @click="siemRef.save()" />
+        </template>
       </div>
     </div>
     <w-separator inset />
-    <div class="grid grid-cols-12 gap-4 p-4">
+    <!--
+      Forwarding sends the whole log to somebody else's server, so like the retention it is a system
+      setting: to anybody who may only read the log, this screen is the log and there is nothing to
+      switch between.
+    -->
+    <div v-if="canManageSystem" class="px-4 pt-4">
+      <w-tabs v-model="state.displayMode" no-caps inline-label :aria-label="t('admin.audit.title')">
+        <w-tab name="log" icon="la:list" :label="t('admin.audit.title')" />
+        <w-tab name="siem" icon="la:satellite-dish" :label="t('admin.audit.siem.title')" />
+      </w-tabs>
+    </div>
+    <audit-siem v-if="state.displayMode === `siem`" ref="siemRef" :kinds="kinds" />
+    <div v-else class="grid grid-cols-12 gap-4 p-4">
       <div class="col-span-12">
         <w-card>
           <!--
@@ -246,7 +278,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useDark } from '@/composables/dark'
@@ -265,6 +297,7 @@ import { apiErrorMessage } from '@/helpers/apiError'
 
 import AuditEntryDialog from '@/components/AuditEntryDialog.vue'
 import AuditRetentionMenu from '@/components/AuditRetentionMenu.vue'
+import AuditSiem from '@/components/AuditSiem.vue'
 import UserSearchDialog from '@/components/UserSearchDialog.vue'
 
 // COMPOSABLES
@@ -286,9 +319,15 @@ useMeta(() => ({
   title: t('admin.audit.title')
 }))
 
+// REFS
+
+const siemRef = ref(null)
+
 // DATA
 
 const state = reactive({
+  /** `log` or `siem`. */
+  displayMode: 'log',
   entries: [],
   /** Every action key the server records, by area — what the action filter is built from. */
   actionsByKind: [],
@@ -385,7 +424,13 @@ const DEFAULT_KIND_STYLE = { color: 'grey', textColor: 'white' }
 
 // COMPUTED
 
-const canManageRetention = computed(() => userStore.can('manage:system'))
+const canManageSystem = computed(() => userStore.can('manage:system'))
+
+const isBusy = computed(() =>
+  state.displayMode === 'siem' ? (siemRef.value?.isLoading ?? false) : state.loading > 0
+)
+
+const kinds = computed(() => state.actionsByKind.map(({ kind }) => kind))
 
 const kindOptions = computed(() => [
   { label: t('admin.audit.allKinds'), value: null },
@@ -577,7 +622,11 @@ async function loadActions() {
 }
 
 function refresh() {
-  load()
+  if (state.displayMode === 'siem') {
+    siemRef.value.load()
+  } else {
+    load()
+  }
 }
 
 function kindStyle(kind) {

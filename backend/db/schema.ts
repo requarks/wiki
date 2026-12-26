@@ -269,6 +269,29 @@ export const auditLog = pgTable(
   ]
 )
 
+/**
+ * Audit log entries still to be sent to the SIEM, one row each — see `models/siem.ts`.
+ *
+ * Written in the same statement as the entry itself while forwarding is on, and deleted once the
+ * platform at the other end has accepted it, so a platform that is down for an afternoon is caught up
+ * with rather than missing an afternoon. A pointer and not a copy: an entry purged by the retention
+ * setting before it could be delivered takes its row here with it, which is also what keeps a queue
+ * nobody is emptying from outgrowing the log.
+ */
+export const siemOutbox = pgTable(
+  'siemOutbox',
+  {
+    auditId: uuid()
+      .primaryKey()
+      .references(() => auditLog.id, { onDelete: 'cascade' }),
+    // -> Set while a run is sending it. A claim older than a run can last was abandoned.
+    claimedAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  // -> Oldest first, which is the order it is sent in
+  (table) => [index('siemOutbox_createdAt_idx').on(table.createdAt)]
+)
+
 // AUTHENTICATION ----------------------
 export const authentication = pgTable('authentication', {
   id: uuid().primaryKey().defaultRandom(),

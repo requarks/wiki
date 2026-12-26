@@ -53,6 +53,7 @@ import { search } from './search.ts'
 import { security } from './security.ts'
 import { sessions } from './sessions.ts'
 import { settings } from './settings.ts'
+import { siem } from './siem.ts'
 import { sites } from './sites.ts'
 import { storage } from './storage.ts'
 import { tags } from './tags.ts'
@@ -115,6 +116,7 @@ export default {
   security,
   sessions,
   settings,
+  siem,
   sites,
   storage,
   tags,

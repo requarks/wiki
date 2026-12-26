@@ -56,3 +56,4 @@ because shortening it destroys evidence and that is not the same authority as lo
   record before anybody had reason to look. So the API refuses anything between 1 and 30, and
   `retentionDays()` reads such a value AS 30 rather than honouring it — the second check is what
   closes the config-file and direct-database routes round the first.
+- **Every entry can also be forwarded to a SIEM**, queued by `record` itself — see [SIEM](siem.md).

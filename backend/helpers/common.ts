@@ -855,7 +855,8 @@ export interface ModuleProp {
   /**
    * A regular expression a string value has to match in full, or null. Written without `^` and `$`:
    * the check anchors it, so an alternation cannot leave one end open. Checked for every caller by
-   * `storage.validateConfig`, and only there: no other kind of module enforces it. Make it match the
+   * `storage.validateConfig` and by the SIEM model, which lets an empty value through; no other kind
+   * of module enforces it. Make it match the
    * empty string when leaving the prop unset is allowed, and say in the `hint` what it requires,
    * since the refusal quotes the hint.
    */

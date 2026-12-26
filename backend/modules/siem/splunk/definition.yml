@@ -1,0 +1,38 @@
+title: Splunk
+description: Splunk Enterprise and Splunk Cloud Platform, through the HTTP Event Collector (HEC).
+website: https://www.splunk.com
+icon: '/_assets/icons/ultraviolet-splunk.svg'
+order: 1
+requires: ['url', 'token']
+instructions: |
+  In Splunk, open Settings → Data inputs → HTTP Event Collector.
+  Make sure HEC is enabled under Global Settings, then create a new token.
+  Leave indexer acknowledgment off for the token, and allow it to write to the index you enter here.
+props:
+  url:
+    type: String
+    title: HEC URL
+    hint: 'The address of the collector with its port, e.g. https://splunk.example.com:8088, or https://http-inputs-example.splunkcloud.com for Splunk Cloud.'
+    icon: dns
+    pattern: 'https?://\S+'
+    order: 1
+  token:
+    type: String
+    title: HEC Token
+    hint: The token value Splunk generated.
+    icon: key
+    sensitive: true
+    order: 2
+  index:
+    type: String
+    title: Index
+    hint: The index events are written to. Leave empty for the default index of the token.
+    icon: database
+    order: 3
+  sourcetype:
+    type: String
+    title: Source Type
+    default: 'wikijs:audit'
+    hint: What the events are filed as in Splunk. Leave empty for the source type of the token.
+    icon: tags
+    order: 4

@@ -1,0 +1,47 @@
+title: Datadog
+description: Datadog Cloud SIEM and Log Management, through the logs intake API.
+website: https://www.datadoghq.com
+icon: '/_assets/icons/ultraviolet-datadog.svg'
+order: 2
+requires: ['apiKey']
+instructions: |
+  In Datadog, open Organization Settings → API Keys and create a key.
+  Events arrive with the source "wikijs", which is what to match in a log index or a detection rule.
+props:
+  site:
+    type: String
+    title: Datadog Site
+    default: datadoghq.com
+    hint: The region of your Datadog organization, as seen in the address of the app.
+    icon: geography
+    order: 1
+    enum:
+      - datadoghq.com|US1 (datadoghq.com)
+      - us3.datadoghq.com|US3 (us3.datadoghq.com)
+      - us5.datadoghq.com|US5 (us5.datadoghq.com)
+      - datadoghq.eu|EU1 (datadoghq.eu)
+      - uk1.datadoghq.com|UK1 (uk1.datadoghq.com)
+      - ap1.datadoghq.com|AP1 (ap1.datadoghq.com)
+      - ap2.datadoghq.com|AP2 (ap2.datadoghq.com)
+      - ddog-gov.com|US1-FED (ddog-gov.com)
+      - us2.ddog-gov.com|US2-FED (us2.ddog-gov.com)
+  apiKey:
+    type: String
+    title: API Key
+    hint: An API key, not an application key.
+    icon: key
+    sensitive: true
+    order: 2
+  service:
+    type: String
+    title: Service
+    default: wikijs
+    hint: The service the events are attributed to.
+    icon: rename
+    order: 3
+  tags:
+    type: String
+    title: Tags
+    hint: 'Tags added to every event, separated by commas, e.g. env:production,team:docs'
+    icon: tags
+    order: 4

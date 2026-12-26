@@ -130,6 +130,21 @@ defaults:
         discussions: 'email'
         reviews: 'email'
         everything: 'email'
+    siem:
+      # Whether audit log entries are forwarded to a SIEM platform as they are recorded.
+      isEnabled: false
+      # The key of the platform they are sent to: a directory under `modules/siem`.
+      provider: ''
+      # The settings of each platform, by key. Those of the ones not in use are kept.
+      providers: {}
+      # What this wiki calls itself in the events. Empty for the server's own host name.
+      host: ''
+      # Whether a TLS certificate that cannot be verified is accepted. On-premises collectors often
+      # present a self-signed one.
+      acceptUntrusted: false
+      # The areas of the log that are NOT forwarded. A list of exceptions rather than of what is sent,
+      # so that an area added by a later version is forwarded without anybody having to notice it.
+      excludedKinds: []
     scim:
       # SCIM 2.0 provisioning, served at /_scim/v2. Off by default: it is a directory's write access
       # to the wiki's user and group lists, and nothing about it is useful until an administrator has

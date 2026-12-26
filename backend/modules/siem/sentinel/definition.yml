@@ -1,0 +1,62 @@
+title: Microsoft Sentinel
+description: Microsoft Sentinel, through the Azure Monitor Logs Ingestion API into a custom table of its Log Analytics workspace.
+website: https://azure.microsoft.com/products/microsoft-sentinel
+icon: '/_assets/icons/ultraviolet-azure.svg'
+order: 3
+requires: ['tenantId', 'clientId', 'clientSecret', 'endpoint', 'dcrImmutableId', 'streamName']
+instructions: |
+  In Microsoft Entra ID, register an application and create a client secret for it.
+  In the Log Analytics workspace, create a custom table and its data collection rule (DCR) with these columns: TimeGenerated (datetime), EventId, Kind, Action, Message, ActorId, ActorName, ActorEmail, ClientIP, WikiHost, WikiVersion (string) and Details (dynamic).
+  On the DCR, give the application the Monitoring Metrics Publisher role under Access control (IAM). It can take up to 30 minutes to apply.
+props:
+  cloud:
+    type: String
+    title: Azure Cloud
+    default: public
+    hint: The Azure cloud the workspace is in.
+    icon: geography
+    order: 1
+    enum:
+      - public|Azure Public
+      - usgov|Azure US Government
+      - china|Azure operated by 21Vianet (China)
+  tenantId:
+    type: String
+    title: Directory (tenant) ID
+    hint: Shown on the overview of the app registration.
+    icon: building
+    pattern: '[A-Za-z0-9.-]+'
+    order: 2
+  clientId:
+    type: String
+    title: Application (client) ID
+    hint: Shown on the overview of the app registration.
+    icon: contact
+    order: 3
+  clientSecret:
+    type: String
+    title: Client Secret
+    hint: The value of the secret, not its ID.
+    icon: key
+    sensitive: true
+    order: 4
+  endpoint:
+    type: String
+    title: Logs Ingestion Endpoint
+    hint: 'The logs ingestion URI of the DCR, or of the data collection endpoint (DCE) when you use one, e.g. https://example-a1b2.eastus-1.ingest.monitor.azure.com'
+    icon: dns
+    pattern: 'https://\S+'
+    order: 5
+  dcrImmutableId:
+    type: String
+    title: DCR Immutable ID
+    hint: 'The immutable ID on the overview of the data collection rule, e.g. dcr-0123456789abcdef0123456789abcdef'
+    icon: fingerprint-scan
+    order: 6
+  streamName:
+    type: String
+    title: Stream Name
+    default: Custom-WikiAudit_CL
+    hint: 'The input stream declared in the DCR: "Custom-" followed by the name of the table when both were created in the portal.'
+    icon: database
+    order: 7

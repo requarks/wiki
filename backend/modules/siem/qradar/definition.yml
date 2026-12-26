@@ -1,0 +1,77 @@
+title: IBM QRadar
+description: IBM QRadar SIEM, over syslog in its own Log Event Extended Format (LEEF).
+website: https://www.ibm.com/products/qradar
+icon: '/_assets/icons/ultraviolet-qradar.svg'
+order: 7
+requires: ['host']
+instructions: |
+  In QRadar, add a log source of the Universal LEEF type, using the TLS Syslog or the Syslog protocol.
+  Set its Log Source Identifier to the host name this wiki sends, which is set under Forwarding.
+  Map the event IDs, which are the action keys of the audit log, in the DSM Editor.
+props:
+  host:
+    type: String
+    title: Host
+    hint: The host name or IP address of the QRadar Console or Event Collector.
+    icon: dns
+    pattern: '[A-Za-z0-9._:\[\]-]+'
+    order: 1
+  port:
+    type: Number
+    title: Port
+    default: 6514
+    hint: 'The port of the log source: usually 6514 for TLS Syslog, and 514 for plain syslog.'
+    icon: ethernet-off
+    min: 1
+    order: 2
+  protocol:
+    type: String
+    title: Protocol
+    default: tls
+    hint: How the messages are carried.
+    icon: secure
+    order: 3
+    enum:
+      - tls|TLS
+      - tcp|TCP (unencrypted)
+      - udp|UDP (unencrypted, no delivery guarantee)
+  framing:
+    type: String
+    title: Message Framing
+    default: newline
+    hint: How messages are told apart on the connection. QRadar expects one message per line.
+    icon: width
+    order: 4
+    enum:
+      - octet|Octet Counting
+      - newline|One per Line
+  format:
+    type: String
+    title: Format
+    default: leef
+    hint: LEEF is the format QRadar reads without a custom parser.
+    icon: code
+    order: 5
+    enum:
+      - json|JSON
+      - cef|CEF (Common Event Format)
+      - leef|LEEF (Log Event Extended Format)
+  facility:
+    type: String
+    title: Facility
+    default: '13'
+    hint: The syslog facility events are filed under.
+    icon: tags
+    order: 6
+    enum:
+      - 4|4 - Security / Authorization
+      - 10|10 - Security / Authorization (private)
+      - 13|13 - Log Audit
+      - 16|16 - Local 0
+      - 17|17 - Local 1
+      - 18|18 - Local 2
+      - 19|19 - Local 3
+      - 20|20 - Local 4
+      - 21|21 - Local 5
+      - 22|22 - Local 6
+      - 23|23 - Local 7

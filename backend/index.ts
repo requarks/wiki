@@ -277,6 +277,7 @@ async function postBoot() {
   //    sites cache above already holds
   await WIKI.models.analytics.refreshFromDisk()
   await WIKI.models.comments.refreshFromDisk()
+  await WIKI.models.siem.refreshFromDisk()
 
   // -> Optional third-party tooling: report what is available, since features silently degrade
   //    without it

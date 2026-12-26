@@ -1,0 +1,61 @@
+title: Elastic Security
+description: Elasticsearch and Elastic Security, in the Elastic Common Schema. Also works with OpenSearch, using a user name and password.
+website: https://www.elastic.co/security
+icon: '/_assets/icons/ultraviolet-elastic.svg'
+order: 5
+requires: ['url', 'index', 'apiKey', 'username', 'password']
+instructions: |
+  In Kibana, open Stack Management → API keys and create a key allowed to create documents in the data stream below (the create_doc and auto_configure privileges).
+  For the events to be read by detection rules, add the data stream to the index patterns of Elastic Security.
+props:
+  url:
+    type: String
+    title: Elasticsearch URL
+    hint: 'The address of Elasticsearch itself rather than of Kibana, with its port, e.g. https://elastic.example.com:9200'
+    icon: dns
+    pattern: 'https?://\S+'
+    order: 1
+  index:
+    type: String
+    title: Data Stream or Index
+    default: logs-wikijs.audit-default
+    hint: Where events are written. A name starting with "logs-" becomes a data stream on its own.
+    icon: database
+    pattern: '[^\s/\\*?"<>|,#A-Z]+'
+    order: 2
+  authType:
+    type: String
+    title: Authentication
+    default: apiKey
+    hint: OpenSearch has no API keys and needs a user name and password.
+    icon: secure
+    order: 3
+    enum:
+      - apiKey|API Key
+      - basic|User Name and Password
+  apiKey:
+    type: String
+    title: API Key
+    hint: The key in its encoded (base64) form.
+    icon: key
+    sensitive: true
+    order: 4
+    if:
+      - { key: 'authType', eq: 'apiKey' }
+  username:
+    type: String
+    title: User Name
+    hint: A user allowed to create documents in the index.
+    icon: contact
+    order: 5
+    if:
+      - { key: 'authType', eq: 'basic' }
+  password:
+    type: String
+    title: Password
+    hint: The password of the user above.
+    icon: password
+    sensitive: true
+    order: 6
+    if:
+      - { key: 'authType', eq: 'basic' }

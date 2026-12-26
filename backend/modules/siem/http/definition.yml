@@ -1,0 +1,42 @@
+title: Custom HTTP Endpoint
+description: Any platform that takes JSON over HTTP, such as a log pipeline (Cribl, Vector, Logstash, Fluent Bit) or the webhook source of another SIEM.
+website: ''
+icon: '/_assets/icons/ultraviolet-api.svg'
+order: 9
+requires: ['url']
+instructions: |
+  Events are sent in batches as an HTTP POST, and count as delivered once the endpoint answers with a 2xx status.
+  Anything else is retried, so the endpoint may be sent the same event more than once. The "id" of an event is always the same.
+props:
+  url:
+    type: String
+    title: URL
+    hint: The address events are posted to.
+    icon: dns
+    pattern: 'https?://\S+'
+    order: 1
+  authorization:
+    type: String
+    title: Authorization Header
+    hint: 'The full value of the Authorization header, e.g. Bearer followed by a token. Leave empty for none.'
+    icon: key
+    sensitive: true
+    order: 2
+  headers:
+    type: String
+    title: Additional Headers
+    hint: 'One per line, e.g. X-API-Key: abcdef. Kept like a password, since a header may hold a key.'
+    icon: list
+    sensitive: true
+    multiline: true
+    order: 3
+  format:
+    type: String
+    title: Body Format
+    default: array
+    hint: How the events of a batch are put together.
+    icon: code
+    order: 4
+    enum:
+      - array|JSON Array
+      - ndjson|One JSON Object per Line

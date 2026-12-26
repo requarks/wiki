@@ -1,0 +1,76 @@
+title: Syslog
+description: Any collector that takes syslog (RFC 5424), such as ArcSight, Graylog, Wazuh, FortiSIEM, rsyslog or syslog-ng. Events are sent as JSON, CEF or LEEF.
+website: https://datatracker.ietf.org/doc/html/rfc5424
+icon: '/_assets/icons/ultraviolet-server.svg'
+order: 8
+requires: ['host']
+instructions: |
+  Syslog acknowledges nothing: over TCP and TLS a broken connection is noticed and the events are sent again, but over UDP a lost event is lost.
+  Use TLS wherever the collector supports it, as events carry the names, emails and addresses of your users.
+props:
+  host:
+    type: String
+    title: Host
+    hint: The host name or IP address of the collector.
+    icon: dns
+    pattern: '[A-Za-z0-9._:\[\]-]+'
+    order: 1
+  port:
+    type: Number
+    title: Port
+    default: 6514
+    hint: Usually 6514 for TLS and 514 for TCP and UDP.
+    icon: ethernet-off
+    min: 1
+    order: 2
+  protocol:
+    type: String
+    title: Protocol
+    default: tls
+    hint: How the messages are carried.
+    icon: secure
+    order: 3
+    enum:
+      - tls|TLS
+      - tcp|TCP (unencrypted)
+      - udp|UDP (unencrypted, no delivery guarantee)
+  framing:
+    type: String
+    title: Message Framing
+    default: octet
+    hint: How messages are told apart on the connection. The syslog standard counts octets, but many collectors expect one message per line.
+    icon: width
+    order: 4
+    enum:
+      - octet|Octet Counting
+      - newline|One per Line
+  format:
+    type: String
+    title: Format
+    default: json
+    hint: How each event is written inside of its syslog message.
+    icon: code
+    order: 5
+    enum:
+      - json|JSON
+      - cef|CEF (Common Event Format)
+      - leef|LEEF (Log Event Extended Format)
+  facility:
+    type: String
+    title: Facility
+    default: '13'
+    hint: The syslog facility events are filed under.
+    icon: tags
+    order: 6
+    enum:
+      - 4|4 - Security / Authorization
+      - 10|10 - Security / Authorization (private)
+      - 13|13 - Log Audit
+      - 16|16 - Local 0
+      - 17|17 - Local 1
+      - 18|18 - Local 2
+      - 19|19 - Local 3
+      - 20|20 - Local 4
+      - 21|21 - Local 5
+      - 22|22 - Local 6
+      - 23|23 - Local 7

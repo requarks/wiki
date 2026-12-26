@@ -1,0 +1,26 @@
+title: Sumo Logic
+description: Sumo Logic Cloud SIEM and Log Analytics, through an HTTP Logs and Metrics source.
+website: https://www.sumologic.com
+icon: '/_assets/icons/ultraviolet-sumologic.svg'
+order: 6
+requires: ['url']
+instructions: |
+  In Sumo Logic, add an HTTP Logs & Metrics source to a hosted collector.
+  Turn off Multiline Processing for the source, since every line is an event of its own.
+  Copy the HTTP source address it is given.
+props:
+  url:
+    type: String
+    title: HTTP Source Address
+    hint: The full address of the source. It holds the credential to write to it, so it is kept like a password.
+    icon: key
+    sensitive: true
+    pattern: 'https?://\S+'
+    order: 1
+  category:
+    type: String
+    title: Source Category
+    default: wikijs/audit
+    hint: Overrides the category set on the source. Leave empty to keep that one.
+    icon: tags
+    order: 2

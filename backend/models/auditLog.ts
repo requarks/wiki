@@ -1,5 +1,5 @@
 import { and, count, desc, eq, gte, inArray, lte, lt, or, sql } from 'drizzle-orm'
-import { auditLog as auditLogTable } from '../db/schema.ts'
+import { auditLog as auditLogTable, siemOutbox as siemOutboxTable } from '../db/schema.ts'
 import { sanitizeMeta } from '../helpers/audit.ts'
 
 /**
@@ -202,6 +202,8 @@ export const AUDIT_ACTIONS = {
     'purgeLiveNoteSpam',
     'updateUserDefaults',
     'updateAuditConfig',
+    'updateSiemConfig',
+    'testSiem',
     'exportAuditLog'
   ]
 } as const satisfies Record<AuditKind, readonly string[]>
@@ -293,6 +295,9 @@ class AuditLog {
    * not a reason to fail the request that was the point — the same trade `pageHistory.record` makes.
    * A failure is logged at error level rather than warn, because unlike a missing history entry a
    * missing audit entry is a gap in a record somebody is relying on.
+   *
+   * While the log is forwarded to a SIEM, the entry is queued for it here as well. This is the one
+   * place every entry goes through, the ones the command line writes included.
    */
   async record({
     kind,
@@ -306,7 +311,7 @@ class AuditLog {
     meta?: Record<string, any>
   }): Promise<void> {
     try {
-      await WIKI.db.insert(auditLogTable).values({
+      const insert = WIKI.db.insert(auditLogTable).values({
         kind,
         action,
         clientIP: actor.ip,
@@ -323,6 +328,25 @@ class AuditLog {
           actor: { name: actor.name, email: actor.email, ip: actor.ip }
         }
       })
+      if (!WIKI.models.siem.shouldForward(kind, action)) {
+        await insert
+        return
+      }
+      // -> One statement, so that an entry is never in the log without being in the SIEM's queue
+      const recorded = WIKI.db.$with('recorded').as(insert.returning({ auditId: auditLogTable.id }))
+      await WIKI.db
+        .with(recorded)
+        .insert(siemOutboxTable)
+        .select(
+          WIKI.db
+            .select({
+              auditId: recorded.auditId,
+              claimedAt: sql<Date | null>`null::timestamp`.as('claimedAt'),
+              createdAt: sql<Date>`now()`.as('createdAt')
+            })
+            .from(recorded)
+        )
+      WIKI.models.siem.requestDispatch()
     } catch (err: any) {
       WIKI.logger.error(`Failed to record audit entry ${kind}/${action}: ${err.message}`)
     }

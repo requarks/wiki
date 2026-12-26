@@ -69,7 +69,8 @@ before working in an area — and add to it there, not here:
   `distributing-blocks` (the `.wkblock` package), `emails`, `excalidraw`, `analytics`,
   `live-notes`, `data-rooms` (`/p/<key>`: private, encrypted, temporary rooms, kept apart from
   everything else in the wiki), `bases` (a base: tables edited live, the commit path, `@backend/records`),
-  `audit-log`, `notifications`, `mcp`, `page-lifecycle`, `page-templates`, `glossary`,
+  `audit-log`, `siem` (the audit log forwarded to a SIEM: platform modules, the outbox, the handover),
+  `notifications`, `mcp`, `page-lifecycle`, `page-templates`, `glossary`,
   `feedback-boards`, `metrics`, `icons`, `page-paths` (path segments, the ltree encoding),
   `personal-access-tokens` (`config.scope`, `requestUser(req)`), `content-fixes` (Check and Fix
   Content: the fixes, the browser-driven run, one commit per run), `image-editor` (the file

@@ -3,8 +3,11 @@ import { toMerged } from 'es-toolkit/object'
 import { v4 as uuid } from 'uuid'
 import { jobs as jobsTable } from '../db/schema.ts'
 
-/** The two worker tasks notifications are delivered by. */
-export type NotificationTask = 'dispatchNotifications' | 'sendNotificationMail'
+/**
+ * The worker tasks that drain a queue of their own: the two notifications are delivered by, and the
+ * one that forwards the audit log to a SIEM.
+ */
+export type DrainTask = 'dispatchNotifications' | 'sendNotificationMail' | 'dispatchSiemEvents'
 
 /**
  * Ask for a task to run, unless a run already waiting will do.
@@ -20,7 +23,7 @@ export type NotificationTask = 'dispatchNotifications' | 'sendNotificationMail'
  * the next poll (`scheduler.pollingCheck`) rather than announced, which costs a few seconds on
  * something that waits minutes on purpose.
  */
-export async function enqueueOnce(task: NotificationTask, waitUntil?: Date): Promise<void> {
+export async function enqueueOnce(task: DrainTask, waitUntil?: Date): Promise<void> {
   try {
     const pending = await WIKI.db
       .select({ id: jobsTable.id })

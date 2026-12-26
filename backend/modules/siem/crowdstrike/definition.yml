@@ -1,0 +1,25 @@
+title: CrowdStrike Falcon
+description: Falcon Next-Gen SIEM and Falcon LogScale, through their HTTP Event Collector (HEC) ingest endpoint.
+website: https://www.crowdstrike.com/platform/next-gen-siem/
+icon: '/_assets/icons/ultraviolet-crowdstrike.svg'
+order: 4
+requires: ['url', 'token']
+instructions: |
+  In Falcon Next-Gen SIEM, add a data connector of the HEC / HTTP Event Connector type and generate its API key.
+  In LogScale, create an ingest token under the settings of the repository instead.
+  Assign a parser that reads JSON.
+props:
+  url:
+    type: String
+    title: API URL
+    hint: 'The API URL shown with the connector, or the address of your LogScale cluster, e.g. https://cloud.us.humio.com. An address without a path is completed with /services/collector.'
+    icon: dns
+    pattern: 'https?://\S+'
+    order: 1
+  token:
+    type: String
+    title: API Key / Ingest Token
+    hint: The key generated for the connector, or the ingest token of the repository.
+    icon: key
+    sensitive: true
+    order: 2

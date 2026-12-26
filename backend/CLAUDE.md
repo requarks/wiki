@@ -46,7 +46,8 @@ path in silence.
   `definition.yml` (key, title, props/config schema) plus its implementation — e.g.
   `modules/authentication/local/`. `modules/storage/*` ships `db` and `disk` — see
   [Storage targets](../.claude/rules/storage.md). `modules/analytics/*` is the odd one out: a pair of YAML files
-  and no implementation at all — see [Analytics](../.claude/rules/analytics.md).
+  and no implementation at all — see [Analytics](../.claude/rules/analytics.md). `modules/siem/*` are
+  the platforms the audit log can be forwarded to — see [SIEM](../.claude/rules/siem.md).
 - `notifications/` — the notification categories (`categories/*.ts`, registered in `index.ts`) and
   the worker-side halves of delivery: the fan-out and the mail drain. Not under `modules/`, which
   expects a `definition.yml` per directory. See [Notifications](../.claude/rules/notifications.md).
@@ -106,7 +107,7 @@ literal and assert it to `WikiGlobal`, since each populates the object progressi
 `backend/types/fastify.d.ts` augments Fastify: session fields (`authenticated`, `user`,
 `permissions`) and the per-route `config.permissions` used by the `preParsing` permission hook.
 
-**Four dynamic paths are extension-sensitive** and invisible to the type checker — they must be
+**Five dynamic paths are extension-sensitive** and invisible to the type checker — they must be
 updated by hand if the files they point at are ever renamed:
 
 - `core/scheduler.ts` → `path.join(WIKI.SERVERPATH, 'worker.ts')` (the poolifier pool entry)
@@ -114,6 +115,7 @@ updated by hand if the files they point at are ever renamed:
 - `models/authentication.ts` → `import('../modules/authentication/${stg.module}/authentication.ts')`
 - `models/storage.ts` → `import('../modules/storage/${key}/storage.ts')`, plus the `storage.ts`
   presence check in `hasImplementation()` that gates it
+- `models/siem.ts` → `import('../modules/siem/${key}/siem.ts')`
 
 `scheduler.ts` reads `tasks/simple/` filenames with `/\.[jt]s$/`, so task files are extension-agnostic.
 
