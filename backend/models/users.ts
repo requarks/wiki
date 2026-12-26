@@ -51,6 +51,10 @@ export interface UserCore {
   lastLoginAt: Date | null
 }
 
+/** What a listing of users may be ordered by. */
+export const USER_SORTS = ['name', 'isActive', 'lastLoginAt', 'createdAt'] as const
+export type UserSort = (typeof USER_SORTS)[number]
+
 /** One page of users, with the total matching the filter rather than the page size. */
 export interface UserPage {
   total: number
@@ -502,14 +506,6 @@ class Users {
   }
 
   /**
-   * Fetch a page of users, optionally filtered by name or email
-   *
-   * @param filter Matched literally against name and email, case-insensitively
-   * @param assignableToGroupId Keep only the users that may be assigned to this group
-   * @param excludeSystem Leave out system users (the guest account)
-   * @returns The page of users plus the total number matching the filter
-   */
-  /**
    * Users whose name or handle matches what was typed, for a picker.
    *
    * Only what `UserLookup` carries, because `list:users` is what answers this and it sees nothing
@@ -556,16 +552,32 @@ class Users {
     return rows.map((row) => ({ ...row, handle: row.handle ?? '' }))
   }
 
+  /**
+   * Fetch a page of users, optionally filtered by name or email
+   *
+   * @param filter Matched literally against name and email, case-insensitively
+   * @param assignableToGroupId Keep only the users that may be assigned to this group
+   * @param excludeSystem Leave out system users (the guest account)
+   * @param isActive Keep only the accounts that are active, or only those that are not
+   * @param sort What the users are ordered by, before being cut into pages
+   * @returns The page of users plus the total number matching the filter
+   */
   async getUsers({
     filter = '',
     assignableToGroupId = '',
     excludeSystem = false,
+    isActive,
+    sort = 'name',
+    descending = false,
     page = 1,
     limit = 20
   }: {
     filter?: string
     assignableToGroupId?: string
     excludeSystem?: boolean
+    isActive?: boolean
+    sort?: UserSort
+    descending?: boolean
     page?: number
     limit?: number
   } = {}): Promise<UserPage> {
@@ -578,6 +590,9 @@ class Users {
     //    refuses to change, and are nobody a picker could hand anything to
     if (excludeSystem || assignableToGroupId) {
       conditions.push(eq(usersTable.isSystem, false))
+    }
+    if (isActive !== undefined) {
+      conditions.push(eq(usersTable.isActive, isActive))
     }
     if (assignableToGroupId) {
       // -> Members of the group have nothing left to assign
@@ -593,13 +608,22 @@ class Users {
       )
     }
     const where = conditions.length > 0 ? and(...conditions) : undefined
+    const sortColumn = usersTable[sort]
 
     const totals = await WIKI.db.select({ total: count() }).from(usersTable).where(where)
     const users = await WIKI.db
       .select(userSelection)
       .from(usersTable)
       .where(where)
-      .orderBy(usersTable.name)
+      /*
+        Somebody who never signed in comes last either way, where postgres would open a descending sort
+        with them. The id settles ties, without which a user could be on two pages, or on none.
+      */
+      .orderBy(
+        descending ? sql`${sortColumn} DESC NULLS LAST` : sql`${sortColumn} ASC NULLS LAST`,
+        usersTable.name,
+        usersTable.id
+      )
       .limit(limit)
       .offset((page - 1) * limit)
 

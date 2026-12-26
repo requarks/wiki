@@ -427,6 +427,18 @@
                     </w-item-label>
                   </w-item-section>
                 </w-item>
+                <template v-if="state.user.isProvisioned">
+                  <w-separator class="my-2" inset />
+                  <w-item>
+                    <blueprint-icon icon="download-from-cloud" :hue-rotate="-45" />
+                    <w-item-section>
+                      <w-item-label>{{ t(`admin.users.directory`) }}</w-item-label>
+                      <w-item-label>
+                        <strong>{{ t(`admin.users.provisioned`) }}</strong>
+                      </w-item-label>
+                    </w-item-section>
+                  </w-item>
+                </template>
               </w-card>
               <w-card class="shadow-1 pb-2 mt-4" v-if="state.user.meta">
                 <w-card-header>{{ t('admin.users.notes') }}</w-card-header>

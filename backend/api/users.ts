@@ -8,8 +8,9 @@ import {
   systemUserGuard
 } from '../helpers/userGuards.ts'
 import { LIST_USERS_PERMISSIONS } from '../models/groups.ts'
+import { USER_SORTS } from '../models/users.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { UserPatch, UserProfilePatch } from '../models/users.ts'
+import type { UserPatch, UserProfilePatch, UserSort } from '../models/users.ts'
 
 interface UserUpdateBody {
   name?: string
@@ -132,6 +133,9 @@ async function routes(app: FastifyInstance) {
       filter?: string
       assignableToGroupId?: string
       excludeSystem?: boolean
+      isActive?: boolean
+      sort?: UserSort
+      descending?: boolean
     }
   }>(
     '/',
@@ -162,6 +166,19 @@ async function routes(app: FastifyInstance) {
               description:
                 'Omit system users (the guest account). Intended for pickers choosing an account to act as, which a system user cannot be.'
             },
+            isActive: {
+              type: 'boolean',
+              description:
+                'Keep only the active accounts, or only the inactive ones. Both when omitted.'
+            },
+            sort: {
+              type: 'string',
+              enum: [...USER_SORTS],
+              default: 'name',
+              description:
+                'What the users are ordered by. Somebody who never logged in comes last by `lastLoginAt`, in either direction.'
+            },
+            descending: { type: 'boolean', default: false },
             page: { type: 'integer', minimum: 1, default: 1 },
             limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 }
           }
@@ -190,6 +207,9 @@ async function routes(app: FastifyInstance) {
         filter: req.query.filter ?? '',
         assignableToGroupId: req.query.assignableToGroupId ?? '',
         excludeSystem: req.query.excludeSystem ?? false,
+        isActive: req.query.isActive,
+        sort: req.query.sort,
+        descending: req.query.descending,
         page,
         limit
       })

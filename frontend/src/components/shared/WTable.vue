@@ -18,8 +18,8 @@
               size="14px"
               class="align-middle transition-[opacity,transform]"
               :class="[
-                sort.name === col.name ? 'opacity-100' : 'opacity-0',
-                sort.name === col.name && sort.descending ? 'rotate-180' : ''
+                activeSort.name === col.name ? 'opacity-100' : 'opacity-0',
+                activeSort.name === col.name && activeSort.descending ? 'rotate-180' : ''
               ]" />
           </th>
         </tr>
@@ -38,7 +38,11 @@
           v-for="(row, rowIndex) of visibleRows"
           :key="rowKey ? row[rowKey] : rowIndex"
           class="w-table__row h-[52px]"
-          :class="typeof rowClass === 'function' ? rowClass(row) : rowClass">
+          :class="[
+            typeof rowClass === 'function' ? rowClass(row) : rowClass,
+            isClickable(row) ? 'w-table__row--clickable cursor-pointer' : ''
+          ]"
+          @click="onRowClick($event, row)">
           <!--
             The cell slot is named per column (`body-cell-<name>`), which is what the pages already
             provide, and receives one object so `#body-cell-x="props"` reads `props.value` /
@@ -109,6 +113,33 @@ const props = defineProps({
     type: [String, Function],
     default: null
   },
+  /**
+   * Highlights the row under the pointer and emits `row-click` for a click anywhere on it that no
+   * control in the row takes for itself.
+   *
+   * For the pointer only: put a link to the same place in one of the cells, which is what the
+   * keyboard, a screen reader and "open in a new tab" use.
+   *
+   * A function of the row answers it row by row, for a list where some open nothing.
+   */
+  clickableRows: {
+    type: [Boolean, Function],
+    default: false
+  },
+  /** Name of the column the rows start out sorted by, ascending. The order of `rows` when omitted. */
+  defaultSort: {
+    type: String,
+    default: null
+  },
+  /**
+   * `{ name, descending }`, for rows the caller has already sorted -- a listing the server cuts into
+   * pages, which only it can order. The header shows it and `update:sort` asks for another; the rows
+   * are drawn as given. Omit it to let the table sort the rows it has.
+   */
+  sort: {
+    type: Object,
+    default: null
+  },
   /** Free-text filter, matched against every column's rendered value. */
   filter: {
     type: String,
@@ -116,7 +147,10 @@ const props = defineProps({
   }
 })
 
-const sort = reactive({ name: null, descending: false })
+const emit = defineEmits(['row-click', 'update:sort'])
+
+const ownSort = reactive({ name: props.defaultSort, descending: false })
+const activeSort = computed(() => props.sort ?? ownSort)
 
 const ALIGN = {
   left: 'text-left',
@@ -132,10 +166,10 @@ function ariaSort(col) {
   if (!col.sortable) {
     return undefined
   }
-  if (sort.name !== col.name) {
+  if (activeSort.value.name !== col.name) {
     return 'none'
   }
-  return sort.descending ? 'descending' : 'ascending'
+  return activeSort.value.descending ? 'descending' : 'ascending'
 }
 
 /** `field` is either a property name or a function of the row, as the descriptors already assume. */
@@ -149,12 +183,35 @@ function cellValue(row, col) {
 }
 
 function sortBy(col) {
-  if (sort.name === col.name) {
-    sort.descending = !sort.descending
-  } else {
-    sort.name = col.name
-    sort.descending = false
+  const next = {
+    name: col.name,
+    descending: activeSort.value.name === col.name && !activeSort.value.descending
   }
+  if (props.sort) {
+    emit('update:sort', next)
+  } else {
+    Object.assign(ownSort, next)
+  }
+}
+
+function isClickable(row) {
+  return typeof props.clickableRows === 'function' ? props.clickableRows(row) : props.clickableRows
+}
+
+function onRowClick(ev, row) {
+  if (!isClickable(row)) {
+    return
+  }
+  // -> A control in the row answers for itself, and a modified click is the browser's: only the link in
+  //    the row can be opened in a new tab
+  if (ev.target.closest('a, button, input, label') || ev.ctrlKey || ev.metaKey || ev.shiftKey) {
+    return
+  }
+  // -> The end of a drag that selected text in the row, e.g. to copy a name
+  if (window.getSelection()?.toString()) {
+    return
+  }
+  emit('row-click', row)
 }
 
 const filteredRows = computed(() => {
@@ -172,12 +229,12 @@ const filteredRows = computed(() => {
 })
 
 const visibleRows = computed(() => {
-  const col = props.columns.find((c) => c.name === sort.name)
+  const col = props.sort ? null : props.columns.find((c) => c.name === ownSort.name)
   if (!col) {
     return filteredRows.value
   }
 
-  const direction = sort.descending ? -1 : 1
+  const direction = ownSort.descending ? -1 : 1
   // -> Copy first: sorting the prop array in place would mutate the caller's state
   return [...filteredRows.value].sort((a, b) => {
     const left = rawValue(a, col)
@@ -226,5 +283,21 @@ thead + tbody .w-table__row:first-child :deep(td)::before {
 :global(body.body--dark thead + tbody .w-table__row:first-child td::before),
 :global(.w-dark-surface thead + tbody .w-table__row:first-child td::before) {
   background-color: rgb(255 255 255 / 0.15);
+}
+
+/* -> `--active` is the caller's, through `rowClass`: a row whose menu is open stays marked under it */
+.w-table__row--clickable :deep(td) {
+  transition: background-color 0.15s;
+}
+.w-table__row--clickable:hover :deep(td),
+.w-table__row--active :deep(td) {
+  background-color: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+
+:global(body.body--dark .w-table__row--clickable:hover td),
+:global(.w-dark-surface .w-table__row--clickable:hover td),
+:global(body.body--dark .w-table__row--active td),
+:global(.w-dark-surface .w-table__row--active td) {
+  background-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
 </style>

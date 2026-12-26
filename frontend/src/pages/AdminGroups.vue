@@ -1,10 +1,14 @@
 <template>
   <w-page class="admin-groups">
-    <div class="flex flex-wrap p-4 items-center">
+    <!--
+      The title keeps a width it can be read at, so the buttons go to a line of their own when there is
+      no room for both. On a phone the labelled ones stretch to fill it.
+    -->
+    <div class="flex flex-wrap items-center gap-y-3 p-4">
       <div class="flex-none">
         <img class="admin-icon animated fadeInLeft" src="/_assets/icons/fluent-people.svg" />
       </div>
-      <div class="min-w-0 flex-1 pl-4">
+      <div class="min-w-[220px] flex-1 pl-4">
         <div class="text-h5 admin-page-title animated fadeInLeft">
           {{ t('admin.groups.title') }}
         </div>
@@ -12,16 +16,9 @@
           {{ t('admin.groups.subtitle') }}
         </div>
       </div>
-      <div class="flex-none flex items-center">
-        <w-input
-          class="denser mr-2"
-          v-model="state.search"
-          dense
-         >
-          <template #prepend><w-icon class="opacity-50" name="la:search" size="20px" /></template>
-        </w-input>
+      <div class="flex max-w-full flex-wrap items-center gap-2 max-sm:w-full">
         <w-btn
-          class="acrylic-btn mr-2"
+          class="acrylic-btn"
           icon="la:question-circle"
           flat
           color="grey"
@@ -31,7 +28,7 @@
           <w-tooltip>{{ t(`common.actions.viewDocs`) }}</w-tooltip>
         </w-btn>
         <w-btn
-          class="mr-2 acrylic-btn"
+          class="acrylic-btn"
           icon="la:redo-alt"
           flat
           color="secondary"
@@ -41,6 +38,7 @@
           <w-tooltip>{{ t(`common.actions.refresh`) }}</w-tooltip>
         </w-btn>
         <w-btn
+          class="max-sm:grow"
           v-if="canManage"
           unelevated
           icon="la:plus"
@@ -53,69 +51,166 @@
     <div class="grid grid-cols-12 p-4 gap-4">
       <div class="col-span-12">
         <w-card>
+          <w-card-section class="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <w-input
+              class="w-full sm:w-72"
+              v-model="state.search"
+              dense
+              clearable
+              :placeholder="t(`admin.groups.search`)">
+              <template #prepend
+                ><w-icon class="opacity-50" name="la:search" size="20px"
+              /></template>
+            </w-input>
+            <!--
+              Up 2px: the caps stand on a skirt drawn below their box and the selected one is sunk onto
+              it, so centring the box leaves the group sitting lower than the field beside it.
+            -->
+            <w-btn-toggle
+              class="relative -top-0.5"
+              v-model="state.filter"
+              depth
+              no-caps
+              toggle-color="primary"
+              :aria-label="t(`admin.groups.filter`)"
+              :options="filters" />
+            <div class="ml-auto text-caption text-grey-7 dark:text-grey-5" aria-live="polite">
+              {{ t('admin.groups.total', { count: visibleGroups.length }) }}
+            </div>
+          </w-card-section>
+          <w-separator />
+          <!--
+            The row opens the group, so the only control in it is the menu. The name is a link to the
+            same place, for the keyboard and for opening one in a new tab.
+          -->
           <w-table
-            :rows="state.groups"
+            class="[&_th]:bg-grey-1 dark:[&_th]:bg-dark-4"
+            :rows="visibleGroups"
             :columns="headers"
             row-key="id"
             flat
-            hide-header
+            clickable-rows
+            default-sort="name"
+            :row-class="rowClass"
             :loading="state.loading > 0"
-            :filter="state.search">
-            <template v-slot:body-cell-id="props">
-              <w-td :props="props"><w-icon name="la:users" color="primary" size="sm" /></w-td>
-            </template>
-            <template v-slot:body-cell-name="props">
+            @row-click="editGroup">
+            <template #body-cell-name="props">
               <w-td :props="props">
-                <div class="flex items-center">
-                  <strong>{{ props.value }}</strong>
-                  <w-icon class="ml-2" v-if="props.row.isSystem" name="la:lock" color="pink" />
-                  <!-- -> A group a directory owns, which is the one kind SCIM may delete -->
-                  <span
-                    v-if="props.row.isProvisioned"
-                    class="ml-2 inline-flex align-middle"
-                    data-tooltip-anchor
-                    role="img"
-                    tabindex="0"
-                    :aria-label="t('admin.groups.provisioned')">
-                    <w-icon name="la:cloud-download-alt" color="blue-grey" />
-                    <w-tooltip>{{ t('admin.groups.provisioned') }}</w-tooltip>
-                  </span>
+                <div class="flex items-center gap-3 py-1">
+                  <w-avatar
+                    class="bg-blue-1 text-blue-9 dark:bg-blue-9/30 dark:text-blue-3"
+                    size="36px"
+                    rounded>
+                    <w-icon name="la:users" size="22px" />
+                  </w-avatar>
+                  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <router-link
+                      class="font-medium group-hover:text-primary focus-visible:text-primary dark:group-hover:text-primary-light dark:focus-visible:text-primary-light"
+                      :to="`/_admin/groups/` + props.row.id"
+                      >{{ props.value }}</router-link
+                    >
+                    <w-chip
+                      v-if="props.row.isSystem"
+                      class="bg-blue-grey-1! text-blue-grey-8 dark:bg-dark-1! dark:text-blue-grey-2"
+                      dense
+                      square
+                      size="sm"
+                      icon="la:lock"
+                      :label="t(`admin.groups.system`)" />
+                    <w-chip
+                      v-if="props.row.isElevated"
+                      class="bg-orange-1! text-deep-orange-10 dark:bg-brown-9! dark:text-orange-3"
+                      data-tooltip-anchor
+                      tabindex="0"
+                      dense
+                      square
+                      size="sm"
+                      icon="la:shield-alt">
+                      {{ t('admin.groups.administrative') }}
+                      <w-tooltip>{{ t('admin.groups.administrativeHint') }}</w-tooltip>
+                    </w-chip>
+                    <!-- -> A group a directory owns, which is the one kind SCIM may delete -->
+                    <w-chip
+                      v-if="props.row.isProvisioned"
+                      class="bg-teal-1! text-teal-10 dark:bg-teal-10! dark:text-teal-2"
+                      data-tooltip-anchor
+                      tabindex="0"
+                      dense
+                      square
+                      size="sm"
+                      icon="la:cloud-download-alt">
+                      {{ t('admin.groups.directory') }}
+                      <w-tooltip>{{ t('admin.groups.provisioned') }}</w-tooltip>
+                    </w-chip>
+                  </div>
                 </div>
               </w-td>
             </template>
-            <template v-slot:body-cell-usercount="props">
-              <w-td :props="props">
-                <w-chip
-                  class="text-caption"
-                  square
-                  :color="dark.isActive ? `dark-6` : `grey-2`"
-                  :text-color="dark.isActive ? `white` : `grey-8`"
-                  dense
-                  >{{ t('admin.groups.usersCount', { count: props.value }) }}</w-chip
-                >
+            <template #body-cell-members="props">
+              <w-td :props="props" class="text-grey-8 tabular-nums dark:text-grey-5">
+                <div class="flex items-center gap-1.5">
+                  <w-icon name="la:user" size="16px" />{{ props.value }}
+                </div>
               </w-td>
             </template>
-            <template v-slot:body-cell-edit="props">
+            <template #body-cell-updated="props">
+              <w-td :props="props" class="text-grey-8 dark:text-grey-5">
+                <span data-tooltip-anchor>
+                  {{ relativeDate(props.value) }}
+                  <w-tooltip>{{ userStore.formatDateTime(t, props.value) }}</w-tooltip>
+                </span>
+              </w-td>
+            </template>
+            <template #body-cell-actions="props">
               <w-td :props="props">
                 <w-btn
-                  class="acrylic-btn mr-2"
                   flat
-                  :to="`/_admin/groups/` + props.row.id"
-                  :icon="canManage ? `la:pen` : `la:eye`"
-                  :color="dark.isActive ? `indigo-4` : `indigo`"
-                  :label="canManage ? t(`common.actions.edit`) : t(`common.actions.view`)"
-                  no-caps />
-                <w-btn
-                  class="acrylic-btn"
-                  v-if="canDelete"
-                  flat
-                  icon="la:trash"
-                  :color="props.row.isSystem ? `grey` : `negative`"
-                  :disabled="props.row.isSystem"
-                  @click="deleteGroup(props.row)" />
+                  dense
+                  icon="la:ellipsis-v"
+                  :color="dark.isActive ? `grey-5` : `grey-8`"
+                  :aria-label="t(`admin.groups.actions`, { groupName: props.row.name })">
+                  <w-menu
+                    class="translucent-menu"
+                    auto-close
+                    anchor="bottom right"
+                    self="top right"
+                    @show="state.menuGroupId = props.row.id"
+                    @hide="state.menuGroupId = null">
+                    <w-list dense padding style="min-width: 200px">
+                      <w-item clickable @click="editGroup(props.row)">
+                        <w-item-section avatar class="!min-w-0 !pr-2">
+                          <w-icon name="la:pen" class="text-blue-7" />
+                        </w-item-section>
+                        <w-item-section>{{ t('admin.groups.edit') }}</w-item-section>
+                      </w-item>
+                      <w-separator class="my-1" />
+                      <w-item v-if="props.row.isSystem">
+                        <w-item-section avatar class="!min-w-0 !pr-2">
+                          <w-icon name="la:lock" class="text-grey" />
+                        </w-item-section>
+                        <w-item-section class="text-grey-7 dark:text-grey-5">{{
+                          t('admin.groups.deleteSystemForbidden')
+                        }}</w-item-section>
+                      </w-item>
+                      <w-item v-else clickable @click="deleteGroup(props.row)">
+                        <w-item-section avatar class="!min-w-0 !pr-2">
+                          <w-icon name="la:trash" class="text-negative" />
+                        </w-item-section>
+                        <w-item-section class="text-negative">{{
+                          t('admin.groups.delete')
+                        }}</w-item-section>
+                      </w-item>
+                    </w-list>
+                  </w-menu>
+                </w-btn>
               </w-td>
             </template>
           </w-table>
+          <div
+            v-if="state.groups.length > 0 && visibleGroups.length === 0"
+            class="p-8 text-center text-grey-7 dark:text-grey-5">
+            {{ t('admin.groups.noMatch') }}
+          </div>
         </w-card>
       </div>
     </div>
@@ -129,6 +224,7 @@ import { useRouter, useRoute } from 'vue-router'
 
 import { useDark } from '@/composables/dark'
 import { useMeta } from '@/composables/meta'
+import { useScreen } from '@/composables/screen'
 import { notify } from '@/composables/notify'
 import { loading } from '@/composables/loading'
 import { dialog } from '@/composables/dialog'
@@ -137,12 +233,15 @@ import { useAdminStore } from '@/stores/admin'
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
+import { relativeDate } from '@/helpers/datetime'
+
 import GroupCreateDialog from '../components/GroupCreateDialog.vue'
 import GroupDeleteDialog from '../components/GroupDeleteDialog.vue'
 
 // COMPOSABLES
 
 const dark = useDark()
+const screen = useScreen()
 
 // STORES
 
@@ -173,7 +272,8 @@ useMeta(() => ({
 
   `write:groups` creates and arranges groups; `manage:groups` additionally decides what a group is
   ALLOWED to do and is the only one that may delete one. Hence two computeds rather than one: the
-  editor and the New button take either, the trash takes only the second.
+  New button takes either, the row's menu -- which is there for Delete, since the row itself opens
+  the group -- takes only the second.
 */
 const canManage = computed(() => userStore.can('manage:groups') || userStore.can('write:groups'))
 const canDelete = computed(() => userStore.can('manage:groups'))
@@ -183,7 +283,10 @@ const canDelete = computed(() => userStore.can('manage:groups'))
 const state = reactive({
   groups: [],
   loading: 0,
-  search: ''
+  search: '',
+  filter: 'all',
+  /** The group whose menu is open, whose row stays highlighted under it. */
+  menuGroupId: null
 })
 
 /*
@@ -195,13 +298,6 @@ const state = reactive({
 */
 const headers = computed(() => [
   {
-    align: 'center',
-    field: 'id',
-    name: 'id',
-    sortable: false,
-    style: 'width: 20px'
-  },
-  {
     label: t('common.field.name'),
     align: 'left',
     field: 'name',
@@ -209,22 +305,54 @@ const headers = computed(() => [
     sortable: true
   },
   {
-    label: t('admin.groups.userCount'),
-    align: 'center',
+    label: t('admin.groups.members'),
+    align: 'left',
     field: 'userCount',
-    name: 'usercount',
-    sortable: false,
+    name: 'members',
+    sortable: true,
     style: 'width: 150px'
   },
-  {
-    label: '',
-    align: 'right',
-    field: 'edit',
-    name: 'edit',
-    sortable: false,
-    style: 'width: 250px'
-  }
+  // -> The one column a phone has no room for
+  ...(screen.gte.sm
+    ? [
+        {
+          label: t('common.field.lastUpdated'),
+          align: 'left',
+          field: 'updatedAt',
+          name: 'updated',
+          sortable: true,
+          style: 'width: 200px'
+        }
+      ]
+    : []),
+  ...(canDelete.value
+    ? [
+        {
+          label: '',
+          align: 'right',
+          field: 'id',
+          name: 'actions',
+          sortable: false,
+          style: 'width: 70px'
+        }
+      ]
+    : [])
 ])
+
+const filters = computed(() => [
+  { value: 'all', label: t('admin.groups.filterAll') },
+  { value: 'isElevated', label: t('admin.groups.administrative') },
+  { value: 'isSystem', label: t('admin.groups.system') },
+  { value: 'isProvisioned', label: t('admin.groups.directory') }
+])
+
+const visibleGroups = computed(() => {
+  // -> Null once the field's clear button has been used
+  const needle = (state.search ?? '').trim().toLowerCase()
+  return state.groups.filter(
+    (gr) => (state.filter === 'all' || gr[state.filter]) && gr.name.toLowerCase().includes(needle)
+  )
+})
 
 // WATCHERS
 
@@ -242,6 +370,11 @@ watch(() => route.params.id, checkOverlay)
 
 // METHODS
 
+/** `group` is what the name takes its colour from while the pointer is anywhere on the row. */
+function rowClass(gr) {
+  return ['group', gr.id === state.menuGroupId ? 'w-table__row--active' : '']
+}
+
 async function load() {
   state.loading++
   loading.show()
@@ -250,7 +383,7 @@ async function load() {
   } catch (err) {
     notify({
       type: 'negative',
-      message: 'Failed to load groups.',
+      message: t('admin.groups.loadFailed'),
       caption: err.message
     })
   }
@@ -309,5 +442,3 @@ onBeforeUnmount(() => {
   })
 })
 </script>
-
-<style lang="scss"></style>
