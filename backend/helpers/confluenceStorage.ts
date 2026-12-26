@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio'
 import { slugifyHeading } from '../models/rendering.ts'
+import { splitsPair } from './text.ts'
 
 import type { AnyNode, Element } from 'domhandler'
 import type { CommentAnchor } from '../models/comments.ts'
@@ -270,20 +271,6 @@ const ANCHOR_CONTEXT = 32
 
 /** The longest passage an annotation may hold — `QUOTE_MAX_LENGTH` there. */
 const ANCHOR_MAX_LENGTH = 1000
-
-/**
- * Whether `at` falls between the two halves of a surrogate pair — an emoji, or anything else outside
- * the BMP. A passage or its context cut there would hold half a character, which no text it is later
- * matched against contains, and which Postgres refuses outright in a json value.
- */
-function splitsPair(text: string, at: number): boolean {
-  if (at <= 0 || at >= text.length) {
-    return false
-  }
-  const before = text.charCodeAt(at - 1)
-  const after = text.charCodeAt(at)
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff
-}
 
 /** The attribute a marker is held under between the conversion and the passage being described. */
 const MARKER_ATTR = 'data-confluence-marker'

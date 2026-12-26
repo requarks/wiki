@@ -2,6 +2,7 @@ import { validate as uuidValidate } from 'uuid'
 import { decodeUrlPath, normalizePagePath, stripPageExtension } from '../helpers/common.ts'
 import { htmlToMarkdown } from '../helpers/htmlToMarkdown.ts'
 import { resolvePagePath } from '../helpers/appShell.ts'
+import { cutPoint } from '../helpers/text.ts'
 import { ToolError } from './tool.ts'
 import { mayBypassPassword, mayOnPage, mayReadSource, pageUrl, unpublishedFor } from './context.ts'
 import type { McpContext } from './context.ts'
@@ -277,16 +278,17 @@ export function sectionOf(text: string, section: string, toc: TocNode[]): string
  * A window of a long text, cut where the caller asked and no longer than the result cap.
  *
  * Says what it did — where it started, how much there is, where to carry on — so that an agent can
- * ask for the rest instead of answering from half a page without knowing it.
+ * ask for the rest instead of answering from half a page without knowing it. Neither end is ever
+ * inside a surrogate pair: one that would be moves back by one, `offset` and `nextOffset` with it.
  */
 export function windowOf(
   text: string,
   { offset = 0, length }: { offset?: number; length?: number }
 ): { text: string; offset: number; totalChars: number; nextOffset: number | null } {
   const cap = WIKI.models.mcp.getConfig().maxResultChars
-  const start = Math.min(Math.max(0, offset), text.length)
+  const start = cutPoint(text, Math.min(Math.max(0, offset), text.length))
   const size = Math.min(length ?? cap, cap)
-  const end = Math.min(text.length, start + size)
+  const end = cutPoint(text, Math.min(text.length, start + size))
   return {
     text: text.slice(start, end),
     offset: start,

@@ -1,3 +1,4 @@
+import { cutPoint } from '../helpers/text.ts'
 import { pageUrl } from './context.ts'
 import { activeLocales, loadReadablePage, primaryLocale, readableText } from './content.ts'
 import { errorResult, ToolError } from './tool.ts'
@@ -285,7 +286,7 @@ async function guidelinesFor(ctx: McpContext): Promise<{ url: string; text: stri
       url,
       text:
         text.length > GUIDELINES_MAX_CHARS
-          ? `${text.slice(0, GUIDELINES_MAX_CHARS)}\n\n[Cut short. Read the whole page with get_page.]`
+          ? `${text.slice(0, cutPoint(text, GUIDELINES_MAX_CHARS))}\n\n[Cut short. Read the whole page with get_page.]`
           : text
     }
   } catch {
@@ -340,7 +341,7 @@ function capResult(result: ToolResult): ToolResult {
       block.type === 'text' && block.text.length > cap
         ? {
             ...block,
-            text: `${block.text.slice(0, cap)}\n\n[Cut at ${cap} characters. Ask for less, or page through it.]`
+            text: `${block.text.slice(0, cutPoint(block.text, cap))}\n\n[Cut at ${cap} characters. Ask for less, or page through it.]`
           }
         : block
     )
