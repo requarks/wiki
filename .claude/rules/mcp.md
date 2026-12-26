@@ -38,6 +38,9 @@ The wiki as a Model Context Protocol server at `/_mcp`, so that an AI assistant 
   would only be refused.
 - **A refusal the agent can act on is a `ToolError`** (the result, with `isError`), not a JSON-RPC
   error; and "not there", "not live" and "not yours to read" are one message.
+- **A tool checks permission before any lookup whose outcome its error gives away**, even when the
+  REST route it calls afterwards checks the same thing: anything the tool resolves first — a related
+  term's name to its id, whether a path is taken — answers before that route is reached.
 - **`loadReadablePage` hands back a password-protected page, marked `isLocked`, rather than
   refusing it** — its metadata is the caller's to see. So a tool that reads anything of the page's
   text checks `page.isLocked` first, itself, even when the REST route it calls afterwards would

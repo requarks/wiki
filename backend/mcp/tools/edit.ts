@@ -272,7 +272,9 @@ const createPage: McpTool<{
     const locale = WIKI.models.sites.localeToWrite(ctx.siteId, args.locale)
     const path = normalizeNewPagePath(args.path)
 
-    // -> Before anything else, so that the answer to "it is already there" is the page to update
+    // -> Before anything else, so that the answer to "it is already there" is the page to update. Only
+    //    for a page the caller may read: that another is in the way waits until they are known to be
+    //    able to write here, or it would tell anybody which paths are taken by pages hidden from them
     const existingId = await WIKI.models.pages.idAtPath(ctx.siteId, locale, path)
     if (existingId) {
       const existing = await loadReadablePage(ctx, existingId).catch(() => null)
@@ -281,7 +283,6 @@ const createPage: McpTool<{
           `A page already exists at ${path}: ${pageUrl(ctx, existing.locale, existing.path)} (id ${existing.id}). Read it with get_page and change it with update_page rather than creating another.`
         )
       }
-      throw new ToolError(`A page already exists at ${path} in ${locale}. Choose another path.`)
     }
 
     // -> As the create route asks: of the page as it is about to be, tags and all
@@ -291,6 +292,9 @@ const createPage: McpTool<{
     }
     if (incoming.tags.length > 0 && !mayOnPage(ctx, 'write:tags', incoming)) {
       throw new ToolError('You are not allowed to assign tags to a page there.')
+    }
+    if (existingId) {
+      throw new ToolError(`A page already exists at ${path} in ${locale}. Choose another path.`)
     }
     const icon = args.icon?.trim() ?? ''
     await assertIcon(icon)

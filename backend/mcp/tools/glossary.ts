@@ -6,6 +6,14 @@ import { unpublishedFor } from '../context.ts'
 import type { McpContext } from '../context.ts'
 import type { McpTool } from '../tool.ts'
 
+/** Whether the caller may read the glossary in a locale: `read:glossary` there, and one the site offers. */
+function mayReadLocale(ctx: McpContext, locale: string): boolean {
+  return (
+    WIKI.models.groups.checkLocaleAccess(ctx.actor, 'read:glossary', ctx.siteId, locale) &&
+    activeLocales(ctx).includes(locale)
+  )
+}
+
 /**
  * The checks every glossary read makes, in the order the glossary routes make them: the site's
  * switch, `read:glossary` in the locale (a page permission whose rule's path is ignored), and whether
@@ -18,10 +26,7 @@ function readableLocale(ctx: McpContext, locale: string | undefined): string {
     throw new ToolError('This site has no glossary.')
   }
   const target = locale || primaryLocale(ctx)
-  if (
-    !WIKI.models.groups.checkLocaleAccess(ctx.actor, 'read:glossary', ctx.siteId, target) ||
-    !activeLocales(ctx).includes(target)
-  ) {
+  if (!mayReadLocale(ctx, target)) {
     throw new ToolError(`You may not read the glossary in ${target}.`)
   }
   return target
@@ -196,6 +201,9 @@ const TERM_FIELD_PROPERTIES = {
 /**
  * A term's related terms as the term routes take them — ids — from the names an assistant knows
  * them by. A name with no term behind it is refused rather than dropped, so that a typo is noticed.
+ *
+ * Which says whether a name exists, so the caller has to have been found able to read the glossary in
+ * this locale before this is called.
  */
 async function relatedIds(ctx: McpContext, locale: string, names: string[]): Promise<string[]> {
   const ids: string[] = []
@@ -243,6 +251,12 @@ const defineTerm: McpTool<{ term: string; locale?: string } & TermFields> = {
   },
   async run(ctx, args) {
     const locale = args.locale || primaryLocale(ctx)
+    // -> The route asks this too, but only once the related terms are looked up: whether a name was
+    //    found would otherwise answer, one guess at a time, what a glossary closed to the caller
+    //    holds. `manage:glossary` implies `read:glossary`, so this is the only question
+    if (!WIKI.models.groups.checkLocaleAccess(ctx.actor, 'manage:glossary', ctx.siteId, locale)) {
+      throw new ToolError('You may not edit the glossary in this locale.')
+    }
     const term = await callApi(ctx, 'POST', `sites/${ctx.siteId}/glossary`, {
       body: {
         locale,
@@ -289,12 +303,12 @@ const updateTerm: McpTool<{ id: string; expectedUpdatedAt: string; term?: string
   },
   async run(ctx, args) {
     // -> The route replaces the whole term, so what the agent leaves out is filled in from what is
-    //    stored. Read as this caller may read it: a term in a locale they may not read is not there
+    //    stored. Read as this caller may read it: a term in a locale they may not read is not there,
+    //    and is answered as one that is not
     const current = await WIKI.models.glossary.get(ctx.siteId, args.id)
-    if (!current) {
+    if (!current || !mayReadLocale(ctx, current.locale)) {
       throw new ToolError('There is no such glossary term.')
     }
-    readableLocale(ctx, current.locale)
     const term = await callApi(ctx, 'PUT', `sites/${ctx.siteId}/glossary/${args.id}`, {
       body: {
         expectedUpdatedAt: args.expectedUpdatedAt,
