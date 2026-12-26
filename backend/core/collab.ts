@@ -293,6 +293,8 @@ interface StoredRoomState extends RoomStore {
   writing: Promise<void>
   /** Something was typed into this room since its last persist. */
   dirty: boolean
+  /** Something typed on another instance reached it since then, which may not be stored yet. */
+  relayed: boolean
   /** The last persist left a revision for this room to take when its interval is up. */
   revisionDue: boolean
 }
@@ -863,6 +865,7 @@ export default {
             revisionTimer: null,
             writing: Promise.resolve(),
             dirty: false,
+            relayed: false,
             revisionDue: false
           }
         : null,
@@ -886,6 +889,10 @@ export default {
       if (origin === RELAYED) {
         // -> What is typed here is counted as it comes in, in `onMessage`
         room.bytes += update.byteLength
+        // -> The room's own starting state arrives this way too, and is what was just read
+        if (room.stored && !room.provisional) {
+          room.stored.relayed = true
+        }
       } else {
         this.relay(
           { r: room.id, t: 'update', p: Buffer.from(update).toString('base64') },
@@ -983,6 +990,9 @@ export default {
       const fromPeer = (await this.hasPeers()) ? await this.peerState(room.id) : null
       if (fromPeer) {
         Y.applyUpdate(room.doc, fromPeer, RELAYED)
+        if (room.stored) {
+          room.stored.relayed = true
+        }
       } else if (!room.stored) {
         const page = await WIKI.models.pages.getPage({
           siteId: room.target.siteId,
@@ -1190,7 +1200,9 @@ export default {
    *
    * Writes are chained, one at a time per room: two in flight would each read the stored state before
    * the other wrote it. A write with nothing to do is skipped, which is most of what a room that only
-   * ever received relayed edits does — those are the instance where they were typed's to write.
+   * ever received relayed edits does — those are the instance where they were typed's to write. A data
+   * room's document is the exception: whoever reads it here must not be given what was already taken
+   * out of it elsewhere, so a write that is asked for stores those edits too.
    *
    * @param final The room is closing, so a revision is taken now if anything changed since the last.
    */
@@ -1205,7 +1217,8 @@ export default {
     }
     stored.firstUnpersistedAt = null
     stored.writing = stored.writing.then(async () => {
-      if (!stored.dirty && !stored.revisionDue) {
+      const relayed = stored.relayed && room.target.kind === 'dataRoomFile'
+      if (!stored.dirty && !relayed && !stored.revisionDue) {
         return
       }
       const authors = [...stored.pendingAuthors]
@@ -1213,6 +1226,7 @@ export default {
       stored.pendingAuthors.clear()
       stored.lastAuthor = null
       stored.dirty = false
+      stored.relayed = false
       try {
         const { revisionDueAt } = await stored.persist({
           update: Y.encodeStateAsUpdate(room.doc),
@@ -1276,6 +1290,7 @@ export default {
     this.cancelPersistTimers(stored)
     // -> A write still queued finds nothing to do; one already under way finds no row, and stops
     stored.dirty = false
+    stored.relayed = false
     stored.revisionDue = false
     // -> Out of the map first, so the closes below do not go looking for it to close it again
     this.rooms.delete(roomId)
@@ -1452,6 +1467,11 @@ export default {
     if (room) {
       await this.persistRoom(room)
     }
+  },
+
+  /** The same for every document of a data room that is open here. */
+  async flushDataRoom(dataRoomId: string): Promise<void> {
+    await Promise.all(this.roomsOfDataRoom(dataRoomId).map((room) => this.persistRoom(room)))
   },
 
   /** The rooms of a data room that are open here: its own, and one per open document. */

@@ -9,7 +9,21 @@ import {
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql
+} from 'drizzle-orm'
 import mime from 'mime'
 import * as Y from 'yjs'
 
@@ -1883,7 +1897,7 @@ class DataRooms {
       const after = doc.getText('content').toString()
       const state = Y.encodeStateAsUpdate(doc)
       if (before !== after) {
-        await this.takeSnapshot(trx, key, fileId, before, snapshot)
+        await this.takeSnapshot(trx, key, fileId, before, file.updatedAt, snapshot)
       }
       await trx
         .update(filesTable)
@@ -1891,7 +1905,8 @@ class DataRooms {
           state: sealBlob(key, state, contextOf.file(fileId, 'state')),
           size: Buffer.byteLength(after, 'utf8'),
           ...(before !== after ? { updatedAt: new Date() } : {}),
-          ...(person && before !== after
+          // -> Even where the text is stored already: another instance may have done it, not knowing who
+          ...(person
             ? {
                 changedBy: sealBlob(
                   key,
@@ -1911,12 +1926,15 @@ class DataRooms {
   /**
    * Keep what a document said before a change, at most every {@link SNAPSHOT_INTERVAL_MS} — before
    * rather than after, so that somebody clearing a document they just opened has not lost it.
+   *
+   * @param writtenAt When the document came to say it
    */
   private async takeSnapshot(
     trx: any,
     key: Buffer,
     fileId: string,
     content: string,
+    writtenAt: Date,
     force: boolean
   ): Promise<void> {
     if (!content) {
@@ -1956,6 +1974,7 @@ class DataRooms {
       id,
       fileId,
       content: sealBlob(key, content, contextOf.snapshot(id)),
+      writtenAt,
       // -> The clock the interval above is measured with, rather than the database's
       createdAt: new Date()
     })
@@ -1968,9 +1987,10 @@ class DataRooms {
   /**
    * The recovery copies of a document from the last day, the newest first, with their text.
    *
-   * @param since The requester's `rights.since`. Somebody who came in by a link is shown none from
-   *   before the link was made: such a copy holds what the document said then, and that may be exactly
-   *   what was taken out of it before anybody outside was let in.
+   * @param since The requester's `rights.since`. Somebody who came in by a link is shown none whose
+   *   text is from before the link was made: that may be exactly what was taken out of the document
+   *   before anybody outside was let in. Judged by when the text was written and not by when the copy
+   *   was made, which is seconds after somebody took it out.
    */
   async listSnapshots(room: DataRoomRow, fileId: string, since: Date | null) {
     const key = this.roomKey(room)
@@ -1987,7 +2007,7 @@ class DataRooms {
           eq(snapshotsTable.fileId, fileId),
           eq(filesTable.roomId, room.id),
           gt(snapshotsTable.createdAt, this.snapshotCutoff()),
-          since ? gt(snapshotsTable.createdAt, since) : undefined
+          since ? gt(snapshotsTable.writtenAt, since) : undefined
         )
       )
       .orderBy(desc(snapshotsTable.createdAt))
@@ -2030,17 +2050,33 @@ class DataRooms {
 
   /** Delete the snapshots of one document, or of every document in the room. */
   async clearSnapshots(room: DataRoomRow, person: DataRoomPerson, fileId?: string): Promise<void> {
-    await WIKI.db.delete(snapshotsTable).where(
-      inArray(
-        snapshotsTable.fileId,
-        WIKI.db
-          .select({ id: filesTable.id })
-          .from(filesTable)
-          .where(
-            and(eq(filesTable.roomId, room.id), fileId ? eq(filesTable.id, fileId) : undefined)
-          )
-      )
+    const inScope = inArray(
+      snapshotsTable.fileId,
+      WIKI.db
+        .select({ id: filesTable.id })
+        .from(filesTable)
+        .where(and(eq(filesTable.roomId, room.id), fileId ? eq(filesTable.id, fileId) : undefined))
     )
+    // -> What was just taken out of a document becomes a copy as the document is stored, so that first
+    await WIKI.collab.flushDataRoom(room.id)
+    const clearedAt = new Date()
+    await WIKI.db.delete(snapshotsTable).where(inScope)
+    /*
+      A document open on another instance may have been changed in the last few seconds too, and is
+      stored there, copy and all, after this. Cleared once more when it must have been: only copies of
+      what a document said before now, so that what is written from here on keeps its own.
+    */
+    setTimeout(async () => {
+      try {
+        await WIKI.db
+          .delete(snapshotsTable)
+          .where(and(inScope, lte(snapshotsTable.writtenAt, clearedAt)))
+      } catch (err: any) {
+        WIKI.logger.warn(
+          `Could not finish clearing the recovery copies of data room ${room.id}: ${err.message}`
+        )
+      }
+    }, PERSIST_MAX_WAIT + 2000).unref()
     await this.log(room, this.roomKey(room), person, 'clearHistory')
   }
 

@@ -65,8 +65,12 @@ limit.
   sandbox of its own. Neither layer stands in for the other: `renderDataRoomDocument` closes every way
   a sanitized render can still fetch (a style's `url()`, a drawing's `href` and `fill`), so an element
   or attribute newly allowed by `helpers/sanitizeRender.ts` that names an address needs a line there.
-- **Somebody who came in by a link sees no recovery copy from before the link was made**
+- **Somebody who came in by a link sees no recovery copy of a text from before the link was made**
   (`rights.since`, `listSnapshots`): it may hold exactly what was taken out before they were let in.
+  Compared with the copy's `writtenAt`, when the document came to say it, and never its `createdAt`: an
+  edit is stored 2 to 10 seconds after it is typed, and the copy is made then. For the same reason
+  whatever reads or clears what is stored flushes the open documents first (`flushDataRoomFile`,
+  `flushDataRoom`), which reaches this instance only.
 
 ## Encryption keys
 

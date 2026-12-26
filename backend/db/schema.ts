@@ -1426,6 +1426,8 @@ export const dataRoomSnapshots = pgTable(
       .references(() => dataRoomFiles.id, { onDelete: 'cascade' }),
     /** Sealed. The document's markdown. */
     content: bytea().notNull(),
+    /** When the document came to say this, which is before the copy was made: see `listSnapshots`. */
+    writtenAt: timestamp().notNull(),
     createdAt: timestamp().notNull().defaultNow()
   },
   (table) => [

@@ -121,7 +121,7 @@ They are edited beside the feature switch in **Admin → General**, with `manage
 | `dataRoomGuests` | One row per external person who came in: `roomId`, `passId`, `name`\*, `createdAt`, `lastSeenAt` |
 | `dataRoomFiles` | `id`, `roomId`, `kind` (`document` or `upload`), `name`\*, `mimeType`, `size`, `state`\* (a document's Yjs state), who added and last changed it, timestamps |
 | `dataRoomFileChunks` | An upload's bytes: `fileId`, `index`, `data`\*, 1 MiB each |
-| `dataRoomSnapshots` | Recovery copies of a document: `fileId`, `content`\*, `createdAt` |
+| `dataRoomSnapshots` | Recovery copies of a document: `fileId`, `content`\*, `writtenAt`, `createdAt` |
 | `dataRoomActivity` | The room's own log: who opened, added, changed or removed what\*, and when |
 
 \* encrypted. Every table hangs off `dataRooms` with `on delete cascade`, so one `DELETE` removes a room.
@@ -243,9 +243,11 @@ Live notes are not affected by this decision, since they keep full revisions any
 
 **History is short.** A snapshot at most every 10 minutes while a document changes, deleted after 24
 hours. Editors can restore one. A manager can clear them all, for when something was pasted that should
-not have been. Somebody who came in by a link is shown none from before that link was made: a copy
-holds what the document said then, which may be what was taken out before anybody outside was let in.
-Members see all of them. A deleted file is gone at once, after a confirmation. There is no recycle bin.
+not have been. Somebody who came in by a link is shown none whose text is from before that link was
+made: it may be what was taken out before anybody outside was let in. That goes by when the text was
+written (`writtenAt`), not by when the copy was made, since a copy is made as the text is replaced,
+seconds after somebody took it out. So a guest who empties a document last changed before their link
+cannot restore it themselves, and a member has to. Members see all of them. A deleted file is gone at once, after a confirmation. There is no recycle bin.
 
 ---
 

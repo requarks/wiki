@@ -980,7 +980,7 @@ async function routes(app: FastifyInstance) {
     {
       schema: {
         summary: 'List the recovery copies of a document',
-        description: `What a document said at some moments of the last 24 hours, the newest first. Nothing older is kept. For whoever may edit it. Somebody who came in with a link is shown none from before the link was made.\n\n${NOT_A_MEMBER}`,
+        description: `What a document said at some moments of the last 24 hours, the newest first. Nothing older is kept. For whoever may edit it. Somebody who came in with a link is shown none whose text was written before the link was made, even if the document still said it then.\n\n${NOT_A_MEMBER}`,
         tags: ['Data Rooms'],
         params: fileParams,
         response: {
@@ -1040,7 +1040,7 @@ async function routes(app: FastifyInstance) {
     {
       schema: {
         summary: 'Delete every recovery copy in a data room',
-        description: `For when something was written that should not have been. Copies are taken again as documents change. For its managers.\n\n${NOT_A_MEMBER}`,
+        description: `For when something was written that should not have been. Copies are taken again as documents change. One of what a document said before the call can still appear for a few seconds, where the document was being edited on another instance, and is then deleted as well. For its managers.\n\n${NOT_A_MEMBER}`,
         tags: ['Data Rooms'],
         params: roomParams,
         response: { 200: okSchema }
