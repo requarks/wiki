@@ -7,6 +7,7 @@ import { isCanonicalUuid } from '../../helpers/common.ts'
 import { effectiveMaintenance } from '../../helpers/maintenance.ts'
 import { assetTools } from './assets.ts'
 import { commentTools, suggestTools } from './contribute.ts'
+import { dataRoomTools } from './dataRooms.ts'
 import { destructiveTools } from './destructive.ts'
 import { discoverTools } from './discover.ts'
 import { editTools } from './edit.ts'
@@ -29,6 +30,7 @@ const ALL_TOOLS: McpTool[] = [
   ...suggestTools,
   ...editTools,
   ...assetTools,
+  ...dataRoomTools,
   ...destructiveTools
 ]
 

@@ -2,6 +2,7 @@
 paths:
   - "backend/models/dataRooms.ts"
   - "backend/api/dataRooms.ts"
+  - "backend/mcp/tools/dataRooms.ts"
   - "backend/core/dataRoomKeys.ts"
   - "backend/core/collab.ts"
   - "backend/controllers/collab.ts"
@@ -33,13 +34,24 @@ limit.
 ## What must stay true
 
 - **Nothing outside `models/dataRooms.ts` reads or writes the `dataRoom*` tables.** Search, the tree,
-  storage targets, `wkbackup`, MCP, webhooks, metrics and the file manager know nothing of rooms. A file
+  storage targets, `wkbackup`, webhooks, metrics and the file manager know nothing of rooms, and the MCP
+  tools go through the model. A file
   in a room is not an asset, and must not become one: the assets table feeds all of those.
 - **`rightsFor(room, requester)` is the only thing that decides access.** Every route and both sockets ask
   it. It refuses an expired room to the minute, without waiting for the hourly purge.
 - **`manage:system` does not open a room.** The one exception to that permission bypassing every check.
   An administrator lists rooms (`GET /_api/datarooms`: name, who has access, size, dates, never the key
-  or a file name) and deletes them. API keys and personal access tokens are refused everywhere.
+  or a file name) and deletes them. API keys and personal access tokens are refused everywhere
+  on `/_api`, and no route may declare a `config.scope`.
+- **An AI assistant gets in through the MCP tools only, and only where three switches say so**, all off
+  until somebody turns them on: the `dataRooms` tool group (Admin → MCP), the room's `allowAssistants` (its
+  managers, in the room menu), and the token's `datarooms` scope. `rightsFor` asks the second, of a
+  requester whose `kind` is `assistant`. An assistant then has the role of its token's owner and no more, and
+  a room that lets none in is the same answer as one that is not there. Everybody in the room is shown
+  that assistants are allowed: what one reads goes to whoever runs it.
+- **What an assistant did says so in the person** (`DataRoomPerson.via`), which `personFor` stamps, in the
+  log and on the file. Never read off `currentVia()` here: a tool stores the open document before it
+  changes it, and what people typed in it would be marked as the assistant's.
 - **One answer for a wrong key, a deleted room and a room the asker is not in**: `dataRoomNotFound()`, 404.
   The served document is the same for all three (`renderDataRoomShell`).
 - **The key in the URL opens nothing**; it only says which room. An external person's link carries a secret
@@ -53,13 +65,15 @@ limit.
   password opens a room by itself. `enter` checks the secret first and answers 404 when it is wrong, so
   only somebody who has the link is told that there is a password (`dataRoomPasswordRequired`). The count
   of tries is kept per link (`limitDataRoomPasswords`), so nobody else can lock it.
-- **An upload token adds files and nothing else** (`dataRoomUploadTokens`): the `curl` command of **New /
+- **An upload token sends files and nothing else** (`dataRoomUploadTokens`): the `curl` command of **New /
   Upload**, and a **request for files**, which has a `name`. It is not a way in: it only says who made it,
   and `rightsFor` is asked about them as they are now, on every use and again once the body is in
   (`visitWithToken`). It always expires. It goes in the `X-Upload-Token` header, never in the address, and
   the file's name in the form `curl -F` makes. What it may still add (`uploadsLeft`) is counted in the
   transaction that adds the file, so a refused upload does not count. One answer for every token that cannot be used (`uploadTokenInvalid`), and the answer to an
-  upload does not say what the file was named: a name that had to be changed gives away another file.
+  upload does not say what the file was named: a name that had to be changed gives away another file. A command
+  may be made to replace the file of the name it is sent (`overwrite`); a request for files never is. One that an
+  assistant made (`via`) has an assistant for its maker, and so stops working when the room lets none in.
 - **Whoever answers a request for files is told nothing of the room**, its name included: only whom the
   request was made to and what may still be sent (`GET …/upload`). `pages/DataRoomUpload.vue` goes by the
   secret alone and stays clear of `stores/dataRoom.js`. Files are added as a guest with the request's name,
@@ -120,12 +134,23 @@ notices, and one per open document, which stores itself.
   (`hasSpaceToWrite`, 4414), and snapshots per document. Work over a document's text must be linear in it,
   and an edit made by the server goes through `boundedEdits`: thousands of small ones stall the process.
   The API has its budget too: every route open to an editor calls `countChange`, and the two that go
-  through the room's documents (rename, restore) a tighter one. A new such route does the same.
+  through the room's documents (rename, restore) a tighter one. The MCP tools count against the same two.
+  A new such route or tool does the same.
 - **A link is as many people as its holder opens browsers**, so whatever is counted per person is
   counted per pass as well where a guest is concerned: its entries (`MAX_GUESTS_PER_PASS`), its sockets
   (`MAX_SOCKETS_PER_PASS`) and its changes (`rights.passId` in `countChange`).
 - **A document is stored as a fresh encoding, not with `Y.mergeUpdates`**, which keeps deleted text
   readable. Snapshots are kept for 24 hours, and a manager can clear them.
+- **`editFile` changes a file's text without an editor**: a document through Yjs, so that what others type
+  meanwhile stays, and a text upload of up to `maxTextBytes()` by storing it anew. Passages are looked for with
+  `placesOf` and never `indexOf`, which some passages keep busy for over a minute in a text of 10 MB.
+- **An upload's chunks are never written over.** Other bytes go under another `contentId` (`changeUpload`), so that
+  whoever is reading the file gets one version whole. The former chunks become a recovery copy by being given
+  its `snapshotId`, and go with it by the foreign key. The order matters when restoring: chunks are taken off a snapshot
+  before it is deleted. Chunks from before there was a `contentId` have their file's id for one, which is what they
+  are sealed for.
+- **Hold the room's row before a file's** (`lock`), in every transaction that needs both. Flush an open document
+  before either: storing one waits for the room.
 
 ## Frontend
 

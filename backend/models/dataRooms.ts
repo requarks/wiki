@@ -50,6 +50,7 @@ import type { RoomStore } from '../core/collab.ts'
 import type { DataRoomKeySettings } from '../core/dataRoomKeys.ts'
 import type { ContentRange, ContentRangeSelection } from './assets.ts'
 import type { AccessActor } from './groups.ts'
+import type { Via } from '../helpers/via.ts'
 
 const scryptAsync = promisify(scrypt) as (
   password: string,
@@ -72,6 +73,17 @@ const CHUNK_SIZE = 1024 * 1024
 
 /** The largest markdown file taken as a document edited live. A longer one is kept as an upload. */
 const MAX_DOCUMENT_BYTES = 1024 * 1024
+
+/**
+ * The largest uploaded text {@link DataRooms.editFile} changes, where the wiki accepts larger files: it
+ * is whole in memory while it is, several times over.
+ */
+const MAX_EDITED_BYTES = 25 * 1024 * 1024
+
+/** The largest text file of a room that is changed, or read as text, without a person: what may be uploaded. */
+export function maxTextBytes(): number {
+  return Math.min(MAX_EDITED_BYTES, WIKI.config.security?.uploadMaxFileSize ?? 10485760)
+}
 
 /**
  * How large a document may grow while it is edited, with what Yjs keeps about every edit. The largest
@@ -112,6 +124,12 @@ export const SNAPSHOT_TTL_HOURS = 24
 const MAX_SNAPSHOTS = 200
 const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
 
+/**
+ * How many characters finding the passages of one change may go through, a text being gone through once
+ * for each: about a second. Fifty passages of a text of 5 MB.
+ */
+const MAX_SEARCHED_CHARS = 256 * 1024 * 1024
+
 /** How many entries of its log a room answers with, the newest first. */
 const MAX_LISTED_ACTIVITY = 500
 
@@ -150,6 +168,8 @@ export type DataRoomRole = (typeof DATA_ROOM_ROLES)[number]
 
 export type DataRoomRow = typeof roomsTable.$inferSelect
 type DataRoomFileRow = typeof filesTable.$inferSelect
+/** An upload's row, as what stores its bytes needs it. */
+type StoredUpload = Pick<DataRoomFileRow, 'id' | 'size' | 'digest' | 'contentId' | 'updatedAt'>
 
 /** A site's `config.dataRooms`. */
 export interface DataRoomSiteSettings {
@@ -166,8 +186,12 @@ export interface DataRoomRequester {
   actor: AccessActor
   /** The rooms' guest entries this session came in with. */
   guestIds: string[]
-  /** An API key or a personal access token, which no room lets in. */
-  isAutomation: boolean
+  /**
+   * What it came with. A `session` is a person in a browser. An `assistant` is a tool of the MCP server
+   * acting for its token's owner, which only a room that allows it lets in. A `key` is an API key or a
+   * personal access token on the API, which no room does.
+   */
+  kind: 'session' | 'assistant' | 'key'
 }
 
 export interface DataRoomRights {
@@ -196,7 +220,20 @@ export interface DataRoomPerson {
   id: string
   name: string
   label: string | null
+  /**
+   * There when an AI assistant acted for them. Part of who did something rather than read off
+   * `currentVia()`: a tool that asks for a document to be stored first stores what people typed in it.
+   */
+  via?: Via
 }
+
+/**
+ * A change to a file's text: replacements, each of a passage that is there exactly once, or a whole
+ * new text for the one that was there at `expectedUpdatedAt`.
+ */
+export type DataRoomTextChange =
+  | { edits: { oldText: string; newText: string }[] }
+  | { content: string; expectedUpdatedAt: string }
 
 export interface DataRoomFile {
   id: string
@@ -205,6 +242,8 @@ export interface DataRoomFile {
   mimeType: string
   size: number
   sha256: string | null
+  /** Which of the stored chunks are its bytes, for an upload. */
+  contentId: string | null
   addedBy: DataRoomPerson
   changedBy: DataRoomPerson
   createdAt: string
@@ -222,6 +261,8 @@ export interface DataRoomUploadToken {
   id: string
   /** How many more files it adds, or null for any number. */
   uploadsLeft: number | null
+  /** Whether a file replaces the one that has its name. */
+  overwrite: boolean
   expiresAt: Date
   /** Whoever made it, as `dataRooms.rightsFor` asks about them. */
   maker: DataRoomRequester
@@ -235,6 +276,7 @@ export const DATA_ROOM_ACTIVITY = [
   'enter',
   'addFile',
   'editFile',
+  'replaceFile',
   'renameFile',
   'deleteFile',
   'restoreFile',
@@ -245,10 +287,13 @@ export const DATA_ROOM_ACTIVITY = [
   'addPass',
   'revokePass',
   'addUploadToken',
+  'addReplaceToken',
   'addFileRequest',
   'revokeFileRequest',
   'renameRoom',
-  'changeExpiry'
+  'changeExpiry',
+  'allowAssistants',
+  'blockAssistants'
 ] as const
 type ActivityAction = (typeof DATA_ROOM_ACTIVITY)[number]
 
@@ -275,6 +320,31 @@ export function uploadTokenInvalid(): CustomError {
 
 function fileNotFound(): CustomError {
   return new CustomError('dataRoomFileNotFound', 'This file does not exist.', 404)
+}
+
+function roomFull(): CustomError {
+  return new CustomError('dataRoomFull', 'There is not enough space left in this room.', 413)
+}
+
+/** Refuse to make a file larger than one may be. One that already is may still get smaller. */
+function assertEditedSize(before: number, after: number, limit: number): void {
+  if (after > limit && after > before) {
+    throw new CustomError(
+      'dataRoomEditTooLarge',
+      `The file would be larger than ${sizeLabel(limit)}, which is as large as one may become this way.`,
+      413
+    )
+  }
+}
+
+function sizeLabel(bytes: number): string {
+  return bytes < 1024 * 1024
+    ? `${Math.floor(bytes / 1024)} KB`
+    : `${Math.floor(bytes / 1024 / 1024)} MB`
+}
+
+function digestOf(data: Buffer): string {
+  return createHash('sha256').update(data).digest('hex')
 }
 
 /** One line of text somebody typed, made safe to store and show; empty when nothing is left of it. */
@@ -326,20 +396,33 @@ function uniqueName(name: string, taken: Iterable<string>): string {
   }
 }
 
-function isMarkdownName(name: string): boolean {
+export function isMarkdownName(name: string): boolean {
   return /\.(md|markdown)$/i.test(name)
+}
+
+/** What bytes say as UTF-8, to the letter, or null for bytes that are not text. */
+export function plainTextOf(data: Buffer): string | null {
+  if (data.includes(0)) {
+    return null
+  }
+  try {
+    // -> A byte order mark is kept, so that text that is changed and written back still has it
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
+  } catch {
+    return null
+  }
 }
 
 /** The text of a markdown file, or null for bytes that are not text or are too many of them. */
 function markdownOf(name: string, data: Buffer): string | null {
-  if (!isMarkdownName(name) || data.length > MAX_DOCUMENT_BYTES || data.includes(0)) {
+  if (!isMarkdownName(name) || data.length > MAX_DOCUMENT_BYTES) {
     return null
   }
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(data).replaceAll(/\r\n?/g, '\n')
-  } catch {
-    return null
-  }
+  return (
+    plainTextOf(data)
+      ?.replace(/^\ufeff/, '')
+      .replaceAll(/\r\n?/g, '\n') ?? null
+  )
 }
 
 /** One replacement in a document's text. */
@@ -389,25 +472,42 @@ function boundedEdits(text: string, edits: TextEdit[]): TextEdit[] {
   if (edits.length <= MAX_EDITS) {
     return edits
   }
-  const sorted = edits.toSorted((a, b) => a.index - b.index)
-  const start = sorted[0]!.index
+  return replacementEdit(text, applyTextEdits(text, edits))
+}
+
+/** A text with replacements made in it. They must not overlap. */
+export function applyTextEdits(text: string, edits: TextEdit[]): string {
   const parts: string[] = []
-  let position = start
-  for (const edit of sorted) {
+  let position = 0
+  for (const edit of edits.toSorted((a, b) => a.index - b.index)) {
     parts.push(text.slice(position, edit.index), edit.insert)
     position = edit.index + edit.length
   }
-  return [{ index: start, length: position - start, insert: parts.join('') }]
+  parts.push(text.slice(position))
+  return parts.join('')
 }
 
-/** The one replacement that turns a text into another, leaving what they share at either end alone. */
-function replacementEdit(from: string, to: string): TextEdit[] {
+function isHighSurrogate(text: string, index: number): boolean {
+  const code = text.charCodeAt(index)
+  return code >= 0xd800 && code <= 0xdbff
+}
+
+/**
+ * The one replacement that turns a text into another, leaving what they share at either end alone.
+ *
+ * Never from or to the middle of a surrogate pair: Yjs puts a replacement character in place of either
+ * half, so changing one emoji for another that starts the same would lose both.
+ */
+export function replacementEdit(from: string, to: string): TextEdit[] {
   if (from === to) {
     return []
   }
   let start = 0
   while (start < from.length && start < to.length && from[start] === to[start]) {
     start++
+  }
+  if (start > 0 && isHighSurrogate(from, start - 1)) {
+    start--
   }
   let end = 0
   while (
@@ -417,9 +517,117 @@ function replacementEdit(from: string, to: string): TextEdit[] {
   ) {
     end++
   }
+  // -> What they share starts with the second half of a pair whose first half they do not
+  if (end > 0 && end < from.length && isHighSurrogate(from, from.length - end - 1)) {
+    end--
+  } else if (end > 0 && end < to.length && isHighSurrogate(to, to.length - end - 1)) {
+    end--
+  }
   return [
     { index: start, length: from.length - start - end, insert: to.slice(start, to.length - end) }
   ]
+}
+
+/**
+ * The first two places a passage is at in a text, which may overlap.
+ *
+ * Not `indexOf`, which takes a minute and a half to look for some passages in 10 MB: how long that takes
+ * is up to whoever wrote the two. This goes through the text once, regardless of what they say
+ * (Knuth, Morris and Pratt).
+ */
+export function placesOf(text: string, passage: string): number[] {
+  const { length } = passage
+  const codes = new Uint16Array(length)
+  for (let index = 0; index < length; index++) {
+    codes[index] = passage.charCodeAt(index)
+  }
+  // -> How much of the passage's start each part of it ends in: where to go on from when the next differs
+  const fallback = new Uint32Array(length)
+  for (let index = 1, matched = 0; index < length; index++) {
+    while (matched > 0 && codes[index] !== codes[matched]) {
+      matched = fallback[matched - 1]!
+    }
+    if (codes[index] === codes[matched]) {
+      matched++
+    }
+    fallback[index] = matched
+  }
+  const places: number[] = []
+  for (let index = 0, matched = 0; index < text.length && places.length < 2; index++) {
+    const code = text.charCodeAt(index)
+    while (matched > 0 && code !== codes[matched]) {
+      matched = fallback[matched - 1]!
+    }
+    if (code === codes[matched]) {
+      matched++
+    }
+    if (matched === length) {
+      places.push(index - length + 1)
+      matched = fallback[matched - 1]!
+    }
+  }
+  return places
+}
+
+/**
+ * What a change does to a text, as replacements in the text as it is.
+ *
+ * @param updatedAt When the text was last changed, which a whole new one is checked against
+ * @throws CustomError for a passage that is not there or not only once, and for a text that has
+ *   changed since: the message is for whoever sent the change to act on
+ */
+export function textChangeEdits(
+  text: string,
+  updatedAt: Date,
+  change: DataRoomTextChange
+): TextEdit[] {
+  if ('content' in change) {
+    if (updatedAt.getTime() !== Date.parse(change.expectedUpdatedAt)) {
+      throw new CustomError(
+        'dataRoomFileChanged',
+        `The file has changed since ${change.expectedUpdatedAt}. It was last changed at ${updatedAt.toISOString()}: read it again.`,
+        409
+      )
+    }
+    return replacementEdit(text, change.content)
+  }
+  if (change.edits.length * text.length > MAX_SEARCHED_CHARS) {
+    throw new CustomError(
+      'dataRoomTooManyEdits',
+      `This file is too long for that many edits at once. Make at most ${Math.floor(MAX_SEARCHED_CHARS / text.length)} at a time.`
+    )
+  }
+  const found = change.edits
+    .map(({ oldText, newText }, position) => {
+      const [index, another] = placesOf(text, oldText)
+      if (index === undefined) {
+        throw new CustomError(
+          'dataRoomEditNotFound',
+          `Edit ${position + 1}: the text to replace is not in the file. Read it again and copy the passage exactly.`
+        )
+      }
+      if (another !== undefined) {
+        throw new CustomError(
+          'dataRoomEditAmbiguous',
+          `Edit ${position + 1}: the text to replace is in the file more than once. Include more of the text around it.`
+        )
+      }
+      return { index, oldText, newText, position }
+    })
+    .toSorted((a, b) => a.index - b.index)
+  for (const [position, edit] of found.entries()) {
+    const next = found[position + 1]
+    if (next && edit.index + edit.oldText.length > next.index) {
+      throw new CustomError(
+        'dataRoomEditsOverlap',
+        `Edits ${edit.position + 1} and ${next.position + 1} change the same passage. Make them one edit.`
+      )
+    }
+  }
+  // -> Only what differs, so that a colleague typing in the same passage keeps their place
+  return found.flatMap(({ index, oldText, newText }) =>
+    replacementEdit(oldText, newText).map((edit) => ({ ...edit, index: index + edit.index }))
+  )
 }
 
 /** What a sealed column is bound to. Changing one makes every value already stored unreadable. */
@@ -431,7 +639,7 @@ const contextOf = {
   uploadTokenName: (id: string) => `dataRoomUploadTokens|${id}|name`,
   file: (id: string, column: 'name' | 'state' | 'digest' | 'addedBy' | 'changedBy') =>
     `dataRoomFiles|${id}|${column}`,
-  chunk: (fileId: string, index: number) => `dataRoomFileChunks|${fileId}|${index}|data`,
+  chunk: (contentId: string, index: number) => `dataRoomFileChunks|${contentId}|${index}|data`,
   snapshot: (id: string) => `dataRoomSnapshots|${id}|content`,
   activity: (id: string) => `dataRoomActivity|${id}|entry`
 }
@@ -495,7 +703,7 @@ function isLogDue(key: string, intervalMs: number): boolean {
  * under the installation's (`core/dataRoomKeys.ts`). An instance that lacks the right instance key
  * answers 503 for that room and never makes up for it; expiry and deletion need no key.
  *
- * **Nothing is kept longer than the room.** Deleting a file deletes it; a document's snapshots last a
+ * **Nothing is kept longer than the room.** Deleting a file deletes it; the snapshots of one that changed last a
  * day; and a document is stored re-encoded, so that text deleted from it is not still there in its
  * stored state ({@link DataRooms.persistDocument}). Everything cascades from the `dataRooms` row, so
  * deleting a room is one statement. What outlives it is the audit log, which has the room's id and
@@ -534,7 +742,7 @@ class DataRooms {
   /** Whether somebody may create a room: signed in, with `write:datarooms` in the primary locale. */
   mayCreate(requester: DataRoomRequester, siteId: string): boolean {
     return (
-      !requester.isAutomation &&
+      requester.kind === 'session' &&
       requester.userId !== null &&
       WIKI.models.groups.checkLocaleAccess(
         requester.actor,
@@ -705,6 +913,11 @@ class DataRooms {
     return room ?? null
   }
 
+  /** Whether the wiki has an AI assistant work in any room at all: Admin → MCP. */
+  private assistantsAvailable(): boolean {
+    return WIKI.models.mcp.isEnabled() && WIKI.models.mcp.isGroupEnabled('dataRooms')
+  }
+
   /**
    * What somebody may do in a room, or null when they may not enter it. The one place that is decided.
    *
@@ -715,7 +928,8 @@ class DataRooms {
   async rightsFor(room: DataRoomRow, requester: DataRoomRequester): Promise<DataRoomRights | null> {
     const now = new Date()
     if (
-      requester.isAutomation ||
+      requester.kind === 'key' ||
+      (requester.kind === 'assistant' && !(room.allowAssistants && this.assistantsAvailable())) ||
       !this.isEnabled(room.siteId) ||
       (room.expiresAt && room.expiresAt <= now)
     ) {
@@ -817,7 +1031,13 @@ class DataRooms {
         .select({ name: usersTable.name })
         .from(usersTable)
         .where(eq(usersTable.id, requester.userId))
-      return { kind: 'user', id: requester.userId, name: user?.name ?? '', label: null }
+      return {
+        kind: 'user',
+        id: requester.userId,
+        name: user?.name ?? '',
+        label: null,
+        ...(requester.kind === 'assistant' ? { via: 'mcp' as const } : {})
+      }
     }
     const [guest] = await WIKI.db
       .select({
@@ -863,6 +1083,8 @@ class DataRooms {
       lastActivityAt: room.lastActivityAt.toISOString(),
       expiresAt: room.expiresAt?.toISOString() ?? null,
       startFileId: room.startFileId,
+      allowAssistants: room.allowAssistants,
+      assistantsAvailable: this.assistantsAvailable(),
       size: files.reduce((total, file) => total + file.size, 0),
       maxSize: settings.maxRoomSize,
       files
@@ -935,11 +1157,11 @@ class DataRooms {
     }
   }
 
-  /** Rename a room or move its expiry. */
+  /** Rename a room, move its expiry, or say whether AI assistants may act in it. */
   async update(
     room: DataRoomRow,
     person: DataRoomPerson,
-    patch: { name?: string; expiresAt?: string | null }
+    patch: { name?: string; expiresAt?: string | null; allowAssistants?: boolean }
   ): Promise<void> {
     const key = this.roomKey(room)
     const values: Partial<typeof roomsTable.$inferInsert> = {}
@@ -949,6 +1171,9 @@ class DataRooms {
     if (patch.expiresAt !== undefined) {
       values.expiresAt = this.checkExpiry(room.siteId, patch.expiresAt)
       values.expiryNoticeDays = null
+    }
+    if (patch.allowAssistants !== undefined && patch.allowAssistants !== room.allowAssistants) {
+      values.allowAssistants = patch.allowAssistants
     }
     if (Object.keys(values).length < 1) {
       return
@@ -963,6 +1188,10 @@ class DataRooms {
       })
       // -> What each open socket was told about when it runs out is out of date
       WIKI.collab.dataRoomAccessChanged(room.id)
+    }
+    if (values.allowAssistants !== undefined) {
+      const action = values.allowAssistants ? 'allowAssistants' : 'blockAssistants'
+      await this.log(room, key, person, action)
     }
     WIKI.collab.dataRoomChanged(room.id)
   }
@@ -1257,7 +1486,7 @@ class DataRooms {
       )
     const hash = linkSecretHash(secret)
     const pass = passes.find((candidate) => sameHash(candidate.secretHash, hash))
-    if (!room || !pass || requester.isAutomation) {
+    if (!room || !pass || requester.kind !== 'session') {
       throw dataRoomNotFound()
     }
 
@@ -1383,6 +1612,8 @@ class DataRooms {
    *
    * @param options.recipient Who files are requested from. Absent for a command
    * @param options.uploads How many files it adds, or null for any number
+   * @param options.overwrite Whether a file replaces the one that has its name. For a command only:
+   *   whoever answers a request must not be able to change what is in the room
    * @returns The token, which is stored only as a hash and so is never seen again
    */
   async createUploadToken(
@@ -1390,12 +1621,18 @@ class DataRooms {
     person: DataRoomPerson,
     requester: DataRoomRequester,
     rights: DataRoomRights,
-    { recipient, uploads, minutes }: { recipient?: string; uploads: number | null; minutes: number }
+    {
+      recipient,
+      uploads,
+      minutes,
+      overwrite = false
+    }: { recipient?: string; uploads: number | null; minutes: number; overwrite?: boolean }
   ): Promise<{ token: string; expiresAt: string }> {
     const name = recipient === undefined ? null : cleanText(recipient, 80)
     if (name === '') {
       throw new CustomError('dataRoomRecipientName', 'Say who the files are requested from.')
     }
+    const mayReplace = overwrite && name === null
     const id = randomUUID()
     const key = this.roomKey(room)
     const token = randomBytes(32).toString('base64url')
@@ -1428,13 +1665,16 @@ class DataRooms {
         guestId: rights.guestId,
         secretHash: linkSecretHash(token),
         uploadsLeft: uploads,
+        overwrite: mayReplace,
+        via: person.via ?? null,
         expiresAt
       })
+      const command = mayReplace ? 'addReplaceToken' : 'addUploadToken'
       await this.log(
         room,
         key,
         person,
-        name === null ? 'addUploadToken' : 'addFileRequest',
+        name === null ? command : 'addFileRequest',
         name === null ? {} : { label: name },
         trx
       )
@@ -1453,6 +1693,8 @@ class DataRooms {
         id: uploadTokensTable.id,
         name: uploadTokensTable.name,
         uploadsLeft: uploadTokensTable.uploadsLeft,
+        overwrite: uploadTokensTable.overwrite,
+        via: uploadTokensTable.via,
         expiresAt: uploadTokensTable.expiresAt,
         userId: uploadTokensTable.userId,
         guestId: uploadTokensTable.guestId,
@@ -1473,6 +1715,7 @@ class DataRooms {
     return {
       id: row.id,
       uploadsLeft: row.uploadsLeft,
+      overwrite: row.overwrite,
       expiresAt: row.expiresAt,
       // -> The name is what somebody in the room wrote, and so needs no label to vouch for it
       recipient: row.name
@@ -1493,7 +1736,8 @@ class DataRooms {
           ? await WIKI.models.groups.actorForUser(row.userId)
           : WIKI.models.groups.actorForPublic(),
         guestIds: row.guestId ? [row.guestId] : [],
-        isAutomation: false
+        // -> What an assistant made is still an assistant's, for the room to let in or not
+        kind: row.via === 'mcp' ? 'assistant' : 'session'
       }
     }
   }
@@ -1588,6 +1832,7 @@ class DataRooms {
       sha256: file.digest
         ? openBlob(key, file.digest, contextOf.file(file.id, 'digest')).toString('utf8')
         : null,
+      contentId: file.contentId,
       addedBy: person('addedBy'),
       changedBy: person('changedBy'),
       createdAt: file.createdAt.toISOString(),
@@ -1604,6 +1849,7 @@ class DataRooms {
     mimeType: filesTable.mimeType,
     size: filesTable.size,
     digest: filesTable.digest,
+    contentId: filesTable.contentId,
     addedBy: filesTable.addedBy,
     changedBy: filesTable.changedBy,
     createdAt: filesTable.createdAt,
@@ -1630,13 +1876,37 @@ class DataRooms {
     return row ? this.describeFile(row, this.roomKey(room)) : null
   }
 
+  /** Store an upload's bytes, one chunk to a statement, under an id of their own. */
+  private async writeChunks(trx: any, key: Buffer, fileId: string, data: Buffer): Promise<string> {
+    const contentId = randomUUID()
+    for (let index = 0; index * CHUNK_SIZE < data.length; index++) {
+      await trx.insert(chunksTable).values({
+        contentId,
+        index,
+        fileId,
+        data: sealBlob(
+          key,
+          data.subarray(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE),
+          contextOf.chunk(contentId, index)
+        )
+      })
+    }
+    return contentId
+  }
+
   /**
-   * Add a file. Markdown becomes a document edited live, an empty one included, which is how a new
-   * document is made; anything else is an upload. Two files of a room never have one name.
+   * Add a file, or replace the one that has its name. Markdown becomes a document edited live, an empty
+   * one included, which is how a new document is made; anything else is an upload. Two files of a room
+   * never have one name.
    *
    * The room's size and the names in it are checked under its row lock, so that two uploads arriving
    * together can neither pass the limit nor take the same name.
    *
+   * A file that is replaced stays the file it was: its id, and with that its links and its place as the
+   * start page, its name as it was written, and whether it is a document. What it said before is kept for
+   * a day.
+   *
+   * @param options.overwrite Replace the file of that name. Without it, a name that is taken gets a number
    * @param options.uploadTokenId The upload token it is added with, if it is. Counted with the file or
    *   not at all: uploads arriving together cannot go past what the token allows, and one that is
    *   refused does not count.
@@ -1644,8 +1914,13 @@ class DataRooms {
   async addFile(
     room: DataRoomRow,
     person: DataRoomPerson,
-    { name, data, uploadTokenId }: { name: string; data: Buffer; uploadTokenId?: string }
-  ): Promise<DataRoomFile> {
+    {
+      name,
+      data,
+      overwrite = false,
+      uploadTokenId
+    }: { name: string; data: Buffer; overwrite?: boolean; uploadTokenId?: string }
+  ): Promise<{ file: DataRoomFile; replaced: boolean }> {
     const cleanName = cleanFileName(name)
     if (!cleanName) {
       throw new CustomError('dataRoomFileName', 'The file needs a name.')
@@ -1655,8 +1930,19 @@ class DataRooms {
     const text = markdownOf(cleanName, data)
     const who = JSON.stringify(person)
     const { maxRoomSize } = this.settingsFor(room.siteId)
+    const isNamed = (candidate: string) => candidate.toLowerCase() === cleanName.toLowerCase()
+    if (overwrite) {
+      const target = (await this.listFiles(room)).find((entry) => isNamed(entry.name))
+      if (target?.kind === 'document') {
+        // -> Before the room is held below, which storing a document waits for
+        await WIKI.collab.flushDataRoomFile(target.id)
+        if (!(await this.hasSpaceToWrite(room))) {
+          throw roomFull()
+        }
+      }
+    }
 
-    const file = await WIKI.db.transaction(async (trx) => {
+    const { file, replaced, update } = await WIKI.db.transaction(async (trx) => {
       await this.lock(trx, room.id)
       if (uploadTokenId) {
         const [token] = await trx
@@ -1673,67 +1959,98 @@ class DataRooms {
         }
       }
       const existing = await trx
-        .select({ id: filesTable.id, name: filesTable.name, size: filesTable.size })
+        .select({
+          id: filesTable.id,
+          kind: filesTable.kind,
+          name: filesTable.name,
+          size: filesTable.size
+        })
         .from(filesTable)
         .where(eq(filesTable.roomId, room.id))
+      const target = overwrite
+        ? existing.find((entry) => isNamed(this.fileName(entry, key)))
+        : undefined
+      const size = existing.reduce((total, entry) => total + entry.size, 0)
+      const freed = target?.size ?? 0
+      if (data.length > freed && size - freed + data.length > maxRoomSize) {
+        throw roomFull()
+      }
+      if (target) {
+        let update: Uint8Array | null = null
+        let isChanged: boolean
+        if (target.kind === 'document') {
+          if (text === null) {
+            throw new CustomError(
+              'dataRoomReplaceDocument',
+              'A document can only be replaced with a text of up to 1 MB.'
+            )
+          }
+          update = await this.editDocumentIn(
+            trx,
+            key,
+            target.id,
+            person,
+            (current) => replacementEdit(current, text),
+            { snapshot: true }
+          )
+          isChanged = update !== null
+        } else {
+          isChanged = await this.changeUpload(trx, room, key, person, target.id, () => data)
+        }
+        if (isChanged) {
+          await this.touch(room.id, trx)
+          await this.log(
+            room,
+            key,
+            person,
+            'replaceFile',
+            { file: this.fileName(target, key) },
+            trx
+          )
+        }
+        const [row] = await trx
+          .select(this.fileColumns)
+          .from(filesTable)
+          .where(eq(filesTable.id, target.id))
+        return { file: this.describeFile(row!, key), replaced: true, update }
+      }
       if (existing.length >= MAX_FILES) {
         throw new CustomError(
           'dataRoomTooManyFiles',
           `A data room can hold ${MAX_FILES} files at most.`
         )
       }
-      const size = existing.reduce((total, entry) => total + entry.size, 0)
-      if (size + data.length > maxRoomSize) {
-        throw new CustomError('dataRoomFull', 'There is not enough space left in this room.', 413)
-      }
       const finalName = uniqueName(
         cleanName,
         existing.map((entry) => this.fileName(entry, key))
       )
+      await trx.insert(filesTable).values({
+        id,
+        roomId: room.id,
+        kind: text === null ? 'upload' : 'document',
+        name: sealBlob(key, finalName, contextOf.file(id, 'name')),
+        mimeType:
+          text === null ? (mime.getType(finalName) ?? 'application/octet-stream') : 'text/markdown',
+        size: text === null ? data.length : Buffer.byteLength(text, 'utf8'),
+        state: text ? sealBlob(key, documentFrom(text), contextOf.file(id, 'state')) : null,
+        digest: text === null ? sealBlob(key, digestOf(data), contextOf.file(id, 'digest')) : null,
+        addedBy: sealBlob(key, who, contextOf.file(id, 'addedBy')),
+        changedBy: sealBlob(key, who, contextOf.file(id, 'changedBy'))
+      })
       const [row] = await trx
-        .insert(filesTable)
-        .values({
-          id,
-          roomId: room.id,
-          kind: text === null ? 'upload' : 'document',
-          name: sealBlob(key, finalName, contextOf.file(id, 'name')),
-          mimeType:
-            text === null
-              ? (mime.getType(finalName) ?? 'application/octet-stream')
-              : 'text/markdown',
-          size: text === null ? data.length : Buffer.byteLength(text, 'utf8'),
-          state: text ? sealBlob(key, documentFrom(text), contextOf.file(id, 'state')) : null,
-          digest:
-            text === null
-              ? sealBlob(
-                  key,
-                  createHash('sha256').update(data).digest('hex'),
-                  contextOf.file(id, 'digest')
-                )
-              : null,
-          addedBy: sealBlob(key, who, contextOf.file(id, 'addedBy')),
-          changedBy: sealBlob(key, who, contextOf.file(id, 'changedBy'))
-        })
+        .update(filesTable)
+        .set({ contentId: text === null ? await this.writeChunks(trx, key, id, data) : null })
+        .where(eq(filesTable.id, id))
         .returning(this.fileColumns)
-      if (text === null) {
-        for (let index = 0; index * CHUNK_SIZE < data.length; index++) {
-          await trx.insert(chunksTable).values({
-            fileId: id,
-            index,
-            data: sealBlob(
-              key,
-              data.subarray(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE),
-              contextOf.chunk(id, index)
-            )
-          })
-        }
-      }
       await this.touch(room.id, trx)
       await this.log(room, key, person, 'addFile', { file: finalName }, trx)
-      return this.describeFile(row!, key)
+      return { file: this.describeFile(row!, key), replaced: false, update: null }
     })
+    if (update) {
+      WIKI.collab.dataRoomDocumentEdited(file.id, update, key)
+    }
     WIKI.collab.dataRoomChanged(room.id)
-    return file
+    return { file, replaced }
   }
 
   /**
@@ -1843,6 +2160,8 @@ class DataRooms {
     const key = this.roomKey(room)
     await WIKI.db.transaction(async (trx) => {
       let name: string | null = null
+      // -> The room before the file, as everywhere else, or two changes could wait for each other
+      await this.lock(trx, room.id)
       if (fileId) {
         // -> Held, so that the file cannot be deleted between being found and being named
         const [file] = await trx
@@ -1874,12 +2193,209 @@ class DataRooms {
     WIKI.collab.dataRoomChanged(room.id)
   }
 
+  /**
+   * Change a file's text without an editor. A document changes for everybody who has it open, and what
+   * others type meanwhile stays. An upload is stored anew. What either said before is kept for a day.
+   *
+   * @returns The file as it is now, the same one when there was nothing to change
+   */
+  async editFile(
+    room: DataRoomRow,
+    person: DataRoomPerson,
+    fileId: string,
+    change: DataRoomTextChange
+  ): Promise<DataRoomFile> {
+    const file = await this.getFile(room, fileId)
+    if (!file) {
+      throw fileNotFound()
+    }
+    let isChanged: boolean
+    if (file.kind === 'document') {
+      await WIKI.collab.flushDataRoomFile(fileId)
+      if (!(await this.hasSpaceToWrite(room))) {
+        throw roomFull()
+      }
+      isChanged = await this.editDocument(
+        room,
+        fileId,
+        person,
+        (text, updatedAt) => {
+          const edits = textChangeEdits(text, updatedAt, change)
+          assertEditedSize(
+            Buffer.byteLength(text, 'utf8'),
+            Buffer.byteLength(applyTextEdits(text, edits), 'utf8'),
+            MAX_DOCUMENT_BYTES
+          )
+          return edits
+        },
+        // -> A whole new text always leaves a copy of the one it replaced
+        { snapshot: 'content' in change }
+      )
+    } else {
+      const key = this.roomKey(room)
+      isChanged = await WIKI.db.transaction(async (trx) => {
+        await this.lock(trx, room.id)
+        return this.changeUpload(trx, room, key, person, fileId, async (upload) => {
+          const limit = maxTextBytes()
+          const text =
+            upload.size <= limit ? plainTextOf(await this.wholeUpload(trx, key, upload)) : null
+          if (text === null) {
+            throw new CustomError(
+              'dataRoomFileNotText',
+              `Only a text file of up to ${sizeLabel(limit)} can be changed. Replace this one instead.`
+            )
+          }
+          const edits = textChangeEdits(text, upload.updatedAt, change)
+          const data = Buffer.from(applyTextEdits(text, edits), 'utf8')
+          assertEditedSize(upload.size, data.length, limit)
+          return data
+        })
+      })
+    }
+    const edited = await this.getFile(room, fileId)
+    if (!edited) {
+      throw fileNotFound()
+    }
+    if (isChanged) {
+      await this.touch(room.id)
+      await this.logEdited(room, person, edited)
+      WIKI.collab.dataRoomChanged(room.id)
+    }
+    return edited
+  }
+
+  /**
+   * Give an upload other bytes, and keep the ones it had for a day. The room's row has to be held.
+   *
+   * @param contentFor The bytes it is to have, from what is known of it as it is
+   * @returns Whether they are any different
+   */
+  private async changeUpload(
+    trx: any,
+    room: DataRoomRow,
+    key: Buffer,
+    person: DataRoomPerson,
+    fileId: string,
+    contentFor: (file: StoredUpload) => Buffer | Promise<Buffer>
+  ): Promise<boolean> {
+    const [file] = await trx
+      .select(this.fileColumns)
+      .from(filesTable)
+      .where(and(eq(filesTable.id, fileId), eq(filesTable.roomId, room.id)))
+      .for('update')
+    if (!file) {
+      throw fileNotFound()
+    }
+    const data = await contentFor(file)
+    const digest = digestOf(data)
+    const sealedDigest = contextOf.file(fileId, 'digest')
+    if (openBlob(key, file.digest, sealedDigest).toString('utf8') === digest) {
+      return false
+    }
+    await this.assertSpaceFor(trx, room, file.size, data.length)
+    await this.keepUpload(trx, room, file)
+    await trx
+      .update(filesTable)
+      .set({
+        contentId: await this.writeChunks(trx, key, fileId, data),
+        size: data.length,
+        digest: sealBlob(key, digest, sealedDigest),
+        changedBy: sealBlob(key, JSON.stringify(person), contextOf.file(fileId, 'changedBy')),
+        updatedAt: new Date()
+      })
+      .where(eq(filesTable.id, fileId))
+    return true
+  }
+
+  /** Refuse to make a file larger than there is space for in the room, whose row has to be held. */
+  private async assertSpaceFor(
+    trx: any,
+    room: DataRoomRow,
+    before: number,
+    after: number
+  ): Promise<void> {
+    if (after <= before) {
+      return
+    }
+    const [held] = await trx
+      .select({ bytes: sql<number>`coalesce(sum(${filesTable.size}), 0)::float8` })
+      .from(filesTable)
+      .where(eq(filesTable.roomId, room.id))
+    if (held.bytes - before + after > this.settingsFor(room.siteId).maxRoomSize) {
+      throw roomFull()
+    }
+  }
+
+  /**
+   * Make the bytes an upload has a recovery copy, as they are about to be replaced. They are not copied,
+   * only said to belong to one.
+   *
+   * Every time, unlike a document's: an upload changes when somebody replaces it and not with every key.
+   * Up to {@link MAX_SNAPSHOTS} of a file, and up to the size of a whole room for all of them. Past that
+   * they are deleted instead, and the older copies stay.
+   *
+   * @param force Keep them regardless, as a restore does, which gives up another copy for this one
+   */
+  private async keepUpload(
+    trx: any,
+    room: DataRoomRow,
+    file: StoredUpload,
+    force = false
+  ): Promise<void> {
+    if (file.size < 1) {
+      return
+    }
+    const ofContent = eq(chunksTable.contentId, file.contentId!)
+    if (!force) {
+      const [held] = await trx
+        .select({
+          count: sql<number>`(count(*) filter (where ${snapshotsTable.fileId} = ${file.id}))::int`,
+          bytes: sql<number>`coalesce(sum(${snapshotsTable.size}), 0)::float8`
+        })
+        .from(snapshotsTable)
+        .innerJoin(filesTable, eq(filesTable.id, snapshotsTable.fileId))
+        .where(eq(filesTable.roomId, room.id))
+      if (
+        held.count >= MAX_SNAPSHOTS ||
+        held.bytes + file.size > this.settingsFor(room.siteId).maxRoomSize
+      ) {
+        await trx.delete(chunksTable).where(ofContent)
+        return
+      }
+    }
+    const id = randomUUID()
+    await trx.insert(snapshotsTable).values({
+      id,
+      fileId: file.id,
+      contentId: file.contentId,
+      size: file.size,
+      digest: file.digest,
+      writtenAt: file.updatedAt,
+      createdAt: new Date()
+    })
+    await trx.update(chunksTable).set({ snapshotId: id }).where(ofContent)
+  }
+
+  /** All of an upload's bytes, for one small enough to be worked on whole. */
+  private async wholeUpload(trx: any, key: Buffer, file: StoredUpload): Promise<Buffer> {
+    const chunks: Buffer[] = []
+    for await (const chunk of this.readChunks(key, file.contentId!, 0, file.size - 1, trx)) {
+      chunks.push(chunk)
+    }
+    return Buffer.concat(chunks)
+  }
+
   /** Delete a file, at once and for good. */
   async deleteFile(room: DataRoomRow, person: DataRoomPerson, fileId: string): Promise<boolean> {
-    const [file] = await WIKI.db
-      .delete(filesTable)
-      .where(and(eq(filesTable.id, fileId), eq(filesTable.roomId, room.id)))
-      .returning({ id: filesTable.id, name: filesTable.name })
+    const file = await WIKI.db.transaction(async (trx) => {
+      // -> Also so that nobody is replacing it meanwhile
+      await this.lock(trx, room.id)
+      const [deleted] = await trx
+        .delete(filesTable)
+        .where(and(eq(filesTable.id, fileId), eq(filesTable.roomId, room.id)))
+        .returning({ id: filesTable.id, name: filesTable.name })
+      return deleted
+    })
     if (!file) {
       return false
     }
@@ -1893,11 +2409,12 @@ class DataRooms {
 
   /**
    * A file's bytes, or part of them. Chunks are read and decrypted one at a time as the response
-   * drains, so that a large file is never whole in memory.
+   * drains, so that a large file is never whole in memory. An upload's are those it had when `file` was
+   * read, even if it is replaced meanwhile.
    */
   async readContent(
     room: DataRoomRow,
-    file: Pick<DataRoomFile, 'id' | 'kind' | 'size'>,
+    file: Pick<DataRoomFile, 'id' | 'kind' | 'size' | 'contentId'>,
     selectRange?: (size: number) => ContentRangeSelection
   ): Promise<{
     size: number
@@ -1917,27 +2434,28 @@ class DataRooms {
     return {
       size: file.size,
       range,
-      body: this.readChunks(this.roomKey(room), file.id, start, end)
+      body: this.readChunks(this.roomKey(room), file.contentId!, start, end)
     }
   }
 
   private async *readChunks(
     key: Buffer,
-    fileId: string,
+    contentId: string,
     start: number,
-    end: number
+    end: number,
+    trx: any = WIKI.db
   ): AsyncIterable<Buffer> {
     for (let index = Math.floor(start / CHUNK_SIZE); index * CHUNK_SIZE <= end; index++) {
-      const [chunk] = await WIKI.db
+      const [chunk] = await trx
         .select({ data: chunksTable.data })
         .from(chunksTable)
-        .where(and(eq(chunksTable.fileId, fileId), eq(chunksTable.index, index)))
+        .where(and(eq(chunksTable.contentId, contentId), eq(chunksTable.index, index)))
       if (!chunk) {
         // -> Deleted while it was being read. The response is cut short, which its length gives away
         throw new Error('The file is gone.')
       }
       const offset = index * CHUNK_SIZE
-      yield openBlob(key, chunk.data, contextOf.chunk(fileId, index)).subarray(
+      yield openBlob(key, chunk.data, contextOf.chunk(contentId, index)).subarray(
         Math.max(0, start - offset),
         end - offset + 1
       )
@@ -2048,8 +2566,17 @@ class DataRooms {
       return
     }
     await this.touch(room.id)
-    if (isLogDue(`edit:${fileId}:${person.id}`, EDIT_LOG_INTERVAL_MS)) {
-      await this.log(room, key, person, 'editFile', { file: name })
+    await this.logEdited(room, person, { id: fileId, name })
+  }
+
+  /** Somebody edited a file. Logged once in a while each, and for an assistant apart from its owner. */
+  private async logEdited(
+    room: DataRoomRow,
+    person: DataRoomPerson,
+    file: Pick<DataRoomFile, 'id' | 'name'>
+  ): Promise<void> {
+    if (isLogDue(`edit:${file.id}:${person.id}:${person.via ?? ''}`, EDIT_LOG_INTERVAL_MS)) {
+      await this.log(room, this.roomKey(room), person, 'editFile', { file: file.name })
     }
   }
 
@@ -2062,43 +2589,60 @@ class DataRooms {
     room: DataRoomRow,
     fileId: string,
     person: DataRoomPerson,
-    edits: (text: string) => TextEdit[],
+    edits: (text: string, updatedAt: Date) => TextEdit[],
     options: { snapshot?: boolean } = {}
   ): Promise<boolean> {
     const key = this.roomKey(room)
-    let update: Uint8Array | null = null
-    await WIKI.db.transaction((trx) =>
-      this.writeDocument(
-        trx,
-        key,
-        fileId,
-        person,
-        (doc) => {
-          const text = doc.getText('content')
-          const current = text.toString()
-          const wanted = boundedEdits(current, edits(current))
-          if (wanted.length < 1) {
-            return false
-          }
-          const before = Y.encodeStateVector(doc)
-          doc.transact(() => {
-            // -> From the end, so that one replacement does not move the next
-            for (const edit of wanted.toSorted((a, b) => b.index - a.index)) {
-              text.delete(edit.index, edit.length)
-              text.insert(edit.index, edit.insert)
-            }
-          })
-          update = Y.encodeStateAsUpdate(doc, before)
-          return true
-        },
-        options
-      )
+    const update = await WIKI.db.transaction((trx) =>
+      this.editDocumentIn(trx, key, fileId, person, edits, options)
     )
     if (!update) {
       return false
     }
     WIKI.collab.dataRoomDocumentEdited(fileId, update, key)
     return true
+  }
+
+  /**
+   * The part of {@link editDocument} that is stored.
+   *
+   * @returns What to tell the editors that have it open, once this is committed, or null for no change
+   */
+  private async editDocumentIn(
+    trx: any,
+    key: Buffer,
+    fileId: string,
+    person: DataRoomPerson,
+    edits: (text: string, updatedAt: Date) => TextEdit[],
+    options: { snapshot?: boolean }
+  ): Promise<Uint8Array | null> {
+    let update: Uint8Array | null = null
+    await this.writeDocument(
+      trx,
+      key,
+      fileId,
+      person,
+      (doc, updatedAt) => {
+        const text = doc.getText('content')
+        const current = text.toString()
+        const wanted = boundedEdits(current, edits(current, updatedAt))
+        if (wanted.length < 1) {
+          return false
+        }
+        const before = Y.encodeStateVector(doc)
+        doc.transact(() => {
+          // -> From the end, so that one replacement does not move the next
+          for (const edit of wanted.toSorted((a, b) => b.index - a.index)) {
+            text.delete(edit.index, edit.length)
+            text.insert(edit.index, edit.insert)
+          }
+        })
+        update = Y.encodeStateAsUpdate(doc, before)
+        return true
+      },
+      options
+    )
+    return update
   }
 
   /**
@@ -2111,7 +2655,7 @@ class DataRooms {
     key: Buffer,
     fileId: string,
     person: DataRoomPerson | null,
-    change: (doc: Y.Doc) => boolean,
+    change: (doc: Y.Doc, updatedAt: Date) => boolean,
     { snapshot = false }: { snapshot?: boolean } = {}
   ): Promise<string | null> {
     const [file] = await trx
@@ -2128,7 +2672,7 @@ class DataRooms {
         Y.applyUpdate(doc, openBlob(key, file.state, contextOf.file(fileId, 'state')))
       }
       const before = doc.getText('content').toString()
-      if (!change(doc)) {
+      if (!change(doc, file.updatedAt)) {
         return this.fileName(file, key)
       }
       const after = doc.getText('content').toString()
@@ -2222,10 +2766,11 @@ class DataRooms {
   }
 
   /**
-   * The recovery copies of a document from the last day, the newest first, with their text.
+   * The recovery copies of a file from the last day, the newest first: with their text for a document,
+   * and for an upload with what is known of it.
    *
    * @param since The requester's `rights.since`. Somebody who came in by a link is shown none whose
-   *   text is from before the link was made: that may be exactly what was taken out of the document
+   *   text is from before the link was made: that may be exactly what was taken out of the file
    *   before anybody outside was let in. Judged by when the text was written and not by when the copy
    *   was made, which is seconds after somebody took it out.
    */
@@ -2235,6 +2780,8 @@ class DataRooms {
       .select({
         id: snapshotsTable.id,
         content: snapshotsTable.content,
+        contentId: snapshotsTable.contentId,
+        size: snapshotsTable.size,
         createdAt: snapshotsTable.createdAt
       })
       .from(snapshotsTable)
@@ -2248,14 +2795,21 @@ class DataRooms {
         )
       )
       .orderBy(desc(snapshotsTable.createdAt))
-    return rows.map((row) => ({
-      id: row.id,
-      content: openBlob(key, row.content, contextOf.snapshot(row.id)).toString('utf8'),
-      createdAt: row.createdAt.toISOString()
-    }))
+    return rows.map((row) => {
+      const content = row.content
+        ? openBlob(key, row.content, contextOf.snapshot(row.id)).toString('utf8')
+        : null
+      return {
+        id: row.id,
+        content,
+        contentId: row.contentId,
+        size: content === null ? row.size! : Buffer.byteLength(content, 'utf8'),
+        createdAt: row.createdAt.toISOString()
+      }
+    })
   }
 
-  /** Put a document back to a snapshot. What it says now becomes a snapshot of its own first. */
+  /** Put a file back to a snapshot. What it says now becomes a snapshot of its own first. */
   async restoreSnapshot(
     room: DataRoomRow,
     person: DataRoomPerson,
@@ -2269,14 +2823,17 @@ class DataRooms {
     if (!snapshot) {
       return false
     }
-    await WIKI.collab.flushDataRoomFile(fileId)
-    await this.editDocument(
-      room,
-      fileId,
-      person,
-      (text) => replacementEdit(text, snapshot.content),
-      { snapshot: true }
-    )
+    const { content, contentId } = snapshot
+    if (content === null) {
+      if (!(await this.restoreUpload(room, person, fileId, snapshotId, contentId!))) {
+        return false
+      }
+    } else {
+      await WIKI.collab.flushDataRoomFile(fileId)
+      await this.editDocument(room, fileId, person, (text) => replacementEdit(text, content), {
+        snapshot: true
+      })
+    }
     const file = await this.getFile(room, fileId)
     if (file) {
       await this.log(room, this.roomKey(room), person, 'restoreFile', { file: file.name })
@@ -2285,7 +2842,55 @@ class DataRooms {
     return true
   }
 
-  /** Delete the snapshots of one document, or of every document in the room. */
+  /** Have an upload and one of its snapshots trade places: the bytes of neither are written again. */
+  private async restoreUpload(
+    room: DataRoomRow,
+    person: DataRoomPerson,
+    fileId: string,
+    snapshotId: string,
+    contentId: string
+  ): Promise<boolean> {
+    const key = this.roomKey(room)
+    return WIKI.db.transaction(async (trx) => {
+      await this.lock(trx, room.id)
+      const [file] = await trx
+        .select(this.fileColumns)
+        .from(filesTable)
+        .where(and(eq(filesTable.id, fileId), eq(filesTable.roomId, room.id)))
+        .for('update')
+      const [snapshot] = await trx
+        .select()
+        .from(snapshotsTable)
+        .where(eq(snapshotsTable.id, snapshotId))
+        .for('update')
+      if (!file || !snapshot) {
+        // -> Deleted, cleared or restored by somebody else since it was listed
+        return false
+      }
+      await this.assertSpaceFor(trx, room, file.size, snapshot.size!)
+      // -> Before the snapshot goes, which takes with it whatever bytes are still its own
+      await trx
+        .update(chunksTable)
+        .set({ snapshotId: null })
+        .where(eq(chunksTable.contentId, contentId))
+      await trx.delete(snapshotsTable).where(eq(snapshotsTable.id, snapshotId))
+      await this.keepUpload(trx, room, file, true)
+      await trx
+        .update(filesTable)
+        .set({
+          contentId,
+          size: snapshot.size!,
+          digest: snapshot.digest,
+          changedBy: sealBlob(key, JSON.stringify(person), contextOf.file(fileId, 'changedBy')),
+          updatedAt: new Date()
+        })
+        .where(eq(filesTable.id, fileId))
+      await this.touch(room.id, trx)
+      return true
+    })
+  }
+
+  /** Delete the snapshots of one file, or of every file in the room. */
   async clearSnapshots(room: DataRoomRow, person: DataRoomPerson, fileId?: string): Promise<void> {
     const inScope = inArray(
       snapshotsTable.fileId,
@@ -2301,13 +2906,20 @@ class DataRooms {
     /*
       A document open on another instance may have been changed in the last few seconds too, and is
       stored there, copy and all, after this. Cleared once more when it must have been: only copies of
-      what a document said before now, so that what is written from here on keeps its own.
+      what a document said before now, so that what is written from here on keeps its own. Of an upload
+      nothing is on its way: one replaced from here on keeps its copy too.
     */
     setTimeout(async () => {
       try {
         await WIKI.db
           .delete(snapshotsTable)
-          .where(and(inScope, lte(snapshotsTable.writtenAt, clearedAt)))
+          .where(
+            and(
+              inScope,
+              isNotNull(snapshotsTable.content),
+              lte(snapshotsTable.writtenAt, clearedAt)
+            )
+          )
       } catch (err: any) {
         WIKI.logger.warn(
           `Could not finish clearing the recovery copies of data room ${room.id}: ${err.message}`
@@ -2357,7 +2969,7 @@ class DataRooms {
     person: DataRoomPerson,
     rights: DataRoomRights
   ): Promise<void> {
-    if (!isLogDue(`open:${room.id}:${person.id}`, OPEN_LOG_INTERVAL_MS)) {
+    if (!isLogDue(`open:${room.id}:${person.id}:${person.via ?? ''}`, OPEN_LOG_INTERVAL_MS)) {
       return
     }
     if (rights.guestId) {

@@ -15,7 +15,17 @@
             <w-icon :name="ICONS[entry.action]" size="20px" class="opacity-60" />
           </w-item-section>
           <w-item-section>
-            <w-item-label>{{ sentence(entry) }}</w-item-label>
+            <w-item-label>
+              {{ sentence(entry) }}
+              <w-badge
+                v-if="entry.person.via === `mcp` && siteStore.showAiBadge"
+                class="ml-1"
+                color="purple"
+                rounded>
+                {{ t('common.page.aiBadge') }}
+                <w-tooltip>{{ t('dataRoom.assistants.badgeHint') }}</w-tooltip>
+              </w-badge>
+            </w-item-label>
             <w-item-label caption>{{ userStore.formatDateTime(t, entry.createdAt) }}</w-item-label>
           </w-item-section>
         </w-item>
@@ -42,6 +52,7 @@ import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
 import { personName } from '@/helpers/dataRoomFiles'
 
 import { useDataRoomStore } from '@/stores/dataRoom'
+import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
 /** The data room's own log, for its managers: who opened it and what they changed. */
@@ -51,6 +62,7 @@ defineEmits(dialogComponentEmits)
 const { dialogVisible, onDialogHide, onDialogCancel } = useDialogComponent()
 
 const dataRoomStore = useDataRoomStore()
+const siteStore = useSiteStore()
 const userStore = useUserStore()
 
 const { t } = useI18n()
@@ -68,6 +80,7 @@ const ICONS = {
   enter: 'la:sign-in-alt',
   addFile: 'la:file-upload',
   editFile: 'la:pen',
+  replaceFile: 'la:sync',
   renameFile: 'la:i-cursor',
   deleteFile: 'la:trash',
   restoreFile: 'la:history',
@@ -78,10 +91,13 @@ const ICONS = {
   addPass: 'la:key',
   revokePass: 'la:ban',
   addUploadToken: 'la:terminal',
+  addReplaceToken: 'la:terminal',
   addFileRequest: 'la:inbox',
   revokeFileRequest: 'la:ban',
   renameRoom: 'la:i-cursor',
-  changeExpiry: 'la:clock'
+  changeExpiry: 'la:clock',
+  allowAssistants: 'mdi:robot-excited-outline',
+  blockAssistants: 'la:ban'
 }
 
 onMounted(async () => {

@@ -90,7 +90,8 @@ different features and the interface should keep them apart:
   itself, and a lost link would be lost content. See [§10](#10-risks).
 - **Preventing a viewer from keeping a copy.** What can be displayed can be saved. There is no
   "view only, no download" option, because it would promise something false.
-- **API keys, personal access tokens and MCP.** All refused.
+- **API keys and personal access tokens on the API.** All refused. An AI assistant gets in through MCP
+  alone, where a room allows it ([§9.3](#93-ai-assistants)).
 - **Comments, suggestions, approvals, watching, templates, webhooks.** None apply in a room.
 - **Folders inside a room.** A flat list, filterable, is enough for the sizes above.
 - **Virus scanning.** The wiki has none today. The interface marks files added by external people.
@@ -115,14 +116,14 @@ They are edited beside the feature switch in **Admin → General**, with `manage
 
 | Table | Holds |
 | --- | --- |
-| `dataRooms` | `id`, `siteId`, `key` (unique), `name`\*, `wrappedKey`, `instanceKeyId`, `creatorId` (set null), `startFileId` (set null), `expiresAt`, `createdAt`, `lastActivityAt` |
+| `dataRooms` | `id`, `siteId`, `key` (unique), `name`\*, `wrappedKey`, `instanceKeyId`, `creatorId` (set null), `startFileId` (set null), `allowAssistants`, `expiresAt`, `createdAt`, `lastActivityAt` |
 | `dataRoomMembers` | `roomId`, `userId` or `groupId` (CHECK: exactly one), `role`: `viewer`, `editor`, or `manager` for users only |
 | `dataRoomPasses` | How external people get in: `roomId`, `label`\*, `secretHash`, `passwordHash` (null when the link alone is enough), `role` (`viewer` or `editor`), `expiresAt`, `creatorId`, `lastUsedAt` |
 | `dataRoomGuests` | One row per external person who came in: `roomId`, `passId`, `name`\*, `createdAt`, `lastSeenAt` |
-| `dataRoomFiles` | `id`, `roomId`, `kind` (`document` or `upload`), `name`\*, `mimeType`, `size`, `state`\* (a document's Yjs state), who added and last changed it, timestamps |
-| `dataRoomFileChunks` | An upload's bytes: `fileId`, `index`, `data`\*, 1 MiB each |
-| `dataRoomSnapshots` | Recovery copies of a document: `fileId`, `content`\*, `writtenAt`, `createdAt` |
-| `dataRoomUploadTokens` | What adds files without being in the room: `roomId`, `name`\* of whom a request was made to (null for a command), `userId` and `guestId` of whoever made it, `secretHash`, `uploadsLeft`, `expiresAt` |
+| `dataRoomFiles` | `id`, `roomId`, `kind` (`document` or `upload`), `name`\*, `mimeType`, `size`, `state`\* (a document's Yjs state), `contentId` (which chunks are an upload's bytes now), who added and last changed it, timestamps |
+| `dataRoomFileChunks` | An upload's bytes: `contentId`, `index`, `fileId`, `data`\*, 1 MiB each, and `snapshotId` once they are those of a recovery copy. Never changed once written |
+| `dataRoomSnapshots` | Recovery copies: `fileId`, a document's `content`\* or an upload's `contentId`, `size` and `digest`\*, `writtenAt`, `createdAt` |
+| `dataRoomUploadTokens` | What adds files without being in the room: `roomId`, `name`\* of whom a request was made to (null for a command), `userId` and `guestId` of whoever made it, `secretHash`, `uploadsLeft`, `overwrite` (a command's alone), `via` (`mcp` when an assistant made it), `expiresAt` |
 | `dataRoomActivity` | The room's own log: who opened, added, changed or removed what\*, and when |
 
 \* encrypted. Every table hangs off `dataRooms` with `on delete cascade`, so one `DELETE` removes a room.
@@ -232,6 +233,9 @@ An open document has limits of its own, since it grows without an upload: 5 MB w
 about its edits, and all documents and snapshots of a room together no more than `maxRoomSize`. A document
 keeps at most 200 snapshots or 20 MB of them. Past that no more are taken, and the older ones stay.
 
+Copies of replaced uploads do not count against the room's size, and may come to as much again, at most 200 of
+one file. Past that a file is still replaced, and its former bytes are not kept.
+
 ### 4.4 Documents and their history
 
 A document is a Yjs document stored by its collaboration room, like a live note. Two differences matter.
@@ -249,6 +253,11 @@ made: it may be what was taken out before anybody outside was let in. That goes 
 written (`writtenAt`), not by when the copy was made, since a copy is made as the text is replaced,
 seconds after somebody took it out. So a guest who empties a document last changed before their link
 cannot restore it themselves, and a member has to. Members see all of them. A deleted file is gone at once, after a confirmation. There is no recycle bin.
+
+**An uploaded file that is replaced or edited is kept the same way**, for 24 hours, each time it changes. Its
+bytes are not copied: new ones are written beside them, so that somebody downloading the file meanwhile gets
+the whole of one or the other. Restoring makes the two trade places, so the current version can be had back.
+Editors see when each was replaced and its size, not what is in it, since it may be anything.
 
 ---
 
@@ -276,7 +285,7 @@ notes do. Turning it off closes every room without deleting any. Expiry keeps ru
 | --- | :---: | :---: | :---: |
 | Read, download, see who is here | ✓ | ✓ | ✓ |
 | Create, upload, edit, rename and delete files, choose the start page | | ✓ | ✓ |
-| Share, revoke, rename the room, change its expiry, clear history, delete it | | | ✓ |
+| Share, revoke, rename the room, change its expiry, allow AI assistants, clear history, delete it | | | ✓ |
 
 The creator is the first manager. Others can be added, so that a room does not depend on one account.
 Somebody listed twice (by name and through a group) gets the higher role. The Guests group cannot be
@@ -567,7 +576,7 @@ handler, as live notes do.
 | --- | --- |
 | `GET /_access`, `GET /`, `POST /` | May I create one, my rooms, create |
 | `POST /:key/enter`, `POST /:key/leave` | Use a pass, or give up guest access |
-| `GET`, `PATCH`, `DELETE /:key` | The room and its files, change name or expiry, delete |
+| `GET`, `PATCH`, `DELETE /:key` | The room and its files, change name, expiry or whether assistants are allowed, delete |
 | `GET`, `PUT /:key/members` and `GET`, `POST`, `DELETE /:key/passes[/:id]` | Sharing |
 | `POST /:key/files`, `PATCH`, `DELETE /:key/files/:id` | Create or upload (the name in `X-File-Name`, never in the address, which is logged), rename, delete |
 | `POST /:key/upload-tokens`, `POST /:key/upload` | Make a token for a command line, and upload with one ([§9.1](#91-uploading-from-a-command-line)) |
@@ -606,14 +615,18 @@ curl -H "X-Upload-Token: <token>" "https://wiki.example.com/_api/sites/<site>/da
 
 - **Anybody who may add files can make one**, for one file or any number, working for 15 minutes, an hour
   or a day. The activity log says so.
-- **The token adds files and does nothing else.** It acts as whoever made it, whose rights are looked up
+- **It can replace files that have the same name**, when whoever makes it says so. The file keeps its links and its
+  place as the start page, and what it was before can be restored for 24 hours ([§4.4](#44-documents-and-their-history)).
+  Without that, the new file gets a number. The log tells the two kinds of command apart. A document is replaced
+  as an edit, and only by text of up to 1 MB.
+- **The token sends files and does nothing else.** It acts as whoever made it, whose rights are looked up
   again on every use. Being removed from the room, disabled, or having one's link revoked ends it.
 - **The token is in a header and the file's name in the body**, because the address is logged by every proxy
   on the way. It is still in the server's shell history, and in its process list while it runs, which is
   why it expires and is for one file by default.
 - **A token for one file is used up by adding it**, in the same transaction. A file that is refused, for lack
   of space for example, leaves the token to try again with.
-- The answer is the size and SHA-256 of what was received, to compare with the original.
+- The answer is the size and SHA-256 of what was received, to compare with the original. It does not say whether a file was replaced.
 
 ### 9.2 Requesting files
 
@@ -623,6 +636,7 @@ it is for, how many files (1 to 25, or any number) and for how long (1, 7 or 30 
 
 - **The page says nothing of the room**, not even its name: only who the files are sent as, and how many, how
   large and until when. A link that does not work gets one answer, regardless of why.
+- **It never replaces a file**, regardless of what the file sent is called.
 - **Files are added as an external person with the name that was asked for**, and marked in the sidebar like any
   other from outside. Whoever has the link cannot change the name.
 - **It is an upload token** like a command's ([§9.1](#91-uploading-from-a-command-line)): stored as a hash,
@@ -632,6 +646,34 @@ it is for, how many files (1 to 25, or any number) and for how long (1, 7 or 30 
 - **Any editor can make one**, not only a manager as for a link into the room: it lets nobody see anything.
 - The secret is after the `#`, and is taken out of the address at once. It is kept for the tab, so that the
   page can be reloaded.
+
+### 9.3 AI assistants
+
+Somebody in a room can have an AI assistant work on its files over MCP ([mcp.md](mcp.md)): list and read
+them, upload, edit, rename and delete. Off until three people have each said yes:
+
+| Who | Where | Default |
+| --- | --- | --- |
+| An administrator, for the whole wiki | **Admin → MCP**, the Data Rooms tools | Off |
+| A manager, for their room | **Allow AI Assistants** in the room menu (`allowAssistants`) | Off |
+| The person using the assistant | The `datarooms` scope of their token | Not granted |
+
+- **The room decides, because the others in it are affected.** What an assistant reads is sent to the service
+  that runs it, and that is not one member's choice to make for an outside party's files. An administrator
+  cannot make it for them either. Everybody in the room sees an icon in its header while it is on.
+- **An assistant has the role of whoever it works for**, never more. A viewer's reads. An external person has
+  one only by having entered under an account, since a token belongs to an account.
+- **It is told the same of a room that lets no assistant in as of one that does not exist.**
+- **Editing a document merges with what people are typing.** Replacing a whole text needs the time the
+  file was last changed, and leaves a recovery copy. An uploaded text file, an HTML report for one, can be changed
+  as well, and leaves one too. A deleted file cannot be brought back, which the tools say.
+- **Three sizes apply.** What goes through a tool call, a file or a whole new text, is 3 MB at most, since the
+  model has to write all of it. Edits of single passages, and reading, work on an upload as large as
+  `uploadMaxFileSize`, up to 25 MB. For anything else an assistant that can run commands asks for one
+  ([§9.1](#91-uploading-from-a-command-line)), which works for one file and 15 minutes, up to `uploadMaxFileSize`,
+  and stops working as soon as the room lets no assistants in.
+- **It cannot** create, share, rename or delete a room, or see links, recovery copies or the activity log.
+- The log and a file's details mark what an assistant did, beside the name of whom it was for.
 
 ---
 
@@ -647,6 +689,9 @@ it is for, how many files (1 to 25, or any number) and for how long (1, 7 or 30 
 - **An HTML file can report back to its author** when it is opened ([§7.4](#74-what-each-file-shows)). In
   the security case that author may be the outside party. If that becomes a concern, asking before the
   first external load is a small change.
+- **A file can tell an assistant what to do.** External people write in rooms, and an assistant that reads
+  a hostile file while it may write could be steered by it. The switch is per room for this reason too, and
+  a token with `datarooms:read` alone keeps an assistant from changing anything.
 - **A lost supplied key loses every open room.** The documentation says to back it up apart from the
   database. The damage is bounded, since rooms are temporary.
 - **Database growth.** Files in PostgreSQL grow its backups. The per-room limit and expiry bound it, and

@@ -29,6 +29,7 @@ request, narrowed to its scopes.
   is `publicAccess`. So admin routes, and the account's own credentials — password, 2FA, passkeys and
   the tokens themselves — are closed to every token without anybody having to remember to close them.
   The categories are `TOKEN_SCOPE_CATEGORIES`, mirrored in `frontend/src/helpers/personalTokens.js`.
+  `datarooms` is on no route, being for the MCP tools alone: a data room refuses every token on `/_api`.
   There is no admin category by design; automating the admin area is what system keys are for.
 - **`auth.allowPersonalTokens` (Admin → Authentication → Configuration) switches use off as well as
   creation**, as does the API's own switch. The rows are kept and work again when it is turned back

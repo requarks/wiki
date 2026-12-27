@@ -155,12 +155,13 @@ export async function limitDataRoomPasswords(
  * many: 429 `dataRoomTooManyChanges`, thrown. Called by the route once it knows who that is, which a
  * hook of its own could not.
  *
+ * @param reply What to say when to come back on, or null where one answer is for several calls (MCP)
  * @param who What the changes are counted for: a member, or the link somebody came in by. A link
  *   rather than each person using it, since whoever holds one comes in as many people as they like.
  * @param rewrites Whether the change goes through the room's documents, which has a limit of its own
  */
 export async function limitDataRoomChanges(
-  reply: FastifyReply,
+  reply: FastifyReply | null,
   roomId: string,
   who: string,
   rewrites = false
@@ -172,7 +173,7 @@ export async function limitDataRoomChanges(
   if (verdict.allowed) {
     return
   }
-  reply.header('Retry-After', String(verdict.retryAfter))
+  reply?.header('Retry-After', String(verdict.retryAfter))
   throw new CustomError(
     'dataRoomTooManyChanges',
     `Too many changes at once. Try again in ${verdict.retryAfter} second(s).`,

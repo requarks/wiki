@@ -203,6 +203,11 @@ async function instructionsFor(ctx: McpContext): Promise<string> {
       `The wiki is written in several locales (${locales.join(', ')}; primary ${primaryLocale(ctx)}). Search covers all of them unless you narrow it; a page lists its translations.`
     )
   }
+  if (can('list_data_rooms')) {
+    reading.push(
+      'A data room is private to the people in it, and not part of the wiki. Look into one only when the person you are working for asks about it, and never put what it holds in a page, a comment or anywhere else outside it unless they ask for that.'
+    )
+  }
   reading.push(
     ctx.user
       ? `You are acting as ${ctx.user.name || ctx.user.email}, and see exactly what they may see.`

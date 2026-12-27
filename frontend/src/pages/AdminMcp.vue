@@ -534,6 +534,7 @@ const toolGroups = [
   { key: 'suggest', icon: 'merge-files', scopes: 'mcp:write + approvals:write' },
   { key: 'edit', icon: 'pen', scopes: 'mcp:write + pages:write' },
   { key: 'assets', icon: 'add-image', scopes: 'mcp:* + assets:*' },
+  { key: 'dataRooms', icon: 'lock', scopes: 'mcp:* + datarooms:*' },
   { key: 'destructive', icon: 'trash', scopes: 'mcp:write + pages:write' }
 ]
 

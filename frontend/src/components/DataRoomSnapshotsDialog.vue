@@ -27,10 +27,16 @@
                 <w-item-label caption>{{
                   userStore.formatDateTime(t, snapshot.createdAt)
                 }}</w-item-label>
+                <w-item-label v-if="isUpload" caption>{{
+                  filesize(snapshot.size, { standard: 'jedec' })
+                }}</w-item-label>
               </w-item-section>
             </w-item>
           </w-list>
-          <pre class="data-room-snapshot">{{ state.selected?.content }}</pre>
+          <div v-if="isUpload" class="text-body2 min-w-0 flex-1 opacity-70">
+            {{ t('dataRoom.snapshots.noPreview') }}
+          </div>
+          <pre v-else class="data-room-snapshot">{{ state.selected?.content }}</pre>
         </div>
       </w-card-section>
       <w-card-actions class="card-actions">
@@ -58,6 +64,8 @@
 import { onMounted, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { filesize } from 'filesize'
+
 import { useAttempt } from '@/composables/dataRoom'
 import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
 import { notify } from '@/composables/notify'
@@ -68,8 +76,9 @@ import { useDataRoomStore } from '@/stores/dataRoom'
 import { useUserStore } from '@/stores/user'
 
 /**
- * What a document said at some moments of the last day, and putting one of them back. The server makes
- * the change, in the document everybody has open.
+ * What a file was at some moments of the last day, and putting one of them back. The server makes the
+ * change, for everybody who has the file open. A document's are shown; an upload's, which may be
+ * anything, are told apart by when they were replaced and how large they were.
  */
 
 const props = defineProps({
@@ -89,6 +98,8 @@ const userStore = useUserStore()
 const { t } = useI18n()
 
 const attempt = useAttempt()
+
+const isUpload = props.file.kind === 'upload'
 
 const path = dataRoomStore.apiPath(`/files/${props.file.id}/snapshots`)
 
@@ -124,6 +135,11 @@ async function restore() {
   width: 220px;
   max-height: 50vh;
   overflow-y: auto;
+
+  // -> The grey of a caption cannot be read on the colour of the selected row
+  .bg-primary :deep(.w-item-label) {
+    color: inherit;
+  }
 }
 
 .data-room-snapshot {

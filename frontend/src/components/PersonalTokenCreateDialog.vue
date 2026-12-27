@@ -173,8 +173,11 @@ const props = defineProps({
   }
 })
 
-// -> Every category but `mcp`, which is drawn apart from them: it is not an area of its own
-const AREA_CATEGORIES = TOKEN_SCOPE_CATEGORIES.filter((cat) => cat.key !== 'mcp')
+// -> Every category but `mcp`, which is drawn apart from them: it is not an area of its own. Data rooms
+//    are reached by an assistant and nothing else, so without an MCP server there is nothing to grant
+const AREA_CATEGORIES = TOKEN_SCOPE_CATEGORIES.filter(
+  (cat) => cat.key !== 'mcp' && (cat.key !== 'datarooms' || props.mcp.isEnabled)
+)
 
 // EMITS
 

@@ -22,6 +22,7 @@ import {
   MAX_UPLOAD_TOKEN_MINUTES,
   MIN_PASS_PASSWORD_LENGTH,
   dataRoomNotFound,
+  isMarkdownName,
   uploadTokenInvalid
 } from '../models/dataRooms.ts'
 import { LIST_GROUPS_PERMISSIONS, LIST_USERS_PERMISSIONS } from '../models/groups.ts'
@@ -56,7 +57,7 @@ export function dataRoomRequester(req: FastifyRequest): DataRoomRequester {
     userId: requestUserId(req),
     actor: WIKI.models.groups.actorForRequest(req),
     guestIds: req.session?.dataRoomGuests ?? [],
-    isAutomation: Boolean(req.apiKey)
+    kind: req.apiKey ? 'key' : 'session'
   }
 }
 
@@ -200,6 +201,12 @@ const personSchema = {
       type: ['string', 'null'],
       description:
         'For a guest, the label of the link they came in with: their name is whatever they typed, and this is what a manager wrote.'
+    },
+    via: {
+      type: 'string',
+      enum: ['mcp'],
+      description:
+        'Present when an AI assistant did it for them, through the MCP server. Whether the interface marks it is the `showAiBadge` flag on the site payload.'
     }
   }
 }
@@ -385,7 +392,7 @@ async function routes(app: FastifyInstance) {
     async (req) => {
       const { siteId } = req.params
       const requester = dataRoomRequester(req)
-      return WIKI.models.dataRooms.isEnabled(siteId) && !requester.isAutomation
+      return WIKI.models.dataRooms.isEnabled(siteId) && requester.kind === 'session'
         ? WIKI.models.dataRooms.listFor(requester, siteId)
         : []
     }
@@ -478,6 +485,16 @@ async function routes(app: FastifyInstance) {
                 format: 'uuid',
                 description: 'The file to show somebody who enters without a link to another one.'
               },
+              allowAssistants: {
+                type: 'boolean',
+                description:
+                  'Whether AI assistants may act here, through the MCP server, for those who are in the data room.'
+              },
+              assistantsAvailable: {
+                type: 'boolean',
+                description:
+                  'Whether the wiki lets assistants reach data rooms at all. Without it, `allowAssistants` lets none in.'
+              },
               size: { type: 'integer', description: 'What its files take up, in bytes.' },
               maxSize: { type: 'integer' },
               files: { type: 'array', items: fileSchema }
@@ -493,11 +510,14 @@ async function routes(app: FastifyInstance) {
     }
   )
 
-  app.patch<{ Params: RoomParams; Body: { name?: string; expiresAt?: string | null } }>(
+  app.patch<{
+    Params: RoomParams
+    Body: { name?: string; expiresAt?: string | null; allowAssistants?: boolean }
+  }>(
     '/sites/:siteId/datarooms/:key',
     {
       schema: {
-        summary: 'Rename a data room or change when it expires',
+        summary: 'Change the name, expiry or settings of a data room',
         description: `For its managers.\n\n${NOT_A_MEMBER}`,
         tags: ['Data Rooms'],
         params: roomParams,
@@ -507,7 +527,12 @@ async function routes(app: FastifyInstance) {
           additionalProperties: false,
           properties: {
             name: { type: 'string', minLength: 1, maxLength: 120 },
-            expiresAt: expirySchema
+            expiresAt: expirySchema,
+            allowAssistants: {
+              type: 'boolean',
+              description:
+                'Let AI assistants act here through the MCP server, each as somebody who is in the data room and with that person’s role.'
+            }
           }
         },
         response: { 200: okSchema }
@@ -848,12 +873,15 @@ async function routes(app: FastifyInstance) {
     }
   )
 
-  app.post<{ Params: RoomParams; Body: { uploads: number | null; minutes: number } }>(
+  app.post<{
+    Params: RoomParams
+    Body: { uploads: number | null; minutes: number; overwrite: boolean }
+  }>(
     '/sites/:siteId/datarooms/:key/upload-tokens',
     {
       schema: {
         summary: 'Make a token to upload to a data room from a command line',
-        description: `For a file on a server. The answer holds the \`token\`, to be sent in the \`X-Upload-Token\` header of \`POST …/:key/upload\`. It is stored only as a hash and never shown again.\n\nThe token adds files as the caller and does nothing else. It stops working when it expires, once it has added as many files as it may, and as soon as the caller may not add files themselves any more. For whoever may edit the room’s files.\n\n${NOT_A_MEMBER}`,
+        description: `For a file on a server. The answer holds the \`token\`, to be sent in the \`X-Upload-Token\` header of \`POST …/:key/upload\`. It is stored only as a hash and never shown again.\n\nThe token adds files as the caller, or replaces them where \`overwrite\` says so, and does nothing else. It stops working when it expires, once it has added as many files as it may, and as soon as the caller may not add files themselves any more. For whoever may edit the room’s files.\n\n${NOT_A_MEMBER}`,
         tags: ['Data Rooms'],
         params: roomParams,
         body: {
@@ -867,6 +895,12 @@ async function routes(app: FastifyInstance) {
               minimum: 1,
               maximum: MAX_UPLOAD_TOKEN_MINUTES,
               description: 'How long it works for.'
+            },
+            overwrite: {
+              type: 'boolean',
+              default: false,
+              description:
+                'Whether a file of the same name is replaced, regardless of case. It keeps its ID, and what it said before can be restored for 24 hours. Otherwise the new one gets a number: `report-1.pdf`.'
             }
           }
         },
@@ -1199,8 +1233,8 @@ async function routes(app: FastifyInstance) {
     '/sites/:siteId/datarooms/:key/files/:fileId/snapshots',
     {
       schema: {
-        summary: 'List the recovery copies of a document',
-        description: `What a document said at some moments of the last 24 hours, the newest first. Nothing older is kept. For whoever may edit it. Somebody who came in with a link is shown none whose text was written before the link was made, even if the document still said it then.\n\n${NOT_A_MEMBER}`,
+        summary: 'List the recovery copies of a file',
+        description: `What a document said at some moments of the last 24 hours, and what an uploaded file was before each time it was replaced, the newest first. Nothing older is kept. For whoever may edit it. Somebody who came in with a link is shown none that was written before the link was made, even if the file was still that then.\n\n${NOT_A_MEMBER}`,
         tags: ['Data Rooms'],
         params: fileParams,
         response: {
@@ -1210,7 +1244,11 @@ async function routes(app: FastifyInstance) {
               type: 'object',
               properties: {
                 id: { type: 'string', format: 'uuid' },
-                content: { type: 'string' },
+                content: {
+                  type: ['string', 'null'],
+                  description: 'The text of a document. Null for an uploaded file.'
+                },
+                size: { type: 'integer', description: 'In bytes.' },
                 createdAt: { type: 'string', format: 'date-time' }
               }
             }
@@ -1228,8 +1266,8 @@ async function routes(app: FastifyInstance) {
     '/sites/:siteId/datarooms/:key/files/:fileId/snapshots',
     {
       schema: {
-        summary: 'Restore a document from a recovery copy',
-        description: `Changes the document for everybody who has it open. What it said becomes a recovery copy itself.\n\n${NOT_A_MEMBER}`,
+        summary: 'Restore a file from a recovery copy',
+        description: `Changes the file for everybody who has it open. What it was becomes a recovery copy itself.\n\n${NOT_A_MEMBER}`,
         tags: ['Data Rooms'],
         params: fileParams,
         body: {
@@ -1260,7 +1298,7 @@ async function routes(app: FastifyInstance) {
     {
       schema: {
         summary: 'Delete every recovery copy in a data room',
-        description: `For when something was written that should not have been. Copies are taken again as documents change. One of what a document said before the call can still appear for a few seconds, where the document was being edited on another instance, and is then deleted as well. For its managers.\n\n${NOT_A_MEMBER}`,
+        description: `For when something was written that should not have been. Copies are taken again as files change. One of what a document said before the call can still appear for a few seconds, where the document was being edited on another instance, and is then deleted as well. For its managers.\n\n${NOT_A_MEMBER}`,
         tags: ['Data Rooms'],
         params: roomParams,
         response: { 200: okSchema }
@@ -1522,7 +1560,7 @@ async function uploadRoutes(app: FastifyInstance) {
         throw dataRoomNotFound()
       }
       const { room, person } = await visit(req, 'write', requester)
-      const file = await WIKI.models.dataRooms.addFile(room, person, {
+      const { file } = await WIKI.models.dataRooms.addFile(room, person, {
         name,
         data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
       })
@@ -1615,14 +1653,14 @@ async function tokenUploadRoutes(app: FastifyInstance) {
       },
       schema: {
         summary: 'Add a file to a data room with an upload token',
-        description: `Takes a token from \`POST …/:key/upload-tokens\` or \`POST …/:key/file-requests\` and nothing else, a session included:\n\n\`\`\`sh\ncurl -H "X-Upload-Token: <token>" -F "file=@report.pdf" <address>\n\`\`\`\n\nOne file to a request, of at most ${Math.round(maxFileSize / 1024 / 1024)} MB. It is added as whoever made the token, or as the person the files were requested from, and otherwise as any upload is. A file that is refused does not count against what the token may add.\n\nAnswers with the size and the checksum of what was received, and not with the name it was given, which would tell whoever has the token what else is in the data room.\n\n404 \`dataRoomUploadTokenInvalid\` for a token that cannot be used, regardless of why. 413 \`dataRoomFull\` when the data room has no space left for the file.`,
+        description: `Takes a token from \`POST …/:key/upload-tokens\` or \`POST …/:key/file-requests\` and nothing else, a session included:\n\n\`\`\`sh\ncurl -H "X-Upload-Token: <token>" -F "file=@report.pdf" <address>\n\`\`\`\n\nOne file to a request, of at most ${Math.round(maxFileSize / 1024 / 1024)} MB. It is added as whoever made the token, or as the person the files were requested from, and otherwise as any upload is. With a token made to \`overwrite\`, it replaces the file of its name if there is one: a document only with a text of up to 1 MB. A file that is refused does not count against what the token may add.\n\nAnswers with the size and the checksum of what was received, and not with the name it was given, which would tell whoever has the token what else is in the data room. Nor whether it replaced one.\n\n404 \`dataRoomUploadTokenInvalid\` for a token that cannot be used, regardless of why. 413 \`dataRoomFull\` when the data room has no space left for the file.`,
         tags: ['Data Rooms'],
         consumes: ['multipart/form-data'],
         params: roomParams,
         headers: tokenHeaders,
         response: {
           200: {
-            description: 'The file was added',
+            description: 'The file is in the room',
             type: 'object',
             properties: {
               ok: { type: 'boolean' },
@@ -1643,9 +1681,14 @@ async function tokenUploadRoutes(app: FastifyInstance) {
       if (upload.data.length > maxFileSize) {
         return reply.payloadTooLarge('This file is larger than the wiki accepts.')
       }
-      const { room, person, token } = await visitWithToken(req)
+      const { room, person, token, countedAs } = await visitWithToken(req)
+      if (token.overwrite && isMarkdownName(upload.name)) {
+        // -> May go through a document that people have open, as a restore does
+        await limitDataRoomChanges(reply, room.id, countedAs, true)
+      }
       await WIKI.models.dataRooms.addFile(room, person, {
         ...upload,
+        overwrite: token.overwrite,
         uploadTokenId: token.id
       })
       return {

@@ -1,4 +1,3 @@
-import { Readable } from 'node:stream'
 import { normalizePagePath } from '../../helpers/common.ts'
 import { callApi } from '../inject.ts'
 import { mayOnPage } from '../context.ts'
@@ -19,13 +18,13 @@ import type { Asset } from '../../models/assets.ts'
  */
 
 /** The image types a model can be shown, which is what MCP image content is for. */
-const VIEWABLE_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+export const VIEWABLE_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 /** The largest image handed over as an image — base64 grows it by a third, inside a context window. */
-const MAX_IMAGE_BYTES = 1024 * 1024
+export const MAX_IMAGE_BYTES = 1024 * 1024
 
-/** The largest file `upload_asset` takes, decoded — kept well inside the endpoint's body limit. */
-const MAX_UPLOAD_BYTES = 3 * 1024 * 1024
+/** The largest file an upload tool takes, decoded — kept well inside the endpoint's body limit. */
+export const MAX_UPLOAD_BYTES = 3 * 1024 * 1024
 
 /** Types whose bytes are text a model can read as it is. */
 function isTextual(mimeType: string): boolean {
@@ -66,7 +65,11 @@ function assetFields(ctx: McpContext, asset: Asset) {
   }
 }
 
-async function bytesOf(body: Readable | Buffer, limit: number): Promise<Buffer | null> {
+/** What a body holds, or null once it is more than `limit`. */
+export async function bytesOf(
+  body: AsyncIterable<Buffer> | Buffer,
+  limit: number
+): Promise<Buffer | null> {
   if (Buffer.isBuffer(body)) {
     return body.length > limit ? null : body
   }
@@ -75,7 +78,7 @@ async function bytesOf(body: Readable | Buffer, limit: number): Promise<Buffer |
   for await (const chunk of body) {
     size += chunk.length
     if (size > limit) {
-      body.destroy()
+      // -> Leaving the loop closes a stream
       return null
     }
     chunks.push(chunk)
@@ -195,6 +198,14 @@ const getAsset: McpTool<{ id?: string; path?: string }> = {
   }
 }
 
+/** The bytes of a file sent to an upload tool, as `base64` or as `text`. */
+export function uploadedBytes({ base64, text }: { base64?: string; text?: string }): Buffer {
+  if ((base64 === undefined) === (text === undefined)) {
+    throw new ToolError('Send the file as either `base64` or `text`.')
+  }
+  return base64 !== undefined ? Buffer.from(base64, 'base64') : Buffer.from(text!, 'utf8')
+}
+
 const uploadAsset: McpTool<{
   folder?: string
   fileName: string
@@ -228,13 +239,7 @@ const uploadAsset: McpTool<{
     additionalProperties: false
   },
   async run(ctx, args) {
-    if ((args.base64 === undefined) === (args.text === undefined)) {
-      throw new ToolError('Send the file as either `base64` or `text`.')
-    }
-    const data =
-      args.base64 !== undefined
-        ? Buffer.from(args.base64, 'base64')
-        : Buffer.from(args.text!, 'utf8')
+    const data = uploadedBytes(args)
     if (data.length < 1) {
       throw new ToolError('The file is empty.')
     }

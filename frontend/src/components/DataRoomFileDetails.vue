@@ -2,7 +2,13 @@
   <dl class="data-room-details">
     <template v-for="row of rows" :key="row.label">
       <dt>{{ row.label }}</dt>
-      <dd :class="{ 'font-robotomono': row.mono }">{{ row.value }}</dd>
+      <dd :class="{ 'font-robotomono': row.mono }">
+        {{ row.value }}
+        <w-badge v-if="row.isAi && siteStore.showAiBadge" class="ml-1" color="purple" rounded>
+          {{ t('common.page.aiBadge') }}
+          <w-tooltip>{{ t('dataRoom.assistants.badgeHint') }}</w-tooltip>
+        </w-badge>
+      </dd>
     </template>
   </dl>
 </template>
@@ -15,6 +21,7 @@ import { filesize } from 'filesize'
 
 import { personName } from '@/helpers/dataRoomFiles'
 
+import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
 /** What there is to know about a file of a data room without opening it. */
@@ -26,6 +33,7 @@ const props = defineProps({
   }
 })
 
+const siteStore = useSiteStore()
 const userStore = useUserStore()
 
 const { t } = useI18n()
@@ -41,7 +49,8 @@ const rows = computed(() => {
       value: t('dataRoom.file.byAt', {
         name: personName(file.addedBy),
         date: userStore.formatDateTime(t, file.createdAt)
-      })
+      }),
+      isAi: file.addedBy.via === 'mcp'
     },
     ...(file.updatedAt === file.createdAt
       ? []
@@ -51,7 +60,8 @@ const rows = computed(() => {
             value: t('dataRoom.file.byAt', {
               name: personName(file.changedBy),
               date: userStore.formatDateTime(t, file.updatedAt)
-            })
+            }),
+            isAi: file.changedBy.via === 'mcp'
           }
         ]),
     // -> For telling whoever sent it, by some other way, that this is the file they meant

@@ -202,6 +202,9 @@ defaults:
         suggest: true
         edit: true
         assets: false
+        # Data rooms are off here AND in each room (`dataRooms.allowAssistants`, its managers'): what
+        # an assistant reads of a private room goes to whoever runs the assistant.
+        dataRooms: false
         destructive: false
       # The publish state of a page an agent creates: `published` or `draft`. Published, because a
       # draft is visible only to those who may edit it, so no reader -- and no other agent -- would

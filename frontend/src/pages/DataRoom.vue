@@ -99,7 +99,8 @@
           :file="file"
           :is-editing="isEditing"
           @reopen="reopen" />
-        <data-room-file-view v-else :key="file.id" :file="file" />
+        <!-- -> Its checksum too: an assistant can change the text of an upload that is open -->
+        <data-room-file-view v-else :key="`${file.id}:${file.sha256}`" :file="file" />
       </template>
       <div v-else class="page-placeholder">
         <w-icon

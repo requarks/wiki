@@ -35,6 +35,12 @@
             :label="t(`dataRoom.command.create`)"
             @click="create" />
         </div>
+        <w-checkbox
+          v-model="state.overwrite"
+          class="mt-3"
+          dense
+          :label="t(`dataRoom.command.overwrite`)" />
+        <div class="text-caption mt-1 opacity-70">{{ t('dataRoom.command.overwriteHint') }}</div>
       </w-card-section>
       <!-- -> Shown once: only a hash of the token in it is stored -->
       <w-card-section v-if="state.made" class="pt-0">
@@ -61,7 +67,15 @@
                   )
                 }}
               </div>
-              <div>{{ t('dataRoom.command.shownOnce') }}</div>
+              <div>
+                {{
+                  t(
+                    state.made.overwrite
+                      ? 'dataRoom.command.shownOnceOverwrite'
+                      : 'dataRoom.command.shownOnce'
+                  )
+                }}
+              </div>
             </div>
             <w-btn
               class="acrylic-btn flex-none"
@@ -101,7 +115,7 @@ import { useDataRoomStore } from '@/stores/dataRoom'
 import { useUserStore } from '@/stores/user'
 
 /**
- * Makes a `curl` command that adds a file to the open data room, for a file on a server that nobody
+ * Makes a `curl` command that adds a file to the open data room, or replaces the one of its name, for a file on a server that nobody
  * wants to download only to upload it again.
  */
 
@@ -133,7 +147,9 @@ const state = reactive({
   /** How many files, or null for any number. */
   uploads: 1,
   minutes: 60,
-  /** The command just made, as `{ command, uploads, expiresAt }`. Nothing shows it again. */
+  /** Whether a file replaces the one that has its name. */
+  overwrite: false,
+  /** The command just made, as `{ command, uploads, overwrite, expiresAt }`. Nothing shows it again. */
   made: null
 })
 
@@ -154,14 +170,19 @@ const lifetimes = computed(() => [
 
 function create() {
   return attempt(async () => {
-    const { uploads, minutes } = state
-    const { token, expiresAt } = await dataRoomStore.createUploadToken({ uploads, minutes })
+    const { uploads, minutes, overwrite } = state
+    const { token, expiresAt } = await dataRoomStore.createUploadToken({
+      uploads,
+      minutes,
+      overwrite
+    })
     const address = `${window.location.origin}/_api/${dataRoomStore.apiPath('/upload')}`
     state.made = {
       // -> Double quotes, which every shell takes, those of Windows included. The path goes last, where
       //    it is quickest to change
       command: `curl -H "X-Upload-Token: ${token}" "${address}" -F "file=@${FILE_PATH}"`,
       uploads,
+      overwrite,
       expiresAt
     }
   })

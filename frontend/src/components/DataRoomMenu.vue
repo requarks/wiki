@@ -21,6 +21,20 @@
           </w-item-section>
           <w-item-section>{{ t('dataRoom.menu.expiry') }}</w-item-section>
         </w-item>
+        <!-- -> Still there where the wiki lets no assistant in any more, to take back what was allowed -->
+        <w-item
+          v-if="dataRoomStore.assistantsAvailable || dataRoomStore.allowAssistants"
+          clickable
+          @click="toggleAssistants">
+          <w-item-section avatar class="!min-w-0 !pr-2">
+            <w-icon name="mdi:robot-excited-outline" class="text-blue-7" />
+          </w-item-section>
+          <w-item-section>{{
+            dataRoomStore.allowAssistants
+              ? t('dataRoom.assistants.block')
+              : t('dataRoom.assistants.allow')
+          }}</w-item-section>
+        </w-item>
         <w-item clickable @click="showActivity">
           <w-item-section avatar class="!min-w-0 !pr-2">
             <w-icon name="la:list-alt" class="text-blue-7" />
@@ -99,6 +113,26 @@ function rename() {
 
 function changeExpiry() {
   dialog({ component: DataRoomExpiryDialog })
+}
+
+/** Letting assistants in is asked about first, for what it means to the others. Keeping them out is not. */
+async function toggleAssistants() {
+  if (dataRoomStore.allowAssistants) {
+    if (await attempt(() => dataRoomStore.update({ allowAssistants: false }))) {
+      notify({ type: 'positive', message: t('dataRoom.assistants.blocked') })
+    }
+    return
+  }
+  confirm({
+    title: t('dataRoom.assistants.allow'),
+    message: t('dataRoom.assistants.allowHint'),
+    cancel: true,
+    okLabel: t('dataRoom.assistants.allowOk')
+  }).onOk(async () => {
+    if (await attempt(() => dataRoomStore.update({ allowAssistants: true }))) {
+      notify({ type: 'positive', message: t('dataRoom.assistants.allowed') })
+    }
+  })
 }
 
 function showActivity() {

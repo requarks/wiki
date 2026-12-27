@@ -299,7 +299,7 @@ built for the API as a whole rather than for MCP alone. What MCP takes from it a
   two things a system API key could not do; the first, judging a key against page rules as the guests
   group, was fixed separately in `81de1790` — a system key now reads by its own groups' rules.
 - **Scopes, per area, none / read / write.** `TOKEN_SCOPE_CATEGORIES` — `pages`, `assets`,
-  `comments`, `glossary`, `navigation`, `approvals`, `profile`, and `mcp` once this lands
+  `comments`, `glossary`, `navigation`, `approvals`, `datarooms`, `profile`, and `mcp` once this lands
   ([§4.2](#42-personal-access-tokens-are-the-credential)) — each at `read` or `write`, write
   including read, at most one per category, at least one in all. Chosen at creation and fixed for the
   token's life. A route opts in with `config.scope`; one that declares none is closed to every token.
@@ -521,6 +521,10 @@ Four things decide whether a call goes through, and they are asked in this order
 | `edit`        | `create_page`, `update_page`                                                  | `pages:write`      | `write:pages`, `write:tags` for tags                       | on      |
 | `assets`      | `list_assets`, `get_asset` — images as MCP image content, size-capped         | `assets:read`      | `read:assets`                                              | off     |
 |               | `upload_asset`                                                                | `assets:write`     | `write:assets`                                             |         |
+| `dataRooms`   | `list_data_rooms`, `get_data_room`, `get_data_room_file`                      | `datarooms:read`   | being in the room, and the room allowing assistants        | off     |
+|               | `upload_data_room_file`, `edit_data_room_file`                                | `datarooms:write`  | the same, as an editor or a manager                        |         |
+|               | `rename_data_room_file`, `delete_data_room_file`                              | `datarooms:write`  | the same                                                   |         |
+|               | `get_data_room_upload_command`: a one-time `curl` command for larger files    | `datarooms:write`  | the same                                                   |         |
 | `destructive` | `move_page`, `delete_page` (to the recycle bin), `delete_folder` (empty only) | `pages:write`      | `manage:pages`, `delete:pages`                             | off     |
 
 Every tool needs `mcp` at the same level as well as the scope in the table, so a read tool needs
@@ -543,6 +547,10 @@ one: `pages:write` reaches `edit` and `destructive` alike. That is why `destruct
 own and off by default — no token, however it was scoped, can move or delete a page through `/_mcp`
 until the administrator says so. `assets` is off for a different reason: binary content in a context
 window is expensive, and an upload is the one write that is not text a person can read in a diff.
+`dataRooms` is off because rooms are private, and what an assistant reads of one goes to whoever runs the
+assistant. Turning it on is not enough either: a manager of each room has to allow assistants there, and
+the token needs the `datarooms` scope, which exists for these tools alone. They call the model rather than
+the REST routes, which refuse every token. See [data-rooms.md §9.3](data-rooms.md#93-ai-assistants).
 
 Across every tool:
 

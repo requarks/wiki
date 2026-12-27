@@ -43,6 +43,9 @@ const NO_ROOM = {
   expiresAt: null,
   /** The file shown to whoever enters without a link to another one, or null. */
   startFileId: null,
+  /** Whether a manager lets AI assistants act here, and whether the wiki lets them into any room. */
+  allowAssistants: false,
+  assistantsAvailable: false,
   size: 0,
   maxSize: 0,
   files: []
@@ -96,7 +99,13 @@ export const useDataRoomStore = defineStore('dataRoom', {
     /** Whether anything in the room may be changed: a read-only site stops everybody, and says so. */
     canWrite: (state) => state.mayWrite && useSiteStore().effectiveMaintenance !== 'readonly',
     /** What a document is drawn from besides its text. Changes with the files, and with nothing else. */
-    filesRevision: (state) => state.files.map((file) => `${file.id}:${file.name}`).join('\n'),
+    filesRevision: (state) =>
+      state.files
+        .map((file) =>
+          // -> What a document says is not drawn in another, while an upload may be a picture in it
+          [file.id, file.name, file.kind === 'upload' ? file.sha256 : ''].join(':')
+        )
+        .join('\n'),
     /** Whether the room is in its last week. */
     expiresSoon: (state) =>
       Boolean(state.expiresAt) &&
@@ -155,6 +164,8 @@ export const useDataRoomStore = defineStore('dataRoom', {
         state.createdAt = room.createdAt
         state.expiresAt = room.expiresAt
         state.startFileId = room.startFileId
+        state.allowAssistants = room.allowAssistants
+        state.assistantsAvailable = room.assistantsAvailable
         state.size = room.size
         state.maxSize = room.maxSize
         state.files = room.files.toSorted((a, b) =>
@@ -231,9 +242,15 @@ export const useDataRoomStore = defineStore('dataRoom', {
     // Files
     // ----------------------------------------
 
-    /** Where a file's bytes are. */
+    /**
+     * Where a file's bytes are. An upload that is replaced gets another address, or a browser would go on
+     * showing the picture it has: by when it changed, since a checksum in a log says which file it is.
+     */
     contentUrl(file, params = {}) {
-      const query = new URLSearchParams(params).toString()
+      const query = new URLSearchParams({
+        ...params,
+        ...(file.kind === 'upload' ? { v: Date.parse(file.updatedAt) } : {})
+      }).toString()
       return `/_api/${this.apiPath(`/files/${file.id}/content`)}${query ? `?${query}` : ''}`
     },
     /** Where a file is opened in the room: what is copied as its link, and no secret in it. */
@@ -286,12 +303,12 @@ export const useDataRoomStore = defineStore('dataRoom', {
     },
     /**
      * Make a token that adds files to the room from a command line, as this visitor: as many as
-     * `uploads` says, or any number with null. Answers with it and when it expires; it cannot be read
-     * again.
+     * `uploads` says, or any number with null. With `overwrite`, a file replaces the one of its name.
+     * Answers with it and when it expires; it cannot be read again.
      */
-    createUploadToken({ uploads, minutes }) {
+    createUploadToken({ uploads, minutes, overwrite }) {
       return answered(
-        API_CLIENT.post(this.apiPath('/upload-tokens'), { json: { uploads, minutes } })
+        API_CLIENT.post(this.apiPath('/upload-tokens'), { json: { uploads, minutes, overwrite } })
       )
     },
     /** Request files from somebody outside. Answers as above, the token being what goes in their link. */

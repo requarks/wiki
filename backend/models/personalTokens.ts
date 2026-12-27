@@ -25,6 +25,10 @@ import type { JwtClaims } from '../helpers/jwt.ts'
  * and every tool on `/_mcp` requires it on top of its own category (`controllers/mcp.ts`). Without it
  * a token is refused there outright; at `read` an agent holding the token may only call read-only
  * tools, whatever the token's other scopes allow — the one switch that keeps an agent read-only.
+ *
+ * `datarooms` is an area only those tools reach: no `/_api` route declares it either, since a data
+ * room refuses every key and token there. A category of its own, so that no token made before data
+ * rooms could be reached, or for the wiki's pages and files, turns out to open one.
  */
 export const TOKEN_SCOPE_CATEGORIES = [
   'pages',
@@ -33,6 +37,7 @@ export const TOKEN_SCOPE_CATEGORIES = [
   'glossary',
   'navigation',
   'approvals',
+  'datarooms',
   'profile',
   'mcp'
 ] as const

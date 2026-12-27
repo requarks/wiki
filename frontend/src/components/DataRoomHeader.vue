@@ -29,6 +29,17 @@
           <w-icon name="la:lock" size="16px" />
           <span v-if="isAtLeast600">{{ t('dataRoom.title') }}</span>
         </div>
+        <!-- -> For everybody in the room and not only its managers: what they put here may be read by one -->
+        <span
+          v-if="isOpen && dataRoomStore.allowAssistants && dataRoomStore.assistantsAvailable"
+          class="inline-flex shrink-0 align-middle"
+          data-tooltip-anchor
+          role="img"
+          tabindex="0"
+          :aria-label="t(`dataRoom.assistants.notice`)">
+          <w-icon name="mdi:robot-excited-outline" size="20px" />
+          <w-tooltip>{{ t('dataRoom.assistants.notice') }}</w-tooltip>
+        </span>
       </div>
       <h1 v-if="isOpen" class="data-room-header-name truncate">{{ dataRoomStore.name }}</h1>
       <div class="data-room-header-side is-end">

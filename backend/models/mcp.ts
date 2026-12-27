@@ -20,6 +20,7 @@ export const MCP_TOOL_GROUPS = [
   'suggest',
   'edit',
   'assets',
+  'dataRooms',
   'destructive'
 ] as const
 export type McpToolGroup = (typeof MCP_TOOL_GROUPS)[number]

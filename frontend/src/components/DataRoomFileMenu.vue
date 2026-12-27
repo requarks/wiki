@@ -21,7 +21,7 @@
       </w-item>
       <template v-if="dataRoomStore.canWrite">
         <w-separator class="my-1" />
-        <w-item v-if="props.file.kind === `document`" clickable @click="showSnapshots">
+        <w-item clickable @click="showSnapshots">
           <w-item-section avatar class="!min-w-0 !pr-2">
             <w-icon name="la:history" class="text-blue-7" />
           </w-item-section>

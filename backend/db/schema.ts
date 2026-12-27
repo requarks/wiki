@@ -1293,6 +1293,11 @@ export const dataRooms = pgTable(
     expiresAt: timestamp(),
     /** The file somebody entering without a link to another one is shown. A document or an HTML file. */
     startFileId: uuid().references((): AnyPgColumn => dataRoomFiles.id, { onDelete: 'set null' }),
+    /**
+     * Whether an AI assistant may act in the room for somebody who is in it, through the MCP server.
+     * Off until a manager turns it on: what an assistant reads goes to whoever runs it.
+     */
+    allowAssistants: boolean().notNull().default(false),
     /** The days-before-expiry notice its managers were last sent, null once the expiry is moved. */
     expiryNoticeDays: integer(),
     createdAt: timestamp().notNull().defaultNow(),
@@ -1417,6 +1422,10 @@ export const dataRoomUploadTokens = pgTable(
     secretHash: varchar({ length: 128 }).notNull(),
     /** How many more files it adds, or null for any number. The row goes with the last one. */
     uploadsLeft: integer(),
+    /** Whether a file of the name it is sent replaces the one there. A command's alone, never a request's. */
+    overwrite: boolean().notNull().default(false),
+    /** `mcp` for a command an assistant made, which works while the room lets assistants in. */
+    via: varchar({ length: 16 }),
     expiresAt: timestamp().notNull(),
     createdAt: timestamp().notNull().defaultNow()
   },
@@ -1449,6 +1458,8 @@ export const dataRoomFiles = pgTable(
     size: bigint({ mode: 'number' }).notNull().default(0),
     /** Sealed. */
     state: bytea(),
+    /** Which of the chunks are an upload's bytes now. Null for a document. */
+    contentId: uuid(),
     /** Sealed. An upload's SHA-256, sealed because it would otherwise confirm a file by its hash. */
     digest: bytea(),
     /**
@@ -1467,21 +1478,34 @@ export const dataRoomFiles = pgTable(
 /**
  * An upload's bytes, 1 MiB to a row, each sealed by itself: an encrypted file cannot be read from the
  * middle otherwise, which is what seeking in a video needs.
+ *
+ * Never changed once written. Replacing an upload writes other rows under another `contentId`, so that
+ * somebody reading it meanwhile gets all of the one or all of the other.
  */
 export const dataRoomFileChunks = pgTable(
   'dataRoomFileChunks',
   {
+    contentId: uuid().notNull(),
+    index: integer().notNull(),
     fileId: uuid()
       .notNull()
       .references(() => dataRoomFiles.id, { onDelete: 'cascade' }),
-    index: integer().notNull(),
+    /** The recovery copy these are the bytes of, and go with. Null while they are the file's own. */
+    snapshotId: uuid().references(() => dataRoomSnapshots.id, { onDelete: 'cascade' }),
     /** Sealed. */
     data: bytea().notNull()
   },
-  (table) => [primaryKey({ columns: [table.fileId, table.index] })]
+  (table) => [
+    primaryKey({ columns: [table.contentId, table.index] }),
+    index('dataRoomFileChunks_fileId_idx').on(table.fileId),
+    index('dataRoomFileChunks_snapshotId_idx').on(table.snapshotId)
+  ]
 )
 
-/** Recovery copies of a document, kept for a day. Not a history: see `dataRooms.persistDocument`. */
+/**
+ * Recovery copies of a file, kept for a day. Not a history: see `dataRooms.persistDocument`. A
+ * document's is its text, in `content`; an upload's is the chunks it had, by their `contentId`.
+ */
 export const dataRoomSnapshots = pgTable(
   'dataRoomSnapshots',
   {
@@ -1489,15 +1513,24 @@ export const dataRoomSnapshots = pgTable(
     fileId: uuid()
       .notNull()
       .references(() => dataRoomFiles.id, { onDelete: 'cascade' }),
-    /** Sealed. The document's markdown. */
-    content: bytea().notNull(),
-    /** When the document came to say this, which is before the copy was made: see `listSnapshots`. */
+    /** Sealed. A document's markdown. */
+    content: bytea(),
+    contentId: uuid(),
+    /** An upload's, in bytes. */
+    size: bigint({ mode: 'number' }),
+    /** Sealed, as it was in the file's own row. An upload's SHA-256. */
+    digest: bytea(),
+    /** When the file came to be this, which is before the copy was made: see `listSnapshots`. */
     writtenAt: timestamp().notNull(),
     createdAt: timestamp().notNull().defaultNow()
   },
   (table) => [
     index('dataRoomSnapshots_fileId_createdAt_idx').on(table.fileId, table.createdAt),
-    index('dataRoomSnapshots_createdAt_idx').on(table.createdAt)
+    index('dataRoomSnapshots_createdAt_idx').on(table.createdAt),
+    check(
+      'dataRoomSnapshots_content_check',
+      sql`num_nonnulls(${table.content}, ${table.contentId}) = 1 and num_nonnulls(${table.contentId}, ${table.size}, ${table.digest}) in (0, 3)`
+    )
   ]
 )
 
