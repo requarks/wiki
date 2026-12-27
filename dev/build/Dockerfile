@@ -9,7 +9,6 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get update && apt-get install -qy --no-in
     git \
     gnupg \
     openssh-client \
-    pandoc \
     tini \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /wiki && \

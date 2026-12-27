@@ -109,11 +109,11 @@ async function moduleExists(specifier: string): Promise<boolean> {
 /**
  * Extensions model
  *
- * Optional third-party tooling that unlocks extra functionality — a Git binary, Pandoc, Sharp,
+ * Optional third-party tooling that unlocks extra functionality — a Git binary, Sharp,
  * Puppeteer. Each lives in `modules/extensions/<key>/definition.yml`, which declares how to detect it,
  * what it is compatible with, and whether it can be installed from here.
  *
- * The `command` ones cannot be installed from here: a Git or Pandoc binary comes from the system
+ * The `command` ones cannot be installed from here: a Git binary comes from the system
  * package manager, and the admin area links out to the instructions instead. An extension detected as
  * a `module` is an npm package, which `install()` can fetch — Sharp to replace a native binary that
  * is missing or does not match the platform, Puppeteer because it is deliberately not shipped and has

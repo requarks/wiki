@@ -20,7 +20,6 @@ RUN apt-get update && apt-get install -qy \
     gnupg2 \
     nano \
     netcat-openbsd \
-    pandoc \
     unzip \
     wget
 
