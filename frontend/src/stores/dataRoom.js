@@ -284,6 +284,22 @@ export const useDataRoomStore = defineStore('dataRoom', {
         await this.upload(file).catch(() => {})
       }
     },
+    /**
+     * Make a token that adds files to the room from a command line, as this visitor: as many as
+     * `uploads` says, or any number with null. Answers with it and when it expires; it cannot be read
+     * again.
+     */
+    createUploadToken({ uploads, minutes }) {
+      return answered(
+        API_CLIENT.post(this.apiPath('/upload-tokens'), { json: { uploads, minutes } })
+      )
+    },
+    /** Request files from somebody outside. Answers as above, the token being what goes in their link. */
+    createFileRequest({ name, uploads, minutes }) {
+      return answered(
+        API_CLIENT.post(this.apiPath('/file-requests'), { json: { name, uploads, minutes } })
+      )
+    },
     dismissUpload(id) {
       this.uploads = this.uploads.filter((upload) => upload.id !== id)
     },

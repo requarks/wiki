@@ -35,6 +35,7 @@ import {
   dataRoomMembers as membersTable,
   dataRoomPasses as passesTable,
   dataRoomSnapshots as snapshotsTable,
+  dataRoomUploadTokens as uploadTokensTable,
   dataRooms as roomsTable,
   groups as groupsTable,
   settings as settingsTable,
@@ -79,9 +80,16 @@ const MAX_DOCUMENT_BYTES = 1024 * 1024
  */
 export const MAX_DOCUMENT_STATE_BYTES = 5 * 1024 * 1024
 
-const MAX_FILES = 1000
+export const MAX_FILES = 1000
 const MAX_MEMBERS = 200
 const MAX_PASSES = 100
+
+/** How many upload tokens of a room may stand at a time, commands and requests for files together. */
+const MAX_UPLOAD_TOKENS = 100
+
+/** The longest a command works for, and a request, which waits on somebody else. */
+export const MAX_UPLOAD_TOKEN_MINUTES = 24 * 60
+export const MAX_FILE_REQUEST_MINUTES = 30 * 24 * 60
 
 /**
  * How many people may be in a room by one link at a time. Whoever holds a link comes in as somebody new
@@ -209,6 +217,18 @@ export interface DataRoomMember {
   role: DataRoomRole
 }
 
+/** An upload token that still works, as `dataRooms.findUploadToken` reads it. */
+export interface DataRoomUploadToken {
+  id: string
+  /** How many more files it adds, or null for any number. */
+  uploadsLeft: number | null
+  expiresAt: Date
+  /** Whoever made it, as `dataRooms.rightsFor` asks about them. */
+  maker: DataRoomRequester
+  /** Who a request for files was made to, or null for a command, which adds files as its maker. */
+  recipient: DataRoomPerson | null
+}
+
 export const DATA_ROOM_ACTIVITY = [
   'create',
   'open',
@@ -224,6 +244,9 @@ export const DATA_ROOM_ACTIVITY = [
   'share',
   'addPass',
   'revokePass',
+  'addUploadToken',
+  'addFileRequest',
+  'revokeFileRequest',
   'renameRoom',
   'changeExpiry'
 ] as const
@@ -234,6 +257,18 @@ export function dataRoomNotFound(): CustomError {
   return new CustomError(
     'dataRoomNotFound',
     'This data room does not exist, or you do not have access.',
+    404
+  )
+}
+
+/**
+ * The one answer for an upload token that cannot be used, regardless of the reason: never made, used up,
+ * expired, the room gone, or its maker out of it.
+ */
+export function uploadTokenInvalid(): CustomError {
+  return new CustomError(
+    'dataRoomUploadTokenInvalid',
+    'This upload link or command does not work, or no longer does. A new one has to be made in the data room.',
     404
   )
 }
@@ -393,6 +428,7 @@ const contextOf = {
   roomName: (id: string) => `dataRooms|${id}|name`,
   passLabel: (id: string) => `dataRoomPasses|${id}|label`,
   guestName: (id: string) => `dataRoomGuests|${id}|name`,
+  uploadTokenName: (id: string) => `dataRoomUploadTokens|${id}|name`,
   file: (id: string, column: 'name' | 'state' | 'digest' | 'addedBy' | 'changedBy') =>
     `dataRoomFiles|${id}|${column}`,
   chunk: (fileId: string, index: number) => `dataRoomFileChunks|${fileId}|${index}|data`,
@@ -1338,6 +1374,189 @@ class DataRooms {
   }
 
   // ----------------------------------------
+  // Uploading without being in the room
+  // ----------------------------------------
+
+  /**
+   * Make a token that adds files to the room: for a command line, as whoever is making it, or as a
+   * request for files, as the external person it names.
+   *
+   * @param options.recipient Who files are requested from. Absent for a command
+   * @param options.uploads How many files it adds, or null for any number
+   * @returns The token, which is stored only as a hash and so is never seen again
+   */
+  async createUploadToken(
+    room: DataRoomRow,
+    person: DataRoomPerson,
+    requester: DataRoomRequester,
+    rights: DataRoomRights,
+    { recipient, uploads, minutes }: { recipient?: string; uploads: number | null; minutes: number }
+  ): Promise<{ token: string; expiresAt: string }> {
+    const name = recipient === undefined ? null : cleanText(recipient, 80)
+    if (name === '') {
+      throw new CustomError('dataRoomRecipientName', 'Say who the files are requested from.')
+    }
+    const id = randomUUID()
+    const key = this.roomKey(room)
+    const token = randomBytes(32).toString('base64url')
+    const now = Date.now()
+    const expiresAt = new Date(now + minutes * 60 * 1000)
+    await WIKI.db.transaction(async (trx) => {
+      await this.lock(trx, room.id)
+      await trx
+        .delete(uploadTokensTable)
+        .where(
+          and(
+            eq(uploadTokensTable.roomId, room.id),
+            lte(uploadTokensTable.expiresAt, new Date(now))
+          )
+        )
+      if (
+        (await trx.$count(uploadTokensTable, eq(uploadTokensTable.roomId, room.id))) >=
+        MAX_UPLOAD_TOKENS
+      ) {
+        throw new CustomError(
+          'dataRoomTooManyUploadTokens',
+          `A data room can have ${MAX_UPLOAD_TOKENS} upload commands and file requests at a time. Try again once some have expired.`
+        )
+      }
+      await trx.insert(uploadTokensTable).values({
+        id,
+        roomId: room.id,
+        name: name === null ? null : sealBlob(key, name, contextOf.uploadTokenName(id)),
+        userId: requester.userId,
+        guestId: rights.guestId,
+        secretHash: linkSecretHash(token),
+        uploadsLeft: uploads,
+        expiresAt
+      })
+      await this.log(
+        room,
+        key,
+        person,
+        name === null ? 'addUploadToken' : 'addFileRequest',
+        name === null ? {} : { label: name },
+        trx
+      )
+    })
+    return { token, expiresAt: expiresAt.toISOString() }
+  }
+
+  /**
+   * An upload token by its secret, or null for one that cannot be used. It gives nothing by itself: the
+   * account and groups of whoever made it are read as they are now, for {@link rightsFor} to be asked
+   * about, so that nothing made by somebody disabled or taken out of the room works any more.
+   */
+  async findUploadToken(room: DataRoomRow, token: string): Promise<DataRoomUploadToken | null> {
+    const [row] = await WIKI.db
+      .select({
+        id: uploadTokensTable.id,
+        name: uploadTokensTable.name,
+        uploadsLeft: uploadTokensTable.uploadsLeft,
+        expiresAt: uploadTokensTable.expiresAt,
+        userId: uploadTokensTable.userId,
+        guestId: uploadTokensTable.guestId,
+        isActive: usersTable.isActive
+      })
+      .from(uploadTokensTable)
+      .leftJoin(usersTable, eq(usersTable.id, uploadTokensTable.userId))
+      .where(
+        and(
+          eq(uploadTokensTable.roomId, room.id),
+          eq(uploadTokensTable.secretHash, linkSecretHash(token)),
+          gt(uploadTokensTable.expiresAt, new Date())
+        )
+      )
+    if (!row || (row.userId && !row.isActive)) {
+      return null
+    }
+    return {
+      id: row.id,
+      uploadsLeft: row.uploadsLeft,
+      expiresAt: row.expiresAt,
+      // -> The name is what somebody in the room wrote, and so needs no label to vouch for it
+      recipient: row.name
+        ? {
+            kind: 'guest',
+            id: row.id,
+            name: openBlob(
+              this.roomKey(room),
+              row.name,
+              contextOf.uploadTokenName(row.id)
+            ).toString('utf8'),
+            label: null
+          }
+        : null,
+      maker: {
+        userId: row.userId,
+        actor: row.userId
+          ? await WIKI.models.groups.actorForUser(row.userId)
+          : WIKI.models.groups.actorForPublic(),
+        guestIds: row.guestId ? [row.guestId] : [],
+        isAutomation: false
+      }
+    }
+  }
+
+  /** The requests for files somebody may see and revoke: a manager all of them, others their own. */
+  private fileRequestsOf(room: DataRoomRow, requester: DataRoomRequester, rights: DataRoomRights) {
+    return and(
+      eq(uploadTokensTable.roomId, room.id),
+      isNotNull(uploadTokensTable.name),
+      rights.manage
+        ? undefined
+        : or(
+            requester.userId ? eq(uploadTokensTable.userId, requester.userId) : undefined,
+            rights.guestId ? eq(uploadTokensTable.guestId, rights.guestId) : undefined
+          )
+    )
+  }
+
+  /** The requests for files that still stand, the newest first. Never with what is in their link. */
+  async listFileRequests(room: DataRoomRow, requester: DataRoomRequester, rights: DataRoomRights) {
+    const key = this.roomKey(room)
+    const rows = await WIKI.db
+      .select()
+      .from(uploadTokensTable)
+      .where(
+        and(
+          this.fileRequestsOf(room, requester, rights),
+          gt(uploadTokensTable.expiresAt, new Date())
+        )
+      )
+      .orderBy(desc(uploadTokensTable.createdAt))
+    return rows.map((row) => ({
+      id: row.id,
+      name: openBlob(key, row.name!, contextOf.uploadTokenName(row.id)).toString('utf8'),
+      uploadsLeft: row.uploadsLeft,
+      expiresAt: row.expiresAt.toISOString(),
+      createdAt: row.createdAt.toISOString()
+    }))
+  }
+
+  /** Revoke a request for files. What was sent with it stays in the room. */
+  async deleteFileRequest(
+    room: DataRoomRow,
+    person: DataRoomPerson,
+    requester: DataRoomRequester,
+    rights: DataRoomRights,
+    requestId: string
+  ): Promise<boolean> {
+    const [row] = await WIKI.db
+      .delete(uploadTokensTable)
+      .where(and(this.fileRequestsOf(room, requester, rights), eq(uploadTokensTable.id, requestId)))
+      .returning()
+    if (!row) {
+      return false
+    }
+    const key = this.roomKey(room)
+    await this.log(room, key, person, 'revokeFileRequest', {
+      label: openBlob(key, row.name!, contextOf.uploadTokenName(row.id)).toString('utf8')
+    })
+    return true
+  }
+
+  // ----------------------------------------
   // Files
   // ----------------------------------------
 
@@ -1417,11 +1636,15 @@ class DataRooms {
    *
    * The room's size and the names in it are checked under its row lock, so that two uploads arriving
    * together can neither pass the limit nor take the same name.
+   *
+   * @param options.uploadTokenId The upload token it is added with, if it is. Counted with the file or
+   *   not at all: uploads arriving together cannot go past what the token allows, and one that is
+   *   refused does not count.
    */
   async addFile(
     room: DataRoomRow,
     person: DataRoomPerson,
-    { name, data }: { name: string; data: Buffer }
+    { name, data, uploadTokenId }: { name: string; data: Buffer; uploadTokenId?: string }
   ): Promise<DataRoomFile> {
     const cleanName = cleanFileName(name)
     if (!cleanName) {
@@ -1435,6 +1658,20 @@ class DataRooms {
 
     const file = await WIKI.db.transaction(async (trx) => {
       await this.lock(trx, room.id)
+      if (uploadTokenId) {
+        const [token] = await trx
+          .update(uploadTokensTable)
+          // -> Null, for any number, stays null
+          .set({ uploadsLeft: sql`${uploadTokensTable.uploadsLeft} - 1` })
+          .where(eq(uploadTokensTable.id, uploadTokenId))
+          .returning({ uploadsLeft: uploadTokensTable.uploadsLeft })
+        if (!token) {
+          throw uploadTokenInvalid()
+        }
+        if (token.uploadsLeft === 0) {
+          await trx.delete(uploadTokensTable).where(eq(uploadTokensTable.id, uploadTokenId))
+        }
+      }
       const existing = await trx
         .select({ id: filesTable.id, name: filesTable.name, size: filesTable.size })
         .from(filesTable)
@@ -2313,7 +2550,7 @@ class DataRooms {
   }
 
   /**
-   * Delete what has run out: expired rooms, and snapshots older than a day. Hourly, from
+   * Delete what has run out: expired rooms and upload tokens, and snapshots older than a day. Hourly, from
    * `tasks/simple/purge-expired-data-rooms.ts`, on every site and regardless of whether data rooms are
    * still switched on there. Needs no key.
    *
@@ -2321,6 +2558,7 @@ class DataRooms {
    */
   async purgeExpired(): Promise<number> {
     await WIKI.db.delete(snapshotsTable).where(lt(snapshotsTable.createdAt, this.snapshotCutoff()))
+    await WIKI.db.delete(uploadTokensTable).where(lte(uploadTokensTable.expiresAt, new Date()))
     const rooms = await WIKI.db
       .select({ id: roomsTable.id })
       .from(roomsTable)

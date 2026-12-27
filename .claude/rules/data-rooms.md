@@ -5,6 +5,7 @@ paths:
   - "backend/core/dataRoomKeys.ts"
   - "backend/core/collab.ts"
   - "backend/controllers/collab.ts"
+  - "backend/helpers/multipart.ts"
   - "backend/helpers/sealedBlob.ts"
   - "backend/cli/commands/dataRooms.ts"
   - "backend/tasks/simple/purge-expired-data-rooms.ts"
@@ -52,6 +53,18 @@ limit.
   password opens a room by itself. `enter` checks the secret first and answers 404 when it is wrong, so
   only somebody who has the link is told that there is a password (`dataRoomPasswordRequired`). The count
   of tries is kept per link (`limitDataRoomPasswords`), so nobody else can lock it.
+- **An upload token adds files and nothing else** (`dataRoomUploadTokens`): the `curl` command of **New /
+  Upload**, and a **request for files**, which has a `name`. It is not a way in: it only says who made it,
+  and `rightsFor` is asked about them as they are now, on every use and again once the body is in
+  (`visitWithToken`). It always expires. It goes in the `X-Upload-Token` header, never in the address, and
+  the file's name in the form `curl -F` makes. What it may still add (`uploadsLeft`) is counted in the
+  transaction that adds the file, so a refused upload does not count. One answer for every token that cannot be used (`uploadTokenInvalid`), and the answer to an
+  upload does not say what the file was named: a name that had to be changed gives away another file.
+- **Whoever answers a request for files is told nothing of the room**, its name included: only whom the
+  request was made to and what may still be sent (`GET …/upload`). `pages/DataRoomUpload.vue` goes by the
+  secret alone and stays clear of `stores/dataRoom.js`. Files are added as a guest with the request's name,
+  and its uploads are counted against the request, not against whoever made it. Its secret
+  (`uploadSecret`) and a pass's (`pendingSecret`) are never tried for one another.
 - **What somebody wrote or named is encrypted wherever it is stored**: room, file, pass and guest names,
   documents, uploads, snapshots and the activity log (`helpers/sealedBlob.ts`, bound to the row by
   `contextOf`). A new column that says something about the content is a `bytea` sealed the same way.
@@ -118,8 +131,8 @@ notices, and one per open document, which stores itself.
 
 - **Entering and leaving a room is a full page load** (the guard in `App.vue`, by `isDataRoomPath`), since
   a document keeps the policy and the scripts it was loaded with. Don't add an in-app route into one.
-- `isDataRoomPath` / `isDataRoomUrl` reserve a shape, `/p/` and exactly 32 letters and digits, and not the
-  folder: anything else under `/p/` is a page.
+- `isDataRoomPath` / `isDataRoomUrl` reserve a shape, `/p/` and exactly 32 letters and digits, with a file's
+  id or `upload` after it or not, and not the folder: anything else under `/p/` is a page.
 - `stores/dataRoomAccess.js` is what the rest of the wiki asks (is it on, may I create); `stores/dataRoom.js`
   is the open room. They are apart so that the main bundle does not carry the collaboration code.
 - **`composables/markdownSource.js` is what tells a page, a live note and a room's document apart** in

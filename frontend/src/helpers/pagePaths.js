@@ -205,7 +205,7 @@ const RESERVED_ROOT = new Set(['favicon.ico', 'robots.txt', 'sitemap.xml', 'logi
 
 /**
  * Whether a URL is a data room's: `/p/` and a key of exactly 32 letters and digits, with one of its
- * files after it or not. A shape rather than a reserved segment, so that a site with pages under `p`
+ * files after it, `upload` for the page somebody outside adds files on, or neither. A shape rather than a reserved segment, so that a site with pages under `p`
  * keeps every one of them. Mirrors `isDataRoomUrl` in the backend's `helpers/common.ts`, and the route
  * in `router/routes.js` matches exactly what this does, case included: an address the router took for
  * a room and the server did not would open one in a document served as a page.
@@ -216,7 +216,7 @@ const RESERVED_ROOT = new Set(['favicon.ico', 'robots.txt', 'sitemap.xml', 'logi
  * in `App.vue`.
  */
 export function isDataRoomPath(urlPath) {
-  return /^\/p\/[A-Za-z0-9]{32}(?:\/[0-9a-f-]{36})?\/?$/.test(urlPath)
+  return /^\/p\/[A-Za-z0-9]{32}(?:\/(?:[0-9a-f-]{36}|upload))?\/?$/.test(urlPath)
 }
 
 /**

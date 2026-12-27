@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 
 import { describeInstanceKey } from '../core/dataRoomKeys.ts'
 import { parseRange } from '../controllers/files.ts'
 import { audit } from '../helpers/audit.ts'
 import { CustomError, attachmentDisposition } from '../helpers/common.ts'
+import { singleFileOf } from '../helpers/multipart.ts'
 import {
   limitAuthAttempts,
   limitDataRoomPasswords,
@@ -15,8 +17,12 @@ import {
   DATA_ROOM_ACTIVITY,
   DATA_ROOM_KEY_PATTERN,
   DATA_ROOM_ROLES,
+  MAX_FILES,
+  MAX_FILE_REQUEST_MINUTES,
+  MAX_UPLOAD_TOKEN_MINUTES,
   MIN_PASS_PASSWORD_LENGTH,
-  dataRoomNotFound
+  dataRoomNotFound,
+  uploadTokenInvalid
 } from '../models/dataRooms.ts'
 import { LIST_GROUPS_PERMISSIONS, LIST_USERS_PERMISSIONS } from '../models/groups.ts'
 
@@ -26,7 +32,8 @@ import type {
   DataRoomPerson,
   DataRoomRequester,
   DataRoomRights,
-  DataRoomRow
+  DataRoomRow,
+  DataRoomUploadToken
 } from '../models/dataRooms.ts'
 
 /** Somebody in a room: the room, and what they may do there. */
@@ -94,6 +101,39 @@ async function visit(
   }
   const person = await WIKI.models.dataRooms.personFor(room, requester, rights)
   return { room, requester, rights, person }
+}
+
+/**
+ * The room an upload token is for, and who files are added as with it. Throws the one answer for a
+ * token that cannot be used (`uploadTokenInvalid`), regardless of what is wrong with it.
+ *
+ * What it may do is what whoever made it may do now. A request for files adds them as the external
+ * person it was made to, and is counted by itself: whoever has that link must not be able to use up
+ * the changes of whoever sent it.
+ */
+async function visitWithToken(req: FastifyRequest): Promise<{
+  room: DataRoomRow
+  token: DataRoomUploadToken
+  rights: DataRoomRights
+  person: DataRoomPerson
+  countedAs: string
+}> {
+  const { siteId, key } = req.params as { siteId: string; key: string }
+  const header = req.headers['x-upload-token']
+  const room = await WIKI.models.dataRooms.getByKey(String(siteId), String(key))
+  const token =
+    room && typeof header === 'string'
+      ? await WIKI.models.dataRooms.findUploadToken(room, header)
+      : null
+  const rights = token ? await WIKI.models.dataRooms.rightsFor(room!, token.maker) : null
+  if (!room || !token || !rights?.write) {
+    throw uploadTokenInvalid()
+  }
+  if (token.recipient) {
+    return { room, token, rights, person: token.recipient, countedAs: token.id }
+  }
+  const person = await WIKI.models.dataRooms.personFor(room, token.maker, rights)
+  return { room, token, rights, person, countedAs: rights.passId ?? person.id }
 }
 
 /**
@@ -192,6 +232,17 @@ const expirySchema = {
   format: 'date-time',
   description:
     'When the data room is deleted, no further than the site’s `maxLifetimeDays` from now. Null for never, where the site allows it.'
+}
+
+const uploadsSchema = {
+  type: ['integer', 'null'],
+  minimum: 1,
+  maximum: MAX_FILES,
+  description: 'How many files it adds. Null for any number, until it expires.'
+}
+const uploadsLeftSchema = {
+  type: ['integer', 'null'],
+  description: 'How many more files it adds. Null for any number.'
 }
 
 const okSchema = { type: 'object', properties: { ok: { type: 'boolean' } } }
@@ -797,6 +848,175 @@ async function routes(app: FastifyInstance) {
     }
   )
 
+  app.post<{ Params: RoomParams; Body: { uploads: number | null; minutes: number } }>(
+    '/sites/:siteId/datarooms/:key/upload-tokens',
+    {
+      schema: {
+        summary: 'Make a token to upload to a data room from a command line',
+        description: `For a file on a server. The answer holds the \`token\`, to be sent in the \`X-Upload-Token\` header of \`POST …/:key/upload\`. It is stored only as a hash and never shown again.\n\nThe token adds files as the caller and does nothing else. It stops working when it expires, once it has added as many files as it may, and as soon as the caller may not add files themselves any more. For whoever may edit the room’s files.\n\n${NOT_A_MEMBER}`,
+        tags: ['Data Rooms'],
+        params: roomParams,
+        body: {
+          type: 'object',
+          required: ['uploads', 'minutes'],
+          additionalProperties: false,
+          properties: {
+            uploads: uploadsSchema,
+            minutes: {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_UPLOAD_TOKEN_MINUTES,
+              description: 'How long it works for.'
+            }
+          }
+        },
+        response: {
+          200: {
+            description: 'The token was made',
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              token: { type: 'string' },
+              expiresAt: { type: 'string', format: 'date-time' }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const visitor = await visit(req, 'write')
+      await countChange(reply, visitor)
+      const { room, person, requester, rights } = visitor
+      const made = await WIKI.models.dataRooms.createUploadToken(
+        room,
+        person,
+        requester,
+        rights,
+        req.body
+      )
+      return { ok: true, ...made }
+    }
+  )
+
+  app.get<{ Params: RoomParams }>(
+    '/sites/:siteId/datarooms/:key/file-requests',
+    {
+      schema: {
+        summary: 'List the requests for files of a data room',
+        description: `Those that still work, never with what is in their link. A manager is shown all of them, and any other editor their own.\n\n${NOT_A_MEMBER}`,
+        tags: ['Data Rooms'],
+        params: roomParams,
+        response: {
+          200: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+                name: { type: 'string', description: 'Who the files are requested from.' },
+                uploadsLeft: uploadsLeftSchema,
+                expiresAt: { type: 'string', format: 'date-time' },
+                createdAt: { type: 'string', format: 'date-time' }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req) => {
+      const { room, requester, rights } = await visit(req, 'write')
+      return WIKI.models.dataRooms.listFileRequests(room, requester, rights)
+    }
+  )
+
+  app.post<{
+    Params: RoomParams
+    Body: { name: string; uploads: number | null; minutes: number }
+  }>(
+    '/sites/:siteId/datarooms/:key/file-requests',
+    {
+      schema: {
+        summary: 'Request files from somebody outside a data room',
+        description: `Makes a link for somebody who is to add files and see nothing of the data room. The answer holds the \`token\`, which goes after \`/p/<key>/upload#\`. It is stored only as a hash and never shown again.\n\nFiles are added as an external person called \`name\`. The link stops working when it expires, once it has added as many files as it may, when it is revoked, and as soon as the caller may not add files themselves any more. For whoever may edit the room’s files.\n\n${NOT_A_MEMBER}`,
+        tags: ['Data Rooms'],
+        params: roomParams,
+        body: {
+          type: 'object',
+          required: ['name', 'uploads', 'minutes'],
+          additionalProperties: false,
+          properties: {
+            name: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 80,
+              description: 'Who the files are requested from. Shown to them as well.'
+            },
+            uploads: uploadsSchema,
+            minutes: {
+              type: 'integer',
+              minimum: 1,
+              maximum: MAX_FILE_REQUEST_MINUTES,
+              description: 'How long it works for.'
+            }
+          }
+        },
+        response: {
+          200: {
+            description: 'The request was made',
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              token: { type: 'string' },
+              expiresAt: { type: 'string', format: 'date-time' }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const visitor = await visit(req, 'write')
+      await countChange(reply, visitor)
+      const { room, person, requester, rights } = visitor
+      const { name, uploads, minutes } = req.body
+      const made = await WIKI.models.dataRooms.createUploadToken(room, person, requester, rights, {
+        recipient: name,
+        uploads,
+        minutes
+      })
+      return { ok: true, ...made }
+    }
+  )
+
+  app.delete<{ Params: RoomParams & { requestId: string } }>(
+    '/sites/:siteId/datarooms/:key/file-requests/:requestId',
+    {
+      schema: {
+        summary: 'Revoke a request for files',
+        description: `Its link stops working at once. Files already added stay. A manager may revoke any, and any other editor their own.\n\n${NOT_A_MEMBER}`,
+        tags: ['Data Rooms'],
+        params: {
+          type: 'object',
+          properties: { ...roomParams.properties, requestId: { type: 'string', format: 'uuid' } },
+          required: ['siteId', 'key', 'requestId']
+        },
+        response: { 200: okSchema }
+      }
+    },
+    async (req, reply) => {
+      const visitor = await visit(req, 'write')
+      await countChange(reply, visitor)
+      const { room, person, requester, rights } = visitor
+      const revoked = await WIKI.models.dataRooms.deleteFileRequest(
+        room,
+        person,
+        requester,
+        rights,
+        req.params.requestId
+      )
+      return revoked ? { ok: true } : reply.notFound('This request does not exist.')
+    }
+  )
+
   app.patch<{ Params: FileParams; Body: { name: string } }>(
     '/sites/:siteId/datarooms/:key/files/:fileId',
     {
@@ -1232,8 +1452,9 @@ async function routes(app: FastifyInstance) {
     }
   )
 
-  // -> Its own plugin, so that only this route takes a body of any type
+  // -> Plugins of their own, so that only these routes take the bodies they do
   await app.register(uploadRoutes)
+  await app.register(tokenUploadRoutes)
 }
 
 /** Whether a requester may look accounts and groups up, as adding one to a room takes. */
@@ -1306,6 +1527,132 @@ async function uploadRoutes(app: FastifyInstance) {
         data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
       })
       return { ok: true, file }
+    }
+  )
+}
+
+/**
+ * What an upload token opens: adding a file, by the command it was made for (`upload-tokens`) or the page
+ * a request for files is answered on (`file-requests`). Routes of their own rather than another way into
+ * the one above: that one is the session's, and these look at nothing but the token.
+ *
+ * The upload is a form, unlike every other upload of the wiki, because `curl -F` puts the file's name in it by itself.
+ * As a raw body the name would have to be typed again into a header, percent-encoded, or go in the address.
+ */
+async function tokenUploadRoutes(app: FastifyInstance) {
+  const maxFileSize = WIKI.config.security?.uploadMaxFileSize ?? 10485760
+  // -> Room for what the form puts around the file
+  const bodyLimit = maxFileSize + 16384
+  app.addContentTypeParser(
+    'multipart/form-data',
+    { parseAs: 'buffer', bodyLimit },
+    (req, body, done) => {
+      done(null, body)
+    }
+  )
+
+  const tokenHeaders = {
+    type: 'object',
+    required: ['x-upload-token'],
+    properties: {
+      'x-upload-token': {
+        type: 'string',
+        description: 'Not part of the address, which is logged.'
+      }
+    }
+  }
+
+  app.get<{ Params: RoomParams }>(
+    '/sites/:siteId/datarooms/:key/upload',
+    {
+      schema: {
+        summary: 'Read a request for files',
+        description:
+          'For whoever was sent its link, and all they are told: who the request was made to, and what may still be sent. Nothing of the data room.\n\n404 `dataRoomUploadTokenInvalid` for a request that cannot be used, regardless of why, and for the token of a command.',
+        tags: ['Data Rooms'],
+        params: roomParams,
+        headers: tokenHeaders,
+        response: {
+          200: {
+            description: 'The request',
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              uploadsLeft: uploadsLeftSchema,
+              expiresAt: { type: 'string', format: 'date-time' },
+              maxFileSize: { type: 'integer', description: 'In bytes.' }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const { token, rights } = await visitWithToken(req)
+      if (!token.recipient) {
+        throw uploadTokenInvalid()
+      }
+      // -> The room may be gone sooner, or its maker out of it
+      const until = Math.min(token.expiresAt.getTime(), rights.validUntil?.getTime() ?? Infinity)
+      reply.header('Cache-Control', 'no-store')
+      return {
+        name: token.recipient.name,
+        uploadsLeft: token.uploadsLeft,
+        expiresAt: new Date(until).toISOString(),
+        maxFileSize
+      }
+    }
+  )
+
+  app.post<{ Params: RoomParams }>(
+    '/sites/:siteId/datarooms/:key/upload',
+    {
+      bodyLimit,
+      // -> As for the upload above: before the body is read, and again once it has been
+      preParsing: async (req, reply, payload) => {
+        const { room, countedAs } = await visitWithToken(req)
+        await limitDataRoomChanges(reply, room.id, countedAs)
+        return payload
+      },
+      schema: {
+        summary: 'Add a file to a data room with an upload token',
+        description: `Takes a token from \`POST …/:key/upload-tokens\` or \`POST …/:key/file-requests\` and nothing else, a session included:\n\n\`\`\`sh\ncurl -H "X-Upload-Token: <token>" -F "file=@report.pdf" <address>\n\`\`\`\n\nOne file to a request, of at most ${Math.round(maxFileSize / 1024 / 1024)} MB. It is added as whoever made the token, or as the person the files were requested from, and otherwise as any upload is. A file that is refused does not count against what the token may add.\n\nAnswers with the size and the checksum of what was received, and not with the name it was given, which would tell whoever has the token what else is in the data room.\n\n404 \`dataRoomUploadTokenInvalid\` for a token that cannot be used, regardless of why. 413 \`dataRoomFull\` when the data room has no space left for the file.`,
+        tags: ['Data Rooms'],
+        consumes: ['multipart/form-data'],
+        params: roomParams,
+        headers: tokenHeaders,
+        response: {
+          200: {
+            description: 'The file was added',
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              size: { type: 'integer', description: 'In bytes.' },
+              sha256: { type: 'string' }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const upload = Buffer.isBuffer(req.body)
+        ? singleFileOf(req.headers['content-type'] ?? '', req.body)
+        : null
+      if (!upload) {
+        return reply.badRequest('Send one file, as curl does with -F "file=@/path/to/file".')
+      }
+      if (upload.data.length > maxFileSize) {
+        return reply.payloadTooLarge('This file is larger than the wiki accepts.')
+      }
+      const { room, person, token } = await visitWithToken(req)
+      await WIKI.models.dataRooms.addFile(room, person, {
+        ...upload,
+        uploadTokenId: token.id
+      })
+      return {
+        ok: true,
+        size: upload.data.length,
+        sha256: createHash('sha256').update(upload.data).digest('hex')
+      }
     }
   )
 }

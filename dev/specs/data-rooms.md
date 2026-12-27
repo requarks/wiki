@@ -122,6 +122,7 @@ They are edited beside the feature switch in **Admin → General**, with `manage
 | `dataRoomFiles` | `id`, `roomId`, `kind` (`document` or `upload`), `name`\*, `mimeType`, `size`, `state`\* (a document's Yjs state), who added and last changed it, timestamps |
 | `dataRoomFileChunks` | An upload's bytes: `fileId`, `index`, `data`\*, 1 MiB each |
 | `dataRoomSnapshots` | Recovery copies of a document: `fileId`, `content`\*, `writtenAt`, `createdAt` |
+| `dataRoomUploadTokens` | What adds files without being in the room: `roomId`, `name`\* of whom a request was made to (null for a command), `userId` and `guestId` of whoever made it, `secretHash`, `uploadsLeft`, `expiresAt` |
 | `dataRoomActivity` | The room's own log: who opened, added, changed or removed what\*, and when |
 
 \* encrypted. Every table hangs off `dataRooms` with `on delete cascade`, so one `DELETE` removes a room.
@@ -449,7 +450,9 @@ Rendered in the browser, as live notes are, and sanitised the same way. In addit
 - **Header**: a new layout, not `HeaderNav`. Presence uses `CollabPresence`. The user menu is the normal
   one, and for an external person it holds their name and **Leave**.
 - **Sidebar**: files by name, with a dot for each person who has one open. Dropping files anywhere in the
-  room uploads them. **New / Upload** offers a new markdown document, or an upload.
+  room uploads them. **New / Upload** offers a new markdown document, an upload, a request for files from
+  somebody outside ([§9.2](#92-requesting-files)), or a command that uploads from a server
+  ([§9.1](#91-uploading-from-a-command-line)).
 - **Footer of the sidebar**: space used and the expiry date. Managers can click it to extend.
 - **Start page**: a markdown document or an HTML file can be set as the one shown to whoever enters without
   a link to another file. It is set from the file's menu and marked in the sidebar, and deleting the file
@@ -567,6 +570,8 @@ handler, as live notes do.
 | `GET`, `PATCH`, `DELETE /:key` | The room and its files, change name or expiry, delete |
 | `GET`, `PUT /:key/members` and `GET`, `POST`, `DELETE /:key/passes[/:id]` | Sharing |
 | `POST /:key/files`, `PATCH`, `DELETE /:key/files/:id` | Create or upload (the name in `X-File-Name`, never in the address, which is logged), rename, delete |
+| `POST /:key/upload-tokens`, `POST /:key/upload` | Make a token for a command line, and upload with one ([§9.1](#91-uploading-from-a-command-line)) |
+| `GET`, `POST`, `DELETE /:key/file-requests[/:id]`, `GET /:key/upload` | Request files from somebody outside, and what they are told ([§9.2](#92-requesting-files)) |
 | `PUT /:key/start-page` | Which file is shown on entering, or none |
 | `GET /:key/files/:id/content` | The bytes: `Range`, `nosniff`, `no-store`, policy per [§7.4](#74-what-each-file-shows) |
 | `GET`, `POST`, `DELETE /:key/files/:id/snapshots` | List, restore, clear |
@@ -589,6 +594,44 @@ Places that are easy to forget:
 - The `dataRooms` settings row holds the stored key, so whatever returns or exports settings has to leave
   it out.
 - The chart: `dataRooms.existingSecret` in `values.yaml`, the mount in `deployment.yaml`, its `README.md`.
+
+### 9.1 Uploading from a command line
+
+For a sensitive file on a server, which should not be downloaded to somebody's computer only to be uploaded
+from there. **New / Upload → Upload from Command Line** makes a command to run on the server:
+
+```sh
+curl -H "X-Upload-Token: <token>" "https://wiki.example.com/_api/sites/<site>/datarooms/<key>/upload" -F "file=@/path/to/file"
+```
+
+- **Anybody who may add files can make one**, for one file or any number, working for 15 minutes, an hour
+  or a day. The activity log says so.
+- **The token adds files and does nothing else.** It acts as whoever made it, whose rights are looked up
+  again on every use. Being removed from the room, disabled, or having one's link revoked ends it.
+- **The token is in a header and the file's name in the body**, because the address is logged by every proxy
+  on the way. It is still in the server's shell history, and in its process list while it runs, which is
+  why it expires and is for one file by default.
+- **A token for one file is used up by adding it**, in the same transaction. A file that is refused, for lack
+  of space for example, leaves the token to try again with.
+- The answer is the size and SHA-256 of what was received, to compare with the original.
+
+### 9.2 Requesting files
+
+For receiving a report from somebody who should not see the rest. **New / Upload → Request Files** asks who
+it is for, how many files (1 to 25, or any number) and for how long (1, 7 or 30 days), and makes a link:
+`https://wiki.example.com/p/<key>/upload#<secret>`. It opens a page for sending files, and nothing else.
+
+- **The page says nothing of the room**, not even its name: only who the files are sent as, and how many, how
+  large and until when. A link that does not work gets one answer, regardless of why.
+- **Files are added as an external person with the name that was asked for**, and marked in the sidebar like any
+  other from outside. Whoever has the link cannot change the name.
+- **It is an upload token** like a command's ([§9.1](#91-uploading-from-a-command-line)): stored as a hash,
+  used up in the same transaction as the file, and dead once whoever made it may not add files any more.
+- **It can be revoked**, since it lasts longer than a command: by whoever made it, and by any manager. The
+  activity log has both, with the name.
+- **Any editor can make one**, not only a manager as for a link into the room: it lets nobody see anything.
+- The secret is after the `#`, and is taken out of the address at once. It is kept for the tab, so that the
+  page can be reloaded.
 
 ---
 
@@ -632,8 +675,6 @@ itself. A security review belongs at the end of phase 3, when outsiders can firs
 
 - **Email passes**: a pass tied to an address, confirmed with a one-time code. The strongest improvement
   to external access, and it only needs mail to be configured.
-- **Requests for files**: a pass that can only upload, for receiving a report from somebody who should
-  not see the rest.
 - **Publish to the wiki**: turn a finished document into a page, as live notes can. For managers only,
   since it takes content out of the room.
 - **A side-by-side comparison** of two versions of a text file, for reviewing a revised patch.

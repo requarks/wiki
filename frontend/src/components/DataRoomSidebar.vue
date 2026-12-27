@@ -14,9 +14,19 @@
               <blueprint-icon icon="markdown" />
               <w-item-section>{{ t('dataRoom.add.document') }}</w-item-section>
             </w-item>
+            <w-separator class="my-2" inset />
             <w-item clickable @click="pickFiles">
               <blueprint-icon icon="upload-to-the-cloud" />
               <w-item-section>{{ t('dataRoom.add.upload') }}</w-item-section>
+            </w-item>
+            <w-item clickable @click="uploadByCommand">
+              <blueprint-icon icon="run-command" />
+              <w-item-section>{{ t('dataRoom.add.command') }}</w-item-section>
+            </w-item>
+            <w-separator class="my-2" inset />
+            <w-item clickable @click="requestFiles">
+              <blueprint-icon icon="inbox" />
+              <w-item-section>{{ t('dataRoom.add.request') }}</w-item-section>
             </w-item>
           </w-list>
         </w-menu>
@@ -153,8 +163,10 @@ import { daysUntil } from '@/helpers/datetime'
 
 import { useDataRoomStore } from '@/stores/dataRoom'
 
+import DataRoomCommandUploadDialog from '@/components/DataRoomCommandUploadDialog.vue'
 import DataRoomExpiryDialog from '@/components/DataRoomExpiryDialog.vue'
 import DataRoomFileMenu from '@/components/DataRoomFileMenu.vue'
+import DataRoomFileRequestDialog from '@/components/DataRoomFileRequestDialog.vue'
 import DataRoomNameDialog from '@/components/DataRoomNameDialog.vue'
 
 /**
@@ -241,6 +253,14 @@ function onFilesPicked(event) {
   // -> So that picking the same file again is a change
   event.target.value = ''
   dataRoomStore.uploadAll(files)
+}
+
+function requestFiles() {
+  dialog({ component: DataRoomFileRequestDialog })
+}
+
+function uploadByCommand() {
+  dialog({ component: DataRoomCommandUploadDialog })
 }
 
 function changeExpiry() {

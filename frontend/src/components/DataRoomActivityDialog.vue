@@ -77,6 +77,9 @@ const ICONS = {
   share: 'la:user-friends',
   addPass: 'la:key',
   revokePass: 'la:ban',
+  addUploadToken: 'la:terminal',
+  addFileRequest: 'la:inbox',
+  revokeFileRequest: 'la:ban',
   renameRoom: 'la:i-cursor',
   changeExpiry: 'la:clock'
 }

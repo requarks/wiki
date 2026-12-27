@@ -1390,6 +1390,48 @@ export const dataRoomGuests = pgTable(
   ]
 )
 
+/**
+ * A token that adds files to a room and does nothing else. Either for a command line, for a file on a
+ * server nobody wants to bring to their own machine first, or a request for files: a link for somebody
+ * outside, who sees nothing of the room. It works only for as long as whoever made it could add files
+ * themselves: the room is asked about them each time it is used.
+ *
+ * Whoever made it is named by what they were in the room by: their account, the entry of the link they
+ * came in with, or both. It goes with either, so revoking a link takes the tokens made through it along.
+ */
+export const dataRoomUploadTokens = pgTable(
+  'dataRoomUploadTokens',
+  {
+    id: uuid().primaryKey(),
+    roomId: uuid()
+      .notNull()
+      .references(() => dataRooms.id, { onDelete: 'cascade' }),
+    /**
+     * Sealed. Who a request for files is made to, and so whose the files are. Null for a command, whose
+     * files are those of whoever made it.
+     */
+    name: bytea(),
+    userId: uuid().references(() => users.id, { onDelete: 'cascade' }),
+    guestId: uuid().references(() => dataRoomGuests.id, { onDelete: 'cascade' }),
+    /** Of the token, which is shown once and never again. */
+    secretHash: varchar({ length: 128 }).notNull(),
+    /** How many more files it adds, or null for any number. The row goes with the last one. */
+    uploadsLeft: integer(),
+    expiresAt: timestamp().notNull(),
+    createdAt: timestamp().notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex('dataRoomUploadTokens_room_secret_idx').on(table.roomId, table.secretHash),
+    index('dataRoomUploadTokens_userId_idx').on(table.userId),
+    index('dataRoomUploadTokens_guestId_idx').on(table.guestId),
+    index('dataRoomUploadTokens_expiresAt_idx').on(table.expiresAt),
+    check(
+      'dataRoomUploadTokens_maker_check',
+      sql`num_nonnulls(${table.userId}, ${table.guestId}) > 0`
+    )
+  ]
+)
+
 /** What is in a room: markdown documents edited live, and uploaded files. A flat list. */
 export const dataRoomFiles = pgTable(
   'dataRoomFiles',

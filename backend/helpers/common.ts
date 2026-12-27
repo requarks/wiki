@@ -147,7 +147,8 @@ export function refuseNoteImagesPath(path: string | null | undefined): void {
 }
 
 /**
- * Whether a URL is a data room's: `/p/`, exactly 32 letters and digits, and perhaps a file's id.
+ * Whether a URL is a data room's: `/p/`, exactly 32 letters and digits, and perhaps a file's id, or
+ * `upload` for the page somebody outside adds files on.
  *
  * What is reserved is this shape and not the folder, so that a site with pages of its own under `p`
  * keeps every one of them. Mirrored by `isDataRoomPath` in the frontend's `helpers/pagePaths.js`, and
@@ -157,7 +158,7 @@ export function refuseNoteImagesPath(path: string | null | undefined): void {
  * route has to match exactly this and nothing more, case included: its route is `sensitive` for that.
  */
 export function isDataRoomUrl(urlPath: string): boolean {
-  return /^\/p\/[A-Za-z0-9]{32}(?:\/[0-9a-f-]{36})?\/?$/.test(urlPath)
+  return /^\/p\/[A-Za-z0-9]{32}(?:\/(?:[0-9a-f-]{36}|upload))?\/?$/.test(urlPath)
 }
 
 /**

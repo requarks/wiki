@@ -94,6 +94,12 @@ const routes = [
     with the site's own policy and analytics rather than the room's. The server and `isDataRoomPath`
     both read the shape as it is written, and all three have to agree.
   */
+  // -> Where somebody outside answers a request for files. No part of the room, and shows nothing of it
+  {
+    path: '/p/:roomKey([A-Za-z0-9]{32})/upload',
+    sensitive: true,
+    component: () => import('@/pages/DataRoomUpload.vue')
+  },
   {
     path: '/p/:roomKey([A-Za-z0-9]{32})/:fileId([0-9a-f-]{36})?',
     sensitive: true,
