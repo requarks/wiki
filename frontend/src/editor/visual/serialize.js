@@ -6,7 +6,7 @@ import { inlineMarkdownValue } from '@/helpers/blocks'
 import { KINDS } from '@/renderers/modules/github-alerts'
 import { wikiLinkText } from '@/renderers/modules/markdown-it-wikilinks'
 
-import { writeMdAttrs } from './schema'
+import { schema, writeMdAttrs } from './schema'
 
 /**
  * A ProseMirror document back into markdown.
@@ -93,35 +93,63 @@ function tableLines(state, table) {
   const lines = []
 
   for (let row = 0; row < map.height; row++) {
-    let line = '|'
+    const slots = []
     for (let col = 0; col < map.width;) {
       const pos = map.map[row * map.width + col]
       const rect = map.findCell(pos)
       const own = rect.top === row
       const spanable = multimdTable && (own || rect.top >= headerRows || row < headerRows)
-      let text = ''
-      if (own) {
-        text = cellText(state, table.nodeAt(pos))
-      } else if (spanable) {
-        text = '^^'
-      }
-      line += ` ${text} |`
-      // -> The rest of the cell's width: an empty slot extends it, a blank one is a cell of its own
-      for (let i = rect.left + 1; i < rect.right; i++) {
-        line += spanable ? '|' : '  |'
-      }
+      slots.push({ cell: own ? table.nodeAt(pos) : null, width: rect.right - rect.left, spanable })
       col = rect.right
     }
-    lines.push(line)
+    lines.push(...rowLines(state, slots))
     /*
       The delimiter row goes under the header rows -- which in markdown is the only place it can go,
       and the only thing that makes the table a table.
     */
     if (row === headerRows - 1) {
+      // -> A header whose own last line reads as a delimiter row, `| - |`, would end the header there
+      if (/^\|(?: *:?-+:? *\|)+$/.test(lines.at(-1)) && lines.at(-2)?.endsWith('\\')) {
+        lines[lines.length - 1] += ' \\'
+        lines.push(`|${'  |'.repeat(map.width)}`)
+      }
       lines.push(alignmentRow(table, map))
     }
   }
   return lines
+}
+
+/**
+ * One row, as the one line it usually is -- or as several, when a cell holds what a line cannot.
+ *
+ * A MultiMarkdown row continues onto the next line when it ends in a backslash after its last pipe.
+ * The renderer then joins what each cell has on every line and reads that as a document of its own, so
+ * a cell can hold paragraphs, lists, code -- anything a page can (requarks/wiki#8433). All of the row's
+ * cells are read that way once one is, so all of them are written that way.
+ *
+ * @param {Array<{ cell: ?object, width: number, spanable: boolean }>} slots The row's cells from left
+ *        to right, `cell` being null where one from a row above reaches down into this row.
+ */
+function rowLines(state, slots) {
+  const isMultiline =
+    state.options.site.multimdTable && slots.some(({ cell }) => cell && needsBlocks(state, cell))
+  const columns = slots.map(({ cell, spanable }) => {
+    if (!cell) {
+      return [spanable ? '^^' : '']
+    }
+    return isMultiline ? cellBlocks(state, cell) : [cellText(state, cell)]
+  })
+
+  const height = Math.max(...columns.map((column) => column.length))
+  return Array.from({ length: height }, (_, index) => {
+    let line = '|'
+    for (const [i, { width, spanable }] of slots.entries()) {
+      line += ` ${columns[i][index] ?? ''} |`
+      // -> The rest of the cell's width: an empty slot extends it, a blank one is a cell of its own
+      line += (spanable ? '|' : '  |').repeat(width - 1)
+    }
+    return index < height - 1 ? `${line} \\` : line
+  })
 }
 
 /**
@@ -147,13 +175,121 @@ function headerRowCount(table) {
 }
 
 /**
- * One cell as inline markdown.
+ * Whether a cell holds more than the one line of text an ordinary row has room for.
  *
- * A pipe table has one line per row, so a cell's paragraphs -- which is what pressing Enter in one
- * makes -- cannot be written as paragraphs. Each is written as a line of the cell instead, joined with
- * the `<br>` that draws a break between them, or with a space on a site that does not allow HTML,
- * where nothing can. The page reads back with the cell as one paragraph of lines, which renders the
- * same. A list or a quote in a cell gives up its marker the same way and keeps its lines.
+ * A line break alone does not, being a `<br>` on that line -- except on a site that does not allow
+ * HTML, where a line of its own is the only way to write one.
+ */
+function needsBlocks(state, cell) {
+  const { allowHTML, lineBreaks } = state.options.site
+  const blocks = []
+  cell.forEach((child) => {
+    // -> An empty paragraph is where the caret was left, not something anybody wrote
+    if (child.type.name !== 'paragraph' || child.content.size > 0) {
+      blocks.push(child)
+    }
+  })
+  if (blocks.length !== 1) {
+    return blocks.length > 1
+  }
+  const [only] = blocks
+  if (only.type.name !== 'paragraph' || only.attrs.mdAttrs) {
+    return true
+  }
+  let hasBreak = false
+  only.forEach((child, _offset, index) => {
+    hasBreak ||=
+      child.type.name === 'hard_break' &&
+      index < only.childCount - 1 &&
+      (child.attrs.markup === 'hard' || lineBreaks)
+  })
+  return hasBreak && !allowHTML
+}
+
+/** One cell of a multi-line row, as the lines of markdown it holds. */
+function cellBlocks(state, cell) {
+  const sub = new state.constructor(state.nodes, state.marks, {
+    ...state.options,
+    inCellBlocks: true
+  })
+  sub.renderContent(cell)
+  return sub.out
+    .replace(/^\n+|\s+$/g, '')
+    .split('\n')
+    .map((line) => escapePipes(state, line.trimEnd()))
+}
+
+/**
+ * A block that has no spelling inside a cell, as a paragraph of the lines of text in it: a table, whose
+ * pipes would be the outer table's, and code that `codeFitsCell` turns away.
+ */
+function asLines(node) {
+  const { hard_break: lineBreak, paragraph } = schema.nodes
+  const lines = []
+  const collect = (child) => {
+    if (child.type.name === 'code_block') {
+      for (const text of child.textContent.split('\n')) {
+        lines.push(text ? [schema.text(text)] : [])
+      }
+    } else if (child.isTextblock) {
+      lines.push(child.content.content)
+    } else {
+      child.forEach(collect)
+    }
+  }
+  collect(node)
+  return paragraph.create(
+    null,
+    lines.flatMap((line, i) => (i > 0 ? [lineBreak.create({ markup: 'hard' }), ...line] : line))
+  )
+}
+
+/**
+ * Whether code can be written as code in a multi-line row.
+ *
+ * The row is split into cells before anything in it is read as markdown, so a pipe in code ends the
+ * cell -- and escaping it, which works in text, would put a backslash in the code. A backtick with no
+ * partner on its line is as bad: the plugin takes it for the start of a code span, and stops looking
+ * for the pipes after it.
+ */
+function codeFitsCell(text) {
+  return text.split('\n').every((line) => {
+    const runs = line.match(/`+/g) ?? []
+    const isPaired =
+      runs.every((run) => run.length > 1) ||
+      (runs.length % 2 === 0 && runs.every((run) => run.length === 1))
+    return !/(?<!\\)\|/.test(line) && !line.includes('\\`') && isPaired
+  })
+}
+
+/**
+ * A line of a cell with its pipes escaped, since a bare one would end the cell.
+ *
+ * Done here rather than by the text rule, which has no idea it is inside a table. A pipe that is
+ * already escaped is left alone. So is one in a single-backtick code span on a site with
+ * `multimdTable`: its plugin steps over those, and draws the backslash of an escaped one on the page.
+ * It does not step over a span with longer delimiters, where a backslash is the lesser harm. GFM's
+ * tables want every pipe escaped, and take the backslash back out.
+ */
+function escapePipes(state, line) {
+  const escaped = (text) => text.replace(/\\?\|/g, '\\|')
+  if (!state.options.site.multimdTable) {
+    return escaped(line)
+  }
+  return line.replace(
+    /(`{2,})(?!`).*?(?<!`)\1(?!`)|(?<![\\`])`(?!`)[^`]*`(?!`)|\\?\|/g,
+    (match, longRun) => (longRun || !match.startsWith('`') ? escaped(match) : match)
+  )
+}
+
+/**
+ * One cell as inline markdown, for a row of one line.
+ *
+ * With `multimdTable` on, only a cell that `needsBlocks` turned away gets here. With it off this is all
+ * a cell can be: its paragraphs are each written as a line of the cell instead, joined with the `<br>`
+ * that draws a break between them, or with a space on a site that does not allow HTML, where nothing
+ * can. A list or a quote gives up its marker the same way and keeps its lines, which is why the editor
+ * does not offer either in a cell there -- see `flatCells` in `commands.js`.
  */
 function cellText(state, cell) {
   const lineBreak = state.options.site.allowHTML ? '<br>' : ' '
@@ -165,24 +301,12 @@ function cellText(state, cell) {
   while (lines.length > 1 && lines[0] === '') {
     lines.shift()
   }
-  return (
-    lines
-      .join(lineBreak)
-      /*
-        Nothing above writes a newline -- `hard_break` does not inside a cell -- but a code block's text
-        has its own, and any newline that got through would end the row and push the rest of the cell
-        into the next.
-      */
-      .replace(/\n/g, lineBreak)
-      /*
-        A literal pipe would end the cell, so it is escaped here rather than by the text rule, which
-        has no idea it is inside a table. One that is already escaped is left alone: a code span may
-        hold `a\|b` as its literal text, and escaping the escape would put a second backslash on the
-        page.
-      */
-      .replace(/\\?\|/g, (match) => (match === '|' ? '\\|' : match))
-      .trim()
-  )
+  /*
+    Nothing above writes a newline -- `hard_break` does not inside a cell -- but a code block's text
+    has its own, and any newline that got through would end the row and push the rest of the cell
+    into the next.
+  */
+  return escapePipes(state, lines.join(lineBreak).replace(/\n/g, lineBreak)).trim()
 }
 
 /** Every textblock in a cell, in order, as one line each -- however deeply it is nested. */
@@ -301,7 +425,12 @@ const nodes = {
   },
 
   code_block(state, node) {
-    if (node.attrs.indented) {
+    if (state.options.inCellBlocks && !codeFitsCell(node.textContent)) {
+      state.render(asLines(node), node, 0)
+      return
+    }
+    // -> Always fenced in a cell, where the space after the pipe would become part of indented code
+    if (node.attrs.indented && !state.options.inCellBlocks) {
       state.wrapBlock('    ', null, node, () => state.text(node.textContent, false))
       return
     }
@@ -378,6 +507,10 @@ const nodes = {
   },
 
   table(state, node) {
+    if (state.options.inCellBlocks) {
+      state.render(asLines(node), node, 0)
+      return
+    }
     for (const line of tableLines(state, node)) {
       state.write(line)
       state.ensureNewLine()
@@ -495,11 +628,15 @@ const nodes = {
    * dropped: markdown has nowhere to put one, and writing it would leave a stray backslash at the end
    * of a paragraph.
    *
-   * Inside a table cell neither newline can be written, since a pipe table's row is one line — and
-   * with `multimdTable` on, a row ending in the backslash of a hard break is a MultiMarkdown
-   * multi-line row, which moved the rest of the cell into the first column. So a break that draws as
-   * a `<br>` is written as one; where it cannot be (a site that does not allow HTML), or where it
-   * would not have drawn as one (a soft break without `lineBreaks`), it is a space.
+   * In a table row of one line neither newline can be written — and with `multimdTable` on, a row
+   * ending in the backslash of a hard break is a MultiMarkdown multi-line row, which moved the rest of
+   * the cell into the first column. So a break that draws as a `<br>` is written as one; where it
+   * cannot be (a site that does not allow HTML), or where it would not have drawn as one (a soft break
+   * without `lineBreaks`), it is a space.
+   *
+   * A row written as several lines (`rowLines`) has room for the newline, so a soft break keeps it and
+   * a hard one falls back to the backslash without HTML. With it a hard break is the `<br>` it is in
+   * the other rows, so that adding a list to one cell does not respell the breaks in the rest.
    */
   hard_break(state, node, parent, index) {
     const { markup } = node.attrs
@@ -513,6 +650,12 @@ const nodes = {
           const { allowHTML, lineBreaks } = state.options.site
           const drawn = markup === 'hard' || lineBreaks
           state.text(drawn && allowHTML ? '<br>' : ' ', false)
+        } else if (
+          state.options.inCellBlocks &&
+          markup === 'hard' &&
+          state.options.site.allowHTML
+        ) {
+          state.text('<br>', false)
         } else {
           state.text(markup === 'soft' ? '\n' : '\\\n', false)
         }

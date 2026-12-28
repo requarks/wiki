@@ -54,10 +54,23 @@ function markInputRule(pattern, markType, getAttrs) {
   })
 }
 
-export function buildInputRules() {
-  const rules = [
-    ...smartQuotes,
+/**
+ * An input rule, or a key's command, that does nothing in a table cell.
+ *
+ * For a site whose tables are GFM's (`multimdTable` off), where a row is one line and a cell can hold
+ * no more than text: a list or a heading made in one looked right until the page was saved, and came
+ * back as plain lines (requarks/wiki#8433). `flatCells` below is that site.
+ */
+const ruleOutsideTables = (rule) =>
+  new InputRule(rule.match, (state, ...args) =>
+    findTable(state) === null ? rule.handler(state, ...args) : null
+  )
+const outsideTables = (command) => (state, dispatch, view) =>
+  findTable(state) === null && command(state, dispatch, view)
 
+/** @param {{ flatCells?: boolean }} [options] Whether a table cell can hold nothing but text. */
+export function buildInputRules({ flatCells = false } = {}) {
+  const blockRules = [
     // -> `1. `, `- `, `* `, `+ `
     wrappingInputRule(
       /^(\d+)([.)])\s$/,
@@ -81,12 +94,6 @@ export function buildInputRules() {
     textblockTypeInputRule(/^(?:```|~~~)([^\s`]*)\s$/, schema.nodes.code_block, (match) => ({
       params: match[1] ?? ''
     })),
-
-    markInputRule(/(?:\*\*)([^*]+)(?:\*\*)$/, schema.marks.strong),
-    markInputRule(/(?:^|[^*])\*([^*]+)\*$/, schema.marks.em),
-    markInputRule(/(?:~~)([^~]+)(?:~~)$/, schema.marks.strike),
-    markInputRule(/(?:==)([^=]+)(?:==)$/, schema.marks.mark),
-    markInputRule(/(?:`)([^`]+)(?:`)$/, schema.marks.code),
 
     /*
       `---` on a line of its own. Written as a rule rather than left to the parser because there is no
@@ -117,7 +124,18 @@ export function buildInputRules() {
       return tr
     })
   ]
-  return inputRules({ rules })
+  return inputRules({
+    rules: [
+      ...smartQuotes,
+      ...(flatCells ? blockRules.map(ruleOutsideTables) : blockRules),
+
+      markInputRule(/(?:\*\*)([^*]+)(?:\*\*)$/, schema.marks.strong),
+      markInputRule(/(?:^|[^*])\*([^*]+)\*$/, schema.marks.em),
+      markInputRule(/(?:~~)([^~]+)(?:~~)$/, schema.marks.strike),
+      markInputRule(/(?:==)([^=]+)(?:==)$/, schema.marks.mark),
+      markInputRule(/(?:`)([^`]+)(?:`)$/, schema.marks.code)
+    ]
+  })
 }
 
 /** Put the caret in a sensible place after a node has been inserted at `pos`. */
@@ -704,13 +722,46 @@ export function nodeActive(state, type, attrs = null) {
   return false
 }
 
+/** A hard break at the caret, in place of whatever is selected. */
+function insertHardBreak(state, dispatch) {
+  if (dispatch) {
+    dispatch(
+      state.tr
+        .replaceSelectionWith(schema.nodes.hard_break.create({ markup: 'hard' }))
+        .scrollIntoView()
+    )
+  }
+  return true
+}
+
+/**
+ * Enter in a cell that can hold nothing but text: a line break, which is what the page would show in
+ * place of a second paragraph. Only in a paragraph of the cell's own, so that a list pasted into one
+ * can still be typed out of.
+ */
+function breakLineInCell(state, dispatch) {
+  const { $from } = state.selection
+  if (
+    !(state.selection instanceof TextSelection) ||
+    $from.parent.type !== schema.nodes.paragraph ||
+    !['cell', 'header_cell'].includes($from.node(-1).type.spec.tableRole)
+  ) {
+    return false
+  }
+  return insertHardBreak(state, dispatch)
+}
+
 /**
  * Everything bound to a key.
  *
  * Mod is Cmd on a Mac and Ctrl everywhere else. The set is deliberately close to what the Markdown
  * editor binds, so that somebody moving between the two does not have to relearn anything.
+ *
+ * @param {{ collab?: boolean, flatCells?: boolean }} [options] `flatCells` is whether a table cell can
+ *        hold nothing but text -- see `outsideTables`.
  */
-export function buildKeymap({ collab = false } = {}) {
+export function buildKeymap({ collab = false, flatCells = false } = {}) {
+  const block = flatCells ? outsideTables : (command) => command
   /*
     Undo comes from Yjs while collaborating. `prosemirror-history` undoes whatever changed last, which
     in a shared document is very often the sentence somebody else is in the middle of typing; Yjs
@@ -745,13 +796,14 @@ export function buildKeymap({ collab = false } = {}) {
     'Mod-Shift-h': toggleMark(schema.marks.mark),
     'Mod-e': toggleMark(schema.marks.code),
 
-    'Mod-Shift-8': toggleList('bullet'),
-    'Mod-Shift-9': toggleList('ordered'),
-    'Mod-Shift-.': wrapIn(schema.nodes.blockquote),
+    'Mod-Shift-8': block(toggleList('bullet')),
+    'Mod-Shift-9': block(toggleList('ordered')),
+    'Mod-Shift-.': block(wrapIn(schema.nodes.blockquote)),
     'Mod-Shift-Enter': toggleTaskChecked,
 
     // -> Definition lists first: their rows alternate, which neither of the other two knows about
     Enter: chainCommands(
+      ...(flatCells ? [breakLineInCell] : []),
       splitDefinitionItem,
       splitListItem(schema.nodes.list_item),
       baseKeymap.Enter
@@ -764,23 +816,14 @@ export function buildKeymap({ collab = false } = {}) {
       to, and `exitCode` first so that the same key gets out of a code block rather than putting a
       newline in one.
     */
-    'Shift-Enter': chainCommands(exitCode, (state, dispatch) => {
-      if (dispatch) {
-        dispatch(
-          state.tr
-            .replaceSelectionWith(schema.nodes.hard_break.create({ markup: 'hard' }))
-            .scrollIntoView()
-        )
-      }
-      return true
-    }),
+    'Shift-Enter': chainCommands(exitCode, insertHardBreak),
 
     // -> Out of a code block or a block that ends the document, where there is otherwise no way back
     'Mod-Enter': exitCode
   }
 
   for (let level = 1; level <= 6; level++) {
-    keys[`Mod-Shift-${level}`] = toggleHeading(level)
+    keys[`Mod-Shift-${level}`] = block(toggleHeading(level))
   }
 
   return { ...baseKeymap, ...keys }

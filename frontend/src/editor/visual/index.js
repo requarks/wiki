@@ -92,6 +92,9 @@ export function createVisualEditor({
    */
   let destroyed = false
 
+  // -> A row of a GFM table is one line, so its cells hold text and nothing else -- see `commands.js`
+  const flatCells = !config.multimdTable
+
   const buildPlugins = (isCollab) => [
     /*
       The slash menu, first: while it is open, Enter and the arrow keys are its own, and the keymap
@@ -104,8 +107,8 @@ export function createVisualEditor({
     }),
     // -> `[[` opens the link picker -- see `links.js`
     linkTrigger({ onTrigger: () => context.insertLinkFromBrackets() }),
-    buildInputRules(),
-    keymap(buildKeymap({ collab: isCollab })),
+    buildInputRules({ flatCells }),
+    keymap(buildKeymap({ collab: isCollab, flatCells })),
     gapCursor(),
     // -> Focus handed back by a dialog keeps the selection it was opened on -- see `focus.js`
     keepSelectionOnFocus(),

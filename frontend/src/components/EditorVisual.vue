@@ -15,23 +15,33 @@
             t('editor.markup.insertAssets')
           }}</w-tooltip>
         </w-btn>
-        <w-btn icon="mdi:code-json" padding="sm sm" flat>
+        <w-btn icon="mdi:code-json" padding="sm sm" flat :disabled="textOnly">
           <editor-code-block-menu anchor="top right" self="top left" @select="insertCodeBlock" />
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertCodeBlock')
           }}</w-tooltip>
         </w-btn>
-        <w-btn icon="mdi:table-large-plus" padding="sm sm" flat @click="insertTable">
+        <w-btn
+          icon="mdi:table-large-plus"
+          padding="sm sm"
+          flat
+          :disabled="active.table"
+          @click="insertTable">
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertTable')
           }}</w-tooltip>
         </w-btn>
-        <w-btn icon="mdi:tab-plus" padding="sm sm" flat @click="insertTabset">
+        <w-btn icon="mdi:tab-plus" padding="sm sm" flat :disabled="textOnly" @click="insertTabset">
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertTabset')
           }}</w-tooltip>
         </w-btn>
-        <w-btn icon="mdi:view-week" padding="sm sm" flat @click="insertColumns">
+        <w-btn
+          icon="mdi:view-week"
+          padding="sm sm"
+          flat
+          :disabled="textOnly"
+          @click="insertColumns">
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertColumns')
           }}</w-tooltip>
@@ -41,7 +51,12 @@
             t('editor.markup.insertBlock')
           }}</w-tooltip>
         </w-btn>
-        <w-btn icon="mdi:format-list-group-plus" padding="sm sm" flat @click="insertDefinitionList">
+        <w-btn
+          icon="mdi:format-list-group-plus"
+          padding="sm sm"
+          flat
+          :disabled="textOnly"
+          @click="insertDefinitionList">
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertDefinitionList')
           }}</w-tooltip>
@@ -70,7 +85,12 @@
             t('editor.markup.insertAbbreviation')
           }}</w-tooltip>
         </w-btn>
-        <w-btn icon="mdi:line-scan" padding="sm sm" flat @click="insertHorizontalBar">
+        <w-btn
+          icon="mdi:line-scan"
+          padding="sm sm"
+          flat
+          :disabled="textOnly"
+          @click="insertHorizontalBar">
           <w-tooltip anchor="center right" self="center left">{{
             t('editor.markup.insertHorizontalBar')
           }}</w-tooltip>
@@ -154,7 +174,7 @@
 
           <w-separator class="mx-1" vertical inset dark />
 
-          <w-btn dense icon="mdi:format-header-pound" padding="xs sm" flat>
+          <w-btn dense icon="mdi:format-header-pound" padding="xs sm" flat :disabled="textOnly">
             <w-menu auto-close anchor="bottom left" self="top left">
               <w-list dense padding>
                 <w-item clickable @click="setParagraph">
@@ -215,6 +235,7 @@
             icon="mdi:format-quote-close"
             padding="xs sm"
             flat
+            :disabled="textOnly"
             :class="{ 'is-active': active.blockquote }"
             @click="runWrapBlockquote">
             <w-tooltip anchor="top middle" self="bottom middle">{{
@@ -226,6 +247,7 @@
             icon="mdi:alert-box-outline"
             padding="xs sm"
             flat
+            :disabled="textOnly"
             :class="{ 'is-active': active.alert }">
             <!--
               Each kind under the icon and in the colour its admonition is drawn with, so picking one
@@ -261,6 +283,7 @@
             icon="mdi:format-list-bulleted"
             padding="xs sm"
             flat
+            :disabled="textOnly"
             :class="{ 'is-active': active.list === 'bullet' }"
             @click="runToggleList('bullet')">
             <w-tooltip anchor="top middle" self="bottom middle">{{
@@ -272,6 +295,7 @@
             icon="mdi:format-list-numbered"
             padding="xs sm"
             flat
+            :disabled="textOnly"
             :class="{ 'is-active': active.list === 'ordered' }"
             @click="runToggleList('ordered')">
             <w-tooltip anchor="top middle" self="bottom middle">{{
@@ -283,6 +307,7 @@
             icon="mdi:format-list-checks"
             padding="xs sm"
             flat
+            :disabled="textOnly"
             :class="{ 'is-active': active.list === 'task' }"
             @click="runToggleList('task')">
             <w-tooltip anchor="top middle" self="bottom middle">{{
@@ -661,6 +686,12 @@ let editingBlockPos = null
 
 const underlineEnabled = ref(false)
 const mergeEnabled = ref(false)
+
+/**
+ * Whether the caret is where only text can go: a table cell on a site without MultiMarkdown tables,
+ * whose rows are one line each. Anything else would be flattened on save, so it is not offered.
+ */
+const textOnly = computed(() => active.table && !mergeEnabled.value)
 
 // METHODS
 
@@ -1061,7 +1092,12 @@ function insertMarkdown(markdown, { block = false } = {}) {
     not leave that paragraph stranded above it.
   */
   let start = from
-  if (block && $from.parent.isTextblock && $from.parent.content.size === 0) {
+  if (block && textOnly.value) {
+    // -> After the table: what the cell cannot hold would be flattened, or lost, on save
+    const table = findTable(view.state)
+    start = table + view.state.doc.nodeAt(table).nodeSize
+    tr.insert(start, fragment)
+  } else if (block && $from.parent.isTextblock && $from.parent.content.size === 0) {
     start = $from.before()
     tr.replaceWith(start, $from.after(), fragment)
   } else if (block) {

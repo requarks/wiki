@@ -124,16 +124,29 @@ function bodyIsContent(body) {
   return !(body.length === 1 && body[0].type === 'fence')
 }
 
-/** An MDC block's body, taken out of the source between its opening and closing fence lines. */
-function blockBody(lines, map) {
+/**
+ * Lines kept verbatim out of a table cell, less the indentation the first of them has -- the space
+ * after the cell's pipe. The serialiser writes that space again, so kept, every save would add another.
+ */
+function dedent(lines) {
+  const indentOf = (line) => /^ */.exec(line)[0].length
+  const indent = indentOf(lines[0])
+  return lines.map((line) => line.slice(Math.min(indent, indentOf(line))))
+}
+
+/**
+ * An MDC block's body, taken out of the source between its opening and closing fence lines.
+ *
+ * @param {string[]} lines The page's lines, which a block inside a multi-line table row is not read from
+ *        -- see `cellLines` in `createParser`.
+ */
+function blockBody(lines, { map, cellLines }) {
   if (!map) {
     return ''
   }
   // -> `map[1]` is the line the closing fence sits on, so the body is everything strictly between
-  return lines
-    .slice(map[0] + 1, map[1])
-    .join('\n')
-    .replace(/\s+$/, '')
+  const block = (cellLines ?? lines).slice(map[0], map[1])
+  return (cellLines ? dedent(block) : block).slice(1).join('\n').replace(/\s+$/, '')
 }
 
 /**
@@ -303,9 +316,7 @@ function normalize(tokens, source, config, containers) {
           out.push(...normalize(tokens.slice(i + 1, end), source, config, containers))
           out.push(token('mdc_container_close'))
         } else {
-          out.push(
-            token('mdc_atom', { meta: { name, blockAttrs, body: blockBody(lines, tok.map) } })
-          )
+          out.push(token('mdc_atom', { meta: { name, blockAttrs, body: blockBody(lines, tok) } }))
         }
         i = end
         continue
@@ -376,6 +387,12 @@ function normalize(tokens, source, config, containers) {
 
       case 'inline':
         out.push(normalizeInlineToken(tok, config))
+        continue
+
+      case 'html_block':
+        out.push(
+          tok.cellLines ? retype(tok, { content: dedent(tok.content.split('\n')).join('\n') }) : tok
+        )
         continue
 
       /*
@@ -476,7 +493,7 @@ function normalizeInlineToken(tok, config) {
  */
 function alertAt(tokens, index, lines) {
   const open = tokens[index]
-  const first = open.map ? lines[open.map[0]] : null
+  const first = open.map ? (open.cellLines ?? lines)[open.map[0]] : null
   if (!first) {
     return null
   }
@@ -766,12 +783,36 @@ export function createParser(renderer, config = {}, blocks = []) {
   const md = renderer.md
 
   /*
+    A cell of a multi-line table row is a document of its own to `markdown-it-multimd-table`: parsed on
+    a second block state, over the cell's text padded so that a token's `map` still counts in the
+    page's lines. But the page's line at that number is the whole row, pipes and all, so the tokens of
+    a cell carry the lines they were really read from, for whatever is recovered from the source.
+  */
+  let pageIsRead = false
+  md.block.State = class extends md.block.State {
+    constructor(src, ...args) {
+      super(src, ...args)
+      this.cellLines = pageIsRead ? src.split('\n') : null
+      pageIsRead = true
+    }
+
+    push(type, tag, nesting) {
+      const tok = super.push(type, tag, nesting)
+      if (this.cellLines) {
+        tok.cellLines = this.cellLines
+      }
+      return tok
+    }
+  }
+
+  /*
     The tokenizer `MarkdownParser` is given is this shim rather than markdown-it itself, which is the
     seam that makes all of the above possible: the parser calls `parse(text, env)` and never looks at
     what produced the tokens.
   */
   const tokenizer = {
     parse(text, env) {
+      pageIsRead = false
       const tokens = md.parse(text, env)
       const lines = text.split('\n')
       markAlertCloses(tokens, lines)
