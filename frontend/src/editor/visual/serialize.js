@@ -688,8 +688,21 @@ const nodes = {
     )
   },
 
+  /**
+   * Text, escaped -- and escaped as the start of a line where it is one.
+   *
+   * `esc()` only knows the first line of a block, so what follows a line break inside a paragraph is
+   * told apart here: `- x` typed after Shift-Enter came back as a list, with the break's backslash left
+   * on the line above. A table row of one line is left out, having no line starts in it.
+   */
   text(state, node) {
-    state.text(node.text, !state.inAutolink)
+    const written = state.inlineContext?.text ?? ''
+    const isFirst = Boolean(state.inlineContext?.start) && written === ''
+    if (state.inAutolink || state.options.inTableCell || !(isFirst || written.endsWith('\n'))) {
+      state.text(node.text, !state.inAutolink)
+      return
+    }
+    state.text(escapeLineStart(state.esc(node.text, isFirst), isFirst), false)
   }
 }
 
@@ -838,6 +851,34 @@ function writeTableAttrs(state, node) {
 }
 
 export const serializer = new MarkdownSerializer(nodes, marks)
+
+/**
+ * What a line opens with that would make it something other than the text it is, one character to
+ * escape per pattern, after what stands in front of it. Only what is really read as markup: a line
+ * starting `-5` or `2024.` in the middle of a paragraph is left as the author wrote it.
+ */
+const LINE_STARTS = [
+  // -> A bullet, or the `---` that rules a line off or makes a heading of the one above
+  /^([ \t]*)([-+])(?=[ \t]|$)/,
+  /^([ \t]*)(-)(?=[-:| \t]*$)/,
+  // -> A lone `=`, the other heading underline (`==` is escaped already, as a highlight)
+  /^([ \t]*)(=)(?=[ \t]*$)/,
+  // -> A quote, and a heading
+  /^([ \t]*)(>)/,
+  /^([ \t]*)(#)(?=#{0,5}(?:[ \t]|$))/,
+  // -> A numbered list, which in the middle of a paragraph has to start at 1
+  /^([ \t]*0*1)([.)])(?=[ \t]|$)/,
+  // -> A table's delimiter row, which makes a table of the line above it
+  /^(?=.*\|)([ \t]*\|?[ \t]*:?)([-=])(?=[-=:+| \t]*$)/
+]
+const FIRST_LINE_STARTS = [...LINE_STARTS, /^([ \t]*\d{1,9})([.)])(?=[ \t]|$)/]
+
+/** @param {boolean} isFirst Whether the line starts its block, rather than following a line break. */
+function escapeLineStart(text, isFirst) {
+  // -> The first that matches is the last needed: escaped, the line no longer opens with any of them
+  const pattern = (isFirst ? FIRST_LINE_STARTS : LINE_STARTS).find((entry) => entry.test(text))
+  return pattern ? text.replace(pattern, '$1\\$2') : text
+}
 
 /** Where the emoji plugin lets an emoticon start or end: not against a letter or a digit. */
 const EMOTICON_EDGE = String.raw`(?:^|$|[\p{Z}\p{P}\p{Cc}])`
