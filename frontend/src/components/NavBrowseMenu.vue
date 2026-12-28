@@ -232,6 +232,12 @@ async function load(path) {
     }
     return true
   } catch (err) {
+    // -> No folder there, or none this reader may know of: walking up from a page they may read can
+    //    pass through one. An empty level rather than an error, so that they can go on up from it
+    if (err.response?.status === 404) {
+      state.levels[path] = EMPTY_LEVEL
+      return true
+    }
     notify({
       type: 'negative',
       message: t('common.browse.loadFailed'),

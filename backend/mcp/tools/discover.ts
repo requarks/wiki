@@ -1,10 +1,9 @@
 import { normalizePagePath } from '../../helpers/common.ts'
-import { mayOnPage, pageUrl, unpublishedFor } from '../context.ts'
+import { pageUrl, unpublishedFor } from '../context.ts'
 import { activeLocales, pageFields, primaryLocale, snippetFrom } from '../content.ts'
 import { jsonResult, ToolError } from '../tool.ts'
 import type { McpContext } from '../context.ts'
 import type { McpTool } from '../tool.ts'
-import type { BrowseItem } from '../../models/tree.ts'
 
 /** Below what the REST API allows: every result lands in a context window. */
 const SEARCH_MAX_LIMIT = 25
@@ -161,21 +160,19 @@ const browseTree: McpTool<{ path?: string; locale?: string; depth: number }> = {
     let truncated = false
 
     const list = async (path: string, depth: number): Promise<any[] | null> => {
-      const level = await WIKI.models.tree.browse({ siteId: ctx.siteId, path, locale, unpublished })
+      const level = await WIKI.models.tree.browse({
+        siteId: ctx.siteId,
+        path,
+        locale,
+        unpublished,
+        actor: ctx.actor
+      })
       if (!level) {
         return null
       }
       truncated ||= level.truncated
-      const readable = level.items.filter((item: BrowseItem) =>
-        mayOnPage(ctx, 'read:pages', {
-          siteId: ctx.siteId,
-          path: item.path,
-          locale,
-          tags: item.tags
-        })
-      )
       const entries = []
-      for (const item of readable) {
+      for (const item of level.items) {
         if (budget < 1) {
           truncated = true
           break

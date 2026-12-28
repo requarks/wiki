@@ -96,8 +96,8 @@ export interface BrowseItem {
   isFolder: boolean
   /**
    * The page's own tags, empty for an entry that is only a folder. Not shown — the response schema
-   * drops it — but a rule may address pages by tag and the route filters this listing by
-   * `read:pages`, which cannot be decided without them.
+   * drops it — but a rule may address pages by tag and `browse` filters its listing by `read:pages`,
+   * which cannot be decided without them.
    */
   tags: string[]
 }
@@ -106,10 +106,16 @@ export interface BrowseItem {
 export interface BrowseLevel {
   /** The folder that was listed, slash-separated. Empty at the site root. */
   path: string
-  /** The folder's title. Empty at the site root, which is not a folder and has no row of its own. */
+  /**
+   * The folder's title. Empty at the site root, which is not a folder and has no row of its own, and
+   * for a folder the caller may not read that holds something they may.
+   */
   title: string
   items: BrowseItem[]
-  /** Whether the folder holds more than `MAX_BROWSE` entries, the rest of which were dropped. */
+  /**
+   * Whether the folder holds more than `MAX_BROWSE` entries the caller may see, the rest of which were
+   * dropped.
+   */
   truncated: boolean
 }
 
@@ -449,6 +455,32 @@ async function visibleWindow<R, T>(
 }
 
 /**
+ * The rows of an ordered listing one at a time, read in batches for as long as they are asked for.
+ *
+ * For a listing that cannot tell how many rows it needs until it has looked at them, and so cannot be
+ * a `visibleWindow`: `browse` merges two rows into one entry before deciding whether to keep it.
+ *
+ * @param fetch As for `visibleWindow`, a total ordering included.
+ * @param first How many rows the first batch reads, being what a listing nothing is hidden from needs.
+ */
+async function* rowsInBatches<R>(
+  fetch: (limit: number, offset: number) => Promise<R[]>,
+  first: number
+): AsyncGenerator<R> {
+  let read = 0
+  let batch = first
+  while (true) {
+    const rows = await fetch(batch, read)
+    yield* rows
+    if (rows.length < batch) {
+      return
+    }
+    read += batch
+    batch = MAX_LIMIT
+  }
+}
+
+/**
  * Tree model
  *
  * The tree is the single index of everything addressable in a site — folders, pages and assets alike
@@ -727,27 +759,40 @@ class Tree {
    * a page nobody may see must not appear even as a name, and a folder whose whole contents are
    * invisible is a dead end rather than something to offer.
    *
+   * The folder being listed is held to `read:pages` as its entries are, since its title and its being
+   * there at all are what a rule hiding it hides. One the caller may not read is the same as one that
+   * does not exist — unless it holds an entry they may read, whose own path already names the folder:
+   * then the entries are listed and only the title is withheld. A wiki opened by tag depends on that,
+   * a folder having no tags for such a rule to match.
+   *
    * @param path Slash-separated path of the folder to list. The site root when empty.
    * @param unpublished Whether a page that is not live may be listed. See `pageIsVisible`.
-   * @returns The level, or null when there is no such folder
+   * @param actor Who the listing is for: only the entries they may read are listed, and `MAX_BROWSE`
+   *              counts those entries alone.
+   * @returns The level, or null when there is no such folder as far as the caller may know
    */
   async browse({
     siteId,
     path,
     locale,
-    unpublished = false
+    unpublished = false,
+    actor
   }: {
     siteId: string
     path?: string | null
     locale: string
     unpublished?: Unpublished
+    actor: AccessActor
   }): Promise<BrowseLevel | null> {
     const encodedPath = encodeTreePath(path)
     const basePath = decodeTreePath(encodedPath)
+    const mayRead = (entryPath: string, tags: string[]) =>
+      WIKI.models.groups.checkAccess(actor, 'read:pages', { siteId, locale, path: entryPath, tags })
 
     // -> What the level is called. The root is not a folder, so it has no row and no title of its own
     //    — and a path that is not a folder is nothing this can list.
     let title = ''
+    let isReadable = true
     if (encodedPath) {
       const location = splitPath(encodedPath)
       const folder = await WIKI.db
@@ -766,7 +811,10 @@ class Tree {
       if (!folder[0]) {
         return null
       }
-      title = folder[0].title
+      isReadable = mayRead(basePath, [])
+      if (isReadable) {
+        title = folder[0].title
+      }
     }
 
     const descendant = alias(treeTable, 'descendantTree')
@@ -804,41 +852,65 @@ class Tree {
 
     /*
       Ordered by file name rather than by title, so that a page and the folder at the same path are
-      adjacent: the row after `MAX_BROWSE` is dropped, and only a pair straddling that boundary can
-      lose half of itself. Display order is settled below, once the pairs are merged.
+      adjacent: an entry is complete once a row with another name comes up, which is when it can be
+      judged. Display order is settled below, once the pairs are merged.
     */
-    const rows = await WIKI.db
-      .select({
-        type: treeTable.type,
-        fileName: treeTable.fileName,
-        title: treeTable.title,
-        tags: treeTable.tags,
-        icon: pagesTable.icon,
-        isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean),
-        holdsVisiblePages: sql<boolean>`${holdsVisiblePages}`.mapWith(Boolean)
-      })
-      .from(treeTable)
-      .leftJoin(pagesTable, eq(pagesTable.id, treeTable.id))
-      .where(
-        and(
-          eq(treeTable.siteId, siteId),
-          eq(treeTable.locale, locale),
-          eq(treeTable.folderPath, encodedPath),
-          or(
-            eq(treeTable.type, 'folder'),
-            and(eq(treeTable.type, 'page'), ...pageIsVisible(pagesTable, unpublished))
+    const fetchRows = (limit: number, offset: number) =>
+      WIKI.db
+        .select({
+          type: treeTable.type,
+          fileName: treeTable.fileName,
+          title: treeTable.title,
+          tags: treeTable.tags,
+          icon: pagesTable.icon,
+          isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean),
+          holdsVisiblePages: sql<boolean>`${holdsVisiblePages}`.mapWith(Boolean)
+        })
+        .from(treeTable)
+        .leftJoin(pagesTable, eq(pagesTable.id, treeTable.id))
+        .where(
+          and(
+            eq(treeTable.siteId, siteId),
+            eq(treeTable.locale, locale),
+            eq(treeTable.folderPath, encodedPath),
+            or(
+              eq(treeTable.type, 'folder'),
+              and(eq(treeTable.type, 'page'), ...pageIsVisible(pagesTable, unpublished))
+            )
           )
         )
-      )
-      .orderBy(asc(treeTable.fileName))
-      .limit(MAX_BROWSE + 1)
+        .orderBy(asc(treeTable.fileName), asc(treeTable.id))
+        .limit(limit)
+        .offset(offset)
 
-    const merged = new Map<string, BrowseItem>()
-    for (const row of rows.slice(0, MAX_BROWSE)) {
+    /*
+      Counted over what the caller may read rather than over the rows, for the reasons `visibleWindow`
+      gives: cut first, a folder whose first `MAX_BROWSE` rows are hidden from them would come back
+      short or empty with readable pages in it.
+
+      Judged on the entry's path whichever kind it is — for a page that IS the page, and for a folder
+      the branch, which is what a rule over the branch is talking about.
+    */
+    const items: BrowseItem[] = []
+    let entry: BrowseItem | null = null
+    const settle = (done: BrowseItem | null) => {
+      if (done && mayRead(done.path, done.tags)) {
+        items.push(done)
+      }
+    }
+    for await (const row of rowsInBatches(fetchRows, MAX_BROWSE + 1)) {
+      if (entry && entry.fileName !== row.fileName) {
+        settle(entry)
+        entry = null
+        // -> One past the ceiling is all it takes to know the listing is truncated
+        if (items.length > MAX_BROWSE) {
+          break
+        }
+      }
       if (row.type === 'folder' && !row.holdsVisiblePages) {
         continue
       }
-      const rowPath = basePath ? `${basePath}/${row.fileName}` : row.fileName
+      const rowPath: string = basePath ? `${basePath}/${row.fileName}` : row.fileName
       if (
         row.type === 'page' &&
         !isListable(unpublished, row.isLive, {
@@ -850,7 +922,7 @@ class Tree {
       ) {
         continue
       }
-      const entry = merged.get(row.fileName) ?? {
+      entry ??= {
         path: rowPath,
         fileName: row.fileName,
         title: row.title,
@@ -869,17 +941,23 @@ class Tree {
         entry.icon = row.icon
         entry.tags = row.tags ?? []
       }
-      merged.set(row.fileName, entry)
+    }
+    settle(entry)
+
+    if (!isReadable && items.length < 1) {
+      return null
     }
 
     return {
       path: basePath,
       title,
-      truncated: rows.length > MAX_BROWSE,
+      truncated: items.length > MAX_BROWSE,
       // -> Folders first, as a file browser lists them; an entry that is both belongs with them
-      items: [...merged.values()].sort((a, b) =>
-        a.isFolder === b.isFolder ? a.title.localeCompare(b.title) : a.isFolder ? -1 : 1
-      )
+      items: items
+        .slice(0, MAX_BROWSE)
+        .sort((a, b) =>
+          a.isFolder === b.isFolder ? a.title.localeCompare(b.title) : a.isFolder ? -1 : 1
+        )
     }
   }
 

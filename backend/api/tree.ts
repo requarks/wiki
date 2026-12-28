@@ -465,7 +465,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Browse the tree as a reader',
         description:
-          "Lists one folder for the sidebar's browse menu: the pages a reader may open and the folders holding some, with assets, hidden pages and dead-end folders left out.\n\nA page and a folder can share a path — `/foo/bar` alongside the folder of pages under it — and such a pair comes back as a single entry with both `isPage` and `isFolder` set, since a reader sees one name with two ways in.\n\nReadable without a session, because a wiki is browsed by people who are not logged in — an anonymous request sees only published pages with no password on them, which is exactly what the page view itself would serve them. Requires the site's `browse` or `listFolderChildren` feature to be on.",
+          "Lists one folder for the sidebar's browse menu: the pages a reader may open and the folders holding some, with assets, hidden pages and dead-end folders left out.\n\nA page and a folder can share a path — `/foo/bar` alongside the folder of pages under it — and such a pair comes back as a single entry with both `isPage` and `isFolder` set, since a reader sees one name with two ways in.\n\nReadable without a session, because a wiki is browsed by people who are not logged in — an anonymous request sees only published pages with no password on them, which is exactly what the page view itself would serve them. Requires the site's `browse` or `listFolderChildren` feature to be on.\n\nOnly entries the caller holds `read:pages` on are listed. A folder they may not read answers 404, as one that does not exist does, unless it holds an entry they may read: then it is listed with an empty `title`.",
         tags: ['Tree'],
         params: siteIdParam,
         querystring: {
@@ -494,11 +494,13 @@ async function routes(app: FastifyInstance) {
               },
               title: {
                 type: 'string',
-                description: "The folder's title. Empty at the site root, which is not a folder."
+                description:
+                  "The folder's title. Empty at the site root, which is not a folder, and for a folder the caller may not read."
               },
               truncated: {
                 type: 'boolean',
-                description: 'Whether the folder holds more entries than were returned.'
+                description:
+                  'Whether the folder holds more entries the caller may read than were returned.'
               },
               items: {
                 type: 'array',
@@ -531,31 +533,11 @@ async function routes(app: FastifyInstance) {
         siteId: req.params.siteId,
         path: req.query.path,
         locale: req.query.locale || defaultLocale(req.params.siteId),
-        unpublished: unpublishedFor(req)
+        unpublished: unpublishedFor(req),
+        actor: WIKI.models.groups.actorForRequest(req)
       })
-      if (!level) {
-        return reply.notFound('This folder does not exist.')
-      }
-      /*
-        A browse row carries a whole path rather than a folder/name pair, and stands for a page, a
-        folder, or both at once. Judged on that path either way: for the page it IS the page, and for
-        a folder it is the branch, which is what a rule over the branch is talking about.
-
-        With the locale being listed and the row's own tags, both of which a rule may be written
-        against — a row that is only a folder carries no tags, so a tag rule never hides one.
-      */
-      const actor = WIKI.models.groups.actorForRequest(req)
-      return {
-        ...level,
-        items: level.items.filter((item) =>
-          WIKI.models.groups.checkAccess(actor, 'read:pages', {
-            siteId: req.params.siteId,
-            path: item.path,
-            locale: req.query.locale || defaultLocale(req.params.siteId),
-            tags: item.tags
-          })
-        )
-      }
+      // -> Not visible is the same as not there: the model answers null for both
+      return level ?? reply.notFound('This folder does not exist.')
     }
   )
 
