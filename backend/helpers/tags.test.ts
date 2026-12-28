@@ -1,5 +1,5 @@
 /**
- * Renaming and removing one tag among a page's others.
+ * Renaming and removing one tag among a page's others, and matching a page by its tags.
  *
  * `npm test` from `backend/`.
  */
@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { replaceTag } from './tags.ts'
+import { carriesAllTags, replaceTag } from './tags.ts'
 
 describe('replaceTag', () => {
   test('renames a tag where it stands', () => {
@@ -27,5 +27,22 @@ describe('replaceTag', () => {
   test('compares case exactly', () => {
     assert.deepEqual(replaceTag(['API', 'api'], 'API', 'rest'), ['rest', 'api'])
     assert.deepEqual(replaceTag(['API', 'api'], 'API', 'api'), ['api'])
+  })
+})
+
+describe('carriesAllTags', () => {
+  test('needs every tag, regardless of what else the page carries', () => {
+    assert.equal(carriesAllTags(['a', 'b', 'c'], ['c', 'a']), true)
+    assert.equal(carriesAllTags(['a', 'c'], ['a', 'b']), false)
+    assert.equal(carriesAllTags([], ['a']), false)
+  })
+
+  test('ignores case', () => {
+    assert.equal(carriesAllTags(['API'], ['api']), true)
+    assert.equal(carriesAllTags(['api'], ['API']), true)
+  })
+
+  test('matches nothing without a tag to look for', () => {
+    assert.equal(carriesAllTags(['a'], []), false)
   })
 })

@@ -157,6 +157,7 @@ const WARNING_CLASS = 'bg-orange-1 text-orange-10 dark:bg-orange-9/30 dark:text-
 const REFERENCE_KEYS = {
   pageRule: 'admin.tags.pageRuleReference',
   approvalRule: 'admin.tags.approvalRuleReference',
+  banner: 'admin.tags.bannerReference',
   feedbackBoard: 'admin.tags.boardReference'
 }
 
@@ -210,7 +211,7 @@ const mergesInto = computed(
 )
 
 /**
- * The rules and boards the change affects: the ones that stop matching the pages, and the ones that
+ * The rules, banners and boards the change affects: the ones that stop matching the pages, and the ones that
  * start to. Neither when only the case changes, which they ignore.
  */
 const references = computed(() => {

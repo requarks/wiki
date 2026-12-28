@@ -149,7 +149,10 @@ async function routes(app: FastifyInstance) {
                 items: {
                   type: 'object',
                   properties: {
-                    kind: { type: 'string', enum: ['pageRule', 'approvalRule', 'feedbackBoard'] },
+                    kind: {
+                      type: 'string',
+                      enum: ['pageRule', 'approvalRule', 'banner', 'feedbackBoard']
+                    },
                     name: { type: 'string' },
                     group: { type: 'string' },
                     tags: { type: 'array', items: { type: 'string' } }
@@ -204,7 +207,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Rename, normalize or delete a tag on every page',
         description:
-          "Changes the tag on a batch of the pages carrying it and answers with `next`, to be sent back as `after` along with `runId` until it is null. `total`, given with the first batch only, is how many pages carried the tag. Stopping early leaves it on the pages not reached; sending the change again finishes it.\n\nEvery page is saved like any edit: a version in its history, attributed to the caller. A page locked against edits keeps the tag and is counted in `locked`.\n\nRenaming to a tag already in use merges the two. Tags are compared exactly, case included. Normalizing applies the same transformation as Check and Fix Content, and takes the tag off its pages when nothing usable is left of it.\n\nRules, boards and page contents naming the tag are not changed. When a group's page rule names the tag — or the one it is renamed to — the change also needs permission to write page rules (`write:groups` or `manage:groups`), since it alters who may access the pages.",
+          "Changes the tag on a batch of the pages carrying it and answers with `next`, to be sent back as `after` along with `runId` until it is null. `total`, given with the first batch only, is how many pages carried the tag. Stopping early leaves it on the pages not reached; sending the change again finishes it.\n\nEvery page is saved like any edit: a version in its history, attributed to the caller. A page locked against edits keeps the tag and is counted in `locked`.\n\nRenaming to a tag already in use merges the two. Tags are compared exactly, case included. Normalizing applies the same transformation as Check and Fix Content, and takes the tag off its pages when nothing usable is left of it.\n\nRules, banners, boards and page contents naming the tag are not changed. When a group's page rule names the tag — or the one it is renamed to — the change also needs permission to write page rules (`write:groups` or `manage:groups`), since it alters who may access the pages.",
         tags: ['Pages'],
         params: SITE_PARAMS,
         body: {

@@ -234,6 +234,18 @@
               since it is the lid of the column and is drawn to its edges whatever the theme says.
             -->
             <div class="page-measure">
+              <!-- -> What a lifecycle rule put over the article, until somebody marks it reviewed -->
+              <page-lifecycle-banner v-if="pageStore.lifecycleBanner && activeView === `article`" />
+              <!-- -> What the page's tags say about it, ahead of anything else in the column -->
+              <div
+                v-if="pageStore.banners.length > 0 && activeView === `article`"
+                class="mb-4 flex flex-col gap-2"
+                @click="onContentClick">
+                <page-banner
+                  v-for="banner of pageStore.banners"
+                  :key="banner.id"
+                  :banner="banner" />
+              </div>
               <!--
                 That this page is a post, and of what. A wiki page and a blog post look identical
                 otherwise -- the breadcrumbs above name the folder rather than the blog, and nothing
@@ -326,8 +338,6 @@
               <page-feedback-idea
                 v-if="isIdea && activeView === `article`"
                 @changed="onIdeaChanged" />
-              <!-- -> What a lifecycle rule put over the article, until somebody marks it reviewed -->
-              <page-lifecycle-banner v-if="pageStore.lifecycleBanner && activeView === `article`" />
               <!--
                 Delegated rather than bound per link: the anchors are written by `v-html`, so there is
                 nothing here to put a handler on, and they are replaced wholesale on every render.
@@ -855,6 +865,7 @@ const PageBase = defineAsyncComponent({
   loader: () => import('@/components/PageBase.vue'),
   loadingComponent: LoadingGeneric
 })
+const PageBanner = defineAsyncComponent(() => import('@/components/PageBanner.vue'))
 const PageLifecycleBanner = defineAsyncComponent(
   () => import('@/components/PageLifecycleBanner.vue')
 )

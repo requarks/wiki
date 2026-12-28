@@ -202,6 +202,8 @@ export const usePageStore = defineStore('page', {
      * them. Like `ownership`, not a page field: edited as `editorStore.lifecycleRules`.
      */
     lifecycleRules: null,
+    /** The site's banners this page's tags put at the top of it, as the server matched them. */
+    banners: [],
     /** What a lifecycle rule put over the article, `{ message, icon, ruleId, setAt }`, or null. */
     lifecycleBanner: null,
     /** Whether this reader may take the banner down, by marking the page reviewed. */
@@ -696,6 +698,7 @@ export const usePageStore = defineStore('page', {
           feedback: null,
           ownership: null,
           lifecycleRules: null,
+          banners: [],
           lifecycleBanner: null,
           canMarkReviewed: false,
           notFound: true,
@@ -942,6 +945,7 @@ export const usePageStore = defineStore('page', {
         ownership: { mode: 'creator', users: [], groups: [] },
         baseCopyFrom: editor === 'base' ? (props.baseCopyFrom ?? null) : null,
         lifecycleRules: [],
+        banners: [],
         lifecycleBanner: null,
         // -> Not the page this one was started from: a copy of a locked page is a new, open one
         isEditLocked: false,

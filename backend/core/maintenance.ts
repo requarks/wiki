@@ -47,7 +47,7 @@ export default {
    *
    * The file, icon and block caches, in memory and on disk, and the site, group, page rule and locale state
    * that answers every request. Nothing is lost and nothing is turned off: what the caches held is
-   * read back from the database as it is asked for again, and the four reloaded here are refilled
+   * read back from the database as it is asked for again, and those reloaded here are refilled
    * before this returns rather than left for the next visitor to pay for.
    */
   async flushCaches(): Promise<void> {
@@ -61,6 +61,7 @@ export default {
     await WIKI.models.sites.reloadCache()
     await WIKI.models.groups.reloadCache()
     await WIKI.models.approvals.reloadCache()
+    await WIKI.models.banners.reloadCache()
     await WIKI.models.feedback.reloadBoards()
 
     WIKI.logger.info('Flushed all caches [ OK ]')
@@ -106,6 +107,10 @@ export default {
     //    for review: an instance that missed a new rule would publish what it was meant to hold back
     WIKI.events.inbound.on('reloadApprovals', async () => {
       await WIKI.models.approvals.reloadCache()
+    })
+    // -> Banners are cached per instance too, and matched against the tags of every page read
+    WIKI.events.inbound.on('reloadBanners', async () => {
+      await WIKI.models.banners.reloadCache()
     })
     // -> Storage targets are cached per instance too, and decide where every upload is written. Dropped
     //    rather than reloaded: the next request that needs them reads them back.

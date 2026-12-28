@@ -10,6 +10,10 @@
       @toggle-history="togglePanel(`history`)"
       @export-csv="exportCsv"
       @import-csv="importCsv" />
+    <!-- -> The page view draws these over an article, whose column a base takes the place of -->
+    <div v-if="pageStore.banners.length > 0" class="flex shrink-0 flex-col gap-2 p-2">
+      <page-banner v-for="banner of pageStore.banners" :key="banner.id" :banner="banner" />
+    </div>
     <!-- ----------------------------- -->
     <!-- Loading, and what stops a base from opening -->
     <!-- ----------------------------- -->
@@ -488,6 +492,7 @@ import {
 } from '@backend/records'
 
 import BasePageHeader from '@/components/base/BasePageHeader.vue'
+import PageBanner from '@/components/PageBanner.vue'
 import BaseHistoryPanel from '@/components/base/BaseHistoryPanel.vue'
 import BaseRecordPanel from '@/components/base/BaseRecordPanel.vue'
 import RecordBoard from '@/components/records/RecordBoard.vue'

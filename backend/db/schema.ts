@@ -304,6 +304,31 @@ export const authentication = pgTable('authentication', {
   autoEnrollGroups: uuid().array().default([])
 })
 
+// BANNERS -----------------------------
+/** What is shown at the top of the pages carrying certain tags. See `models/banners.ts`. */
+export const banners = pgTable(
+  'banners',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    title: varchar({ length: 255 }).notNull(),
+    /** Basic markdown source, rendered in the browser with raw HTML disabled. Never HTML. */
+    description: text().notNull().default(''),
+    icon: varchar({ length: 255 }).notNull().default(''),
+    /** One of `PAGE_ICON_COLORS` in `models/pages.ts`, which the API schema enforces. */
+    color: varchar({ length: 255 }).notNull().default('blue'),
+    /** One that is off keeps what it says and is shown nowhere. */
+    isEnabled: boolean().notNull().default(true),
+    /** All of them have to be on a page for the banner to show there. Never empty. */
+    tags: text().array().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp().notNull().defaultNow(),
+    siteId: uuid()
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' })
+  },
+  (table) => [index('banners_siteId_idx').on(table.siteId)]
+)
+
 // BASES -------------------------------
 /**
  * A base: a page written with the `base` editor, whose content is tables of records edited together

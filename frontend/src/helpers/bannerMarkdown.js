@@ -1,7 +1,8 @@
 /**
  * The markdown an administrator writes into the site-wide banner, as HTML — shared by the banner
  * above every page (`SiteBanner.vue`) and the maintenance page a closed site shows in place of
- * everything (`MaintenancePage.vue`), so that the same contents read the same in both.
+ * everything (`MaintenancePage.vue`), so that the same contents read the same in both. The banners shown
+ * on pages by tag (`PageBanner.vue`) are written in the same markdown.
  *
  * Only the inline parts of markdown are worth anything in a notice a few lines long, but the full
  * block grammar comes free with the parser, so the whole of markdown-it is what runs -- with `html`

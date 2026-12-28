@@ -361,6 +361,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
           }
         }
       },
+      banners: {
+        type: 'array',
+        items: { $ref: 'PageBanner#' },
+        description:
+          'The site’s banners to show at the top of the page: those whose tags it carries, all of them. Empty while the page is locked by a password.'
+      },
       lifecycleBanner: {
         anyOf: [{ type: 'null' }, { $ref: 'LifecycleBanner#' }],
         description:

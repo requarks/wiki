@@ -23,8 +23,8 @@ export type TagAction = (typeof TAG_ACTIONS)[number]
  * renamed or deleted: it goes on naming the old one.
  */
 export interface TagReference {
-  kind: 'pageRule' | 'approvalRule' | 'feedbackBoard'
-  /** The rule's name, or the board's title. */
+  kind: 'pageRule' | 'approvalRule' | 'banner' | 'feedbackBoard'
+  /** The rule's name, or the title of the banner or board. */
   name: string
   /** The group a page rule belongs to. */
   group?: string
@@ -210,7 +210,7 @@ class Tags {
     return references
   }
 
-  /** The approval rules matching pages by tag, and the boards filing their ideas under some. */
+  /** The approval rules and banners matching pages by tag, and the boards filing their ideas under some. */
   async siteReferences(siteId: string): Promise<TagReference[]> {
     return [
       ...(await WIKI.models.approvals.tagRules(siteId)).map((rule) => ({
@@ -218,6 +218,14 @@ class Tags {
         name: rule.name,
         tags: rule.tags
       })),
+      ...WIKI.models.banners
+        .getBanners(siteId)
+        .filter((banner) => banner.isEnabled)
+        .map((banner) => ({
+          kind: 'banner' as const,
+          name: banner.title,
+          tags: banner.tags
+        })),
       ...WIKI.models.feedback
         .boardsOf(siteId)
         .filter((board) => board.settings.categories.length > 0)

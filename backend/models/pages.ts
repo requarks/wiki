@@ -28,6 +28,7 @@ import type { RenderPermissions } from '../helpers/sanitizeRender.ts'
 import type { DeletedEntry } from './tree.ts'
 import type { StoragePageContent, StoragePageRef } from './storage.ts'
 import type { PageRatingsCache } from './pageRatings.ts'
+import type { PageBanner } from './banners.ts'
 import type { LifecycleBanner } from './pageLifecycle.ts'
 
 /** The database, or a transaction on it — for a write that may have to be part of a bigger one. */
@@ -457,6 +458,8 @@ export interface Page {
   lastReviewedAt: Date | null
   /** Shown over the article to every reader until somebody marks the page reviewed. */
   lifecycleBanner: LifecycleBanner | null
+  /** The site's banners its tags put at the top of it. Withheld with the body of a locked page. */
+  banners: PageBanner[]
 }
 
 /** A template as `listTemplates` reads it: what the From Template dialog lists, and what decides who sees it. */
@@ -1294,7 +1297,8 @@ class Pages {
       updatedAt: row.updatedAt,
       contentUpdatedAt: row.contentUpdatedAt,
       lastReviewedAt: row.lastReviewedAt ?? null,
-      lifecycleBanner: row.lifecycleBanner ?? null
+      lifecycleBanner: row.lifecycleBanner ?? null,
+      banners: locked ? [] : WIKI.models.banners.forTags(row.siteId, row.tags ?? [])
     }
   }
 

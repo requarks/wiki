@@ -182,6 +182,7 @@ const routes = [
       { path: ':siteid/general', component: () => import('@/pages/AdminGeneral.vue') },
       { path: ':siteid/approvals', component: () => import('@/pages/AdminApprovals.vue') },
       { path: ':siteid/analytics/:id?', component: () => import('@/pages/AdminAnalytics.vue') },
+      { path: ':siteid/banners', component: () => import('@/pages/AdminBanners.vue') },
       { path: ':siteid/blocks', component: () => import('@/pages/AdminBlocks.vue') },
       { path: ':siteid/comments/:id?', component: () => import('@/pages/AdminComments.vue') },
       { path: ':siteid/editors', component: () => import('@/pages/AdminEditors.vue') },

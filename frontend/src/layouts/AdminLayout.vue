@@ -150,6 +150,15 @@
               <w-item-section>{{ t('admin.approval.title') }}</w-item-section>
             </w-item>
             <w-item
+              :to="`/_admin/` + adminStore.currentSiteId + `/banners`"
+              active-class="bg-primary text-white"
+              v-if="userStore.can(`manage:sites`)">
+              <w-item-section avatar>
+                <w-icon name="img:/_assets/icons/fluent-banner.svg" />
+              </w-item-section>
+              <w-item-section>{{ t('admin.banners.title') }}</w-item-section>
+            </w-item>
+            <w-item
               :to="`/_admin/` + adminStore.currentSiteId + `/comments`"
               active-class="bg-primary text-white"
               v-if="userStore.can(`manage:sites`)">

@@ -44,6 +44,15 @@ export function assertValidTags(tags: string[] | undefined, kept: string[] = [])
 }
 
 /**
+ * Whether a page's tags include every one of `wanted`, regardless of case, as a rule matching pages by
+ * tag compares them. Never true of an empty list, which would otherwise match every page.
+ */
+export function carriesAllTags(tags: string[], wanted: string[]): boolean {
+  const carried = new Set(tags.map((tag) => tag.toLowerCase()))
+  return wanted.length > 0 && wanted.every((tag) => carried.has(tag.toLowerCase()))
+}
+
+/**
  * A page's tags with one of them renamed, or taken off when `to` is null.
  *
  * The new name takes the old one's place in the order, and a page already carrying it keeps it once —

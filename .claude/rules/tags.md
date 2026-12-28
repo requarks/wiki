@@ -31,6 +31,6 @@ else tags a page at a time, with `write:tags`.
   written for it, and renaming a tag to `public` opens its pages. It also takes `write:groups` or
   `manage:groups`, whose holders may write the rule itself. A change of case alone is always allowed,
   since rules ignore case. The names of the rules are listed only for those callers too.
-- **What names a tag does not follow it**: page rules, approval rules, a feedback board's categories,
-  a lifecycle rule applying it, a block listing pages by it. `TagChangeDialog` warns about the first
-  three (`references` in the listing).
+- **What names a tag does not follow it**: page rules, approval rules, banners, a feedback board's
+  categories, a lifecycle rule applying it, a block listing pages by it. `TagChangeDialog` warns about
+  the first four (`references` in the listing).

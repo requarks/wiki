@@ -4,6 +4,7 @@ import { approvals } from './approvals.ts'
 import { assets } from './assets.ts'
 import { auditLog } from './auditLog.ts'
 import { authentication } from './authentication.ts'
+import { banners } from './banners.ts'
 import { bases } from './bases.ts'
 import { blocks } from './blocks.ts'
 import { blogs } from './blogs.ts'
@@ -67,6 +68,7 @@ export default {
   assets,
   auditLog,
   authentication,
+  banners,
   bases,
   blocks,
   blogs,

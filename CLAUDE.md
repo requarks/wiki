@@ -84,7 +84,8 @@ before working in an area — and add to it there, not here:
   `mediawiki-import` (Import from MediaWiki: the XML dump read by offset, never whole, titles keyed
   alike on both sides), `columns` (a page laid out in columns: MDC and AsciiDoc roles to plain
   `<div>`s, the Visual editor's nodes, the way back from HTML), `tags` (the admin Tags screen: a
-  tag changed on every page, the page rule guard) and `tools` (the Tools overlay: the catalogue,
+  tag changed on every page, the page rule guard), `banners` (what is shown at the top of the pages
+  carrying certain tags) and `tools` (the Tools overlay: the catalogue,
   lazy-loaded tools, the broken link finder).
 - **Procedures** — `.claude/skills/`: `throwaway-instance` boots, scripts and tears down a
   disposable instance.
@@ -271,7 +272,7 @@ site, where its content is kept, and everything else about it are three separate
 
 | Permission | Admin screens |
 | ---------- | ------------- |
-| `manage:sites` | General, Analytics, Approvals, Comments, Content Blocks, Editors, Locale, Login, Navigation, Tags — plus creating, deleting and listing sites |
+| `manage:sites` | General, Analytics, Approvals, Banners, Comments, Content Blocks, Editors, Locale, Login, Navigation, Tags — plus creating, deleting and listing sites |
 | `manage:theme` | Theme, and nothing else. `PUT /sites/:siteId/theme` takes this alone |
 | `manage:storage` | Storage, and nothing else. Every route in `api/storage.ts` takes this alone |
 

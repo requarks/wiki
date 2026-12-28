@@ -30,6 +30,7 @@ const RESYNC_EVENTS = [
   'reloadSites',
   'reloadGroups',
   'reloadApprovals',
+  'reloadBanners',
   'reloadStorageTargets',
   'reloadFeedbackBoards',
   'reloadBlocks'
