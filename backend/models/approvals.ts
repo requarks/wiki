@@ -272,6 +272,13 @@ class Approvals {
     return rulesCache[siteId] ?? []
   }
 
+  /** The enabled rules covering pages by tag, with the tags each one names, lowercased. */
+  async tagRules(siteId: string): Promise<{ name: string; tags: string[] }[]> {
+    return (await this.getRules(siteId))
+      .filter((rule) => rule.isEnabled && (rule.match === 'TAG' || rule.match === 'TAGALL'))
+      .map((rule) => ({ name: rule.name, tags: parseTags(rule.path) }))
+  }
+
   /**
    * A single rule, scoped to its site so that an ID from another site cannot be reached through it.
    *

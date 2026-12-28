@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from 'drizzle-orm'
-import { groups as groupsTable, pages as pagesTable } from '../db/schema.ts'
+import { pages as pagesTable } from '../db/schema.ts'
 import {
   applyContentFixes,
   CONTENT_FIXES,
@@ -8,7 +8,6 @@ import {
 } from '../helpers/contentFixes.ts'
 import { hashContent } from './rendering.ts'
 import type { ContentFix } from '../helpers/contentFixes.ts'
-import type { GroupRule } from './groups.ts'
 import type { PageActor } from './pages.ts'
 
 /** The editor of a page that only sends its reader somewhere else. */
@@ -256,24 +255,17 @@ class ContentFixes {
    * at before anything is saved.
    */
   async tagRuleConflicts(siteId: string): Promise<TagRuleConflict[]> {
-    const groups = await WIKI.db
-      .select({ name: groupsTable.name, rules: groupsTable.rules })
-      .from(groupsTable)
-      .orderBy(asc(groupsTable.name))
     const conflicts: TagRuleConflict[] = []
-    for (const group of groups) {
-      for (const rule of (group.rules ?? []) as GroupRule[]) {
-        if (rule.match !== 'TAG' && rule.match !== 'TAGALL') {
-          continue
-        }
-        if (rule.sites?.length > 0 && !rule.sites.includes(siteId)) {
-          continue
-        }
-        for (const tag of rule.tags ?? []) {
-          const normalized = normalizeTag(tag)
-          if (normalized !== tag.trim().toLowerCase()) {
-            conflicts.push({ group: group.name, rule: rule.name, tag, normalized })
-          }
+    for (const reference of await WIKI.models.tags.pageRuleReferences(siteId)) {
+      for (const tag of reference.tags) {
+        const normalized = normalizeTag(tag)
+        if (normalized !== tag.toLowerCase()) {
+          conflicts.push({
+            group: reference.group ?? '',
+            rule: reference.name,
+            tag,
+            normalized
+          })
         }
       }
     }

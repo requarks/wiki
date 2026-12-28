@@ -282,6 +282,11 @@ class Feedback {
     }
   }
 
+  /** Every board of a site, in every locale, from the in-memory list. */
+  boardsOf(siteId: string): BoardRef[] {
+    return [...this.#boards.values()].flat().filter((board) => board.siteId === siteId)
+  }
+
   /** The board whose front page IS this path, from the in-memory list. */
   boardAt(siteId: string, locale: string, path: string): BoardRef | null {
     return this.#boards.get(`${siteId}:${locale}`)?.find((board) => board.path === path) ?? null

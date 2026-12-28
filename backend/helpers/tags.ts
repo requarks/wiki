@@ -42,3 +42,21 @@ export function assertValidTags(tags: string[] | undefined, kept: string[] = [])
     )
   }
 }
+
+/**
+ * A page's tags with one of them renamed, or taken off when `to` is null.
+ *
+ * The new name takes the old one's place in the order, and a page already carrying it keeps it once —
+ * renaming a tag to one that exists is merging the two. Compared exactly, as `pages.tags` is searched:
+ * `API` and `api` are two tags until somebody makes them one.
+ */
+export function replaceTag(tags: string[], from: string, to: string | null): string[] {
+  const out: string[] = []
+  for (const tag of tags) {
+    const next = tag === from ? to : tag
+    if (next !== null && !out.includes(next)) {
+      out.push(next)
+    }
+  }
+  return out
+}
