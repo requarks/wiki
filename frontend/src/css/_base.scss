@@ -79,6 +79,29 @@ body::-webkit-scrollbar-thumb {
   background-color: #343b48;
 }
 
+/*
+  What an image is shown on, so that its transparent areas read as transparent. The dark squares are
+  mid greys rather than the theme's own dark shades, on which a drawing in black would be lost.
+*/
+.bg-checkerboard {
+  --checker-base: #fff;
+  --checker-square: #e5e5e5;
+
+  background-color: var(--checker-base);
+  background-image: conic-gradient(
+    var(--checker-square) 25%,
+    transparent 0 50%,
+    var(--checker-square) 0 75%,
+    transparent 0
+  );
+  background-size: 16px 16px;
+
+  @at-root .body--dark & {
+    --checker-base: #4a4a4a;
+    --checker-square: #5c5c5c;
+  }
+}
+
 // ------------------------------------------------------------------
 // FORMS
 // ------------------------------------------------------------------

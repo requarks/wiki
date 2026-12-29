@@ -77,7 +77,7 @@
           -->
           <div
             v-show="state.status === `ready`"
-            class="asset-editor-canvas"
+            class="asset-editor-canvas bg-checkerboard"
             :style="{ width: `${display.width}px`, height: `${display.height}px` }">
             <canvas ref="canvas" :style="{ filter: previewFilter }" />
             <div v-if="state.panel === `straighten`" class="asset-editor-grid" />
@@ -1310,15 +1310,12 @@ onBeforeUnmount(() => {
 
   /*
     Exactly the size the preview is shown at, so that the region box laid over it can place itself in
-    percentages. The checkerboard is what makes transparency visible, which Pad and Straighten can
-    both produce.
+    percentages. The checkerboard behind it is what makes transparency visible, which Pad and
+    Straighten can both produce.
   */
   &-canvas {
     position: relative;
     flex: none;
-    background-color: #fff;
-    background-image: conic-gradient(#ccc 25%, transparent 0 50%, #ccc 0 75%, transparent 0);
-    background-size: 16px 16px;
 
     canvas {
       display: block;

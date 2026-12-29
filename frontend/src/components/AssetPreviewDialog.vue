@@ -56,6 +56,7 @@
         -->
         <img
           v-show="state.status === `loaded`"
+          class="bg-checkerboard"
           :src="src"
           :alt="fileName"
           @load="onLoad"

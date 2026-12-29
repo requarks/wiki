@@ -206,7 +206,9 @@
                 v-if="currentFileDetails.thumbnail && currentFileDetails.viewable"
                 :aria-label="t(`common.actions.view`)"
                 @click="viewCurrentFile">
-                <img class="w-full rounded object-cover" :src="currentFileDetails.thumbnail" />
+                <img
+                  class="bg-checkerboard w-full rounded object-cover"
+                  :src="currentFileDetails.thumbnail" />
               </button>
               <img
                 class="mb-4 w-full rounded object-cover"
