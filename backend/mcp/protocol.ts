@@ -195,6 +195,11 @@ async function instructionsFor(ctx: McpContext): Promise<string> {
       'Cite every page you rely on by its url, so the person can check it. Mention when a page was last updated if its age matters.'
     )
   }
+  if (can('query_base_records')) {
+    reading.push(
+      'Some pages are bases: tables of records rather than prose. For a question about a list of things (what is overdue, who owns what), find one with list_bases, read its fields with get_base, and filter with query_base_records.'
+    )
+  }
   if (can('lookup_term')) {
     reading.push('If an internal name or acronym is unclear, look it up with lookup_term.')
   }
@@ -220,6 +225,11 @@ async function instructionsFor(ctx: McpContext): Promise<string> {
       'Search before creating: update the page that covers the topic rather than starting another. Read a page with get_page before changing it, and pass its versionId.',
       'Change only what is wrong or missing, with find-and-replace edits rather than rewriting the page, and give a one-sentence reason saying why.',
       'Fix the broken links a write reports.'
+    )
+  }
+  if (can('update_base_records')) {
+    contributing.push(
+      'A base is edited live, with no draft: a change is seen at once by everybody who has it open. Change the records you were asked about, and its tables, fields and views only when that is what was asked for.'
     )
   }
   if (can('suggest_edit')) {

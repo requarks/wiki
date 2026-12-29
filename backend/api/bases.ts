@@ -1,13 +1,11 @@
-import { inArray } from 'drizzle-orm'
 import { validate as uuidValidate } from 'uuid'
 
 import { audit } from '../helpers/audit.ts'
 import { applyView, type FieldDef } from '../helpers/records/index.ts'
-import { liveCondition, maySeeUnpublished } from '../helpers/publishing.ts'
+import { maySeeUnpublished } from '../helpers/publishing.ts'
+import { currentVia } from '../helpers/via.ts'
 import { actorFrom, mayOnPage, unlockedFor, unpublishedFor, userRequired } from './pages.ts'
-import { pages as pagesTable, users as usersTable } from '../db/schema.ts'
 import { BASE_EDITOR } from '../models/pages.ts'
-import { and, eq, sql } from 'drizzle-orm'
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { BaseOp, BaseRow } from '../models/bases.ts'
@@ -382,7 +380,8 @@ async function routes(app: FastifyInstance) {
           id: actor.id,
           access: { groupIds: actor.groupIds, permissions: actor.permissions },
           mayEditStructure: loaded.mayEditStructure,
-          via: req.apiKey ? 'api' : null
+          // -> An assistant's change comes through here too, called in-process by the MCP tools
+          via: currentVia() ?? (req.apiKey ? 'api' : null)
         },
         ops: req.body.ops,
         client: req.body.client
@@ -645,63 +644,15 @@ async function routes(app: FastifyInstance) {
       if (!loaded) {
         return
       }
-      const users: Record<string, { name: string; hasAvatar: boolean; isActive: boolean }> = {}
-      const userIds = [...new Set(req.body.users ?? [])]
-      if (userIds.length > 0) {
-        const rows = await WIKI.db
-          .select({
-            id: usersTable.id,
-            name: usersTable.name,
-            hasAvatar: usersTable.hasAvatar,
-            isActive: usersTable.isActive
-          })
-          .from(usersTable)
-          .where(inArray(usersTable.id, userIds))
-        for (const row of rows) {
-          users[row.id] = { name: row.name, hasAvatar: row.hasAvatar, isActive: row.isActive }
-        }
-      }
-
-      const pages: Record<
-        string,
-        | { status: 'ok'; title: string; path: string; locale: string; icon: string | null }
-        | { status: 'restricted' | 'missing' }
-      > = {}
-      const pageIds = [...new Set(req.body.pages ?? [])]
-      if (pageIds.length > 0) {
-        const rows = await WIKI.db
-          .select({
-            id: pagesTable.id,
-            title: pagesTable.title,
-            path: pagesTable.path,
-            locale: pagesTable.locale,
-            icon: pagesTable.icon,
-            tags: pagesTable.tags,
-            isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
-          })
-          .from(pagesTable)
-          .where(and(eq(pagesTable.siteId, req.params.siteId), inArray(pagesTable.id, pageIds)))
-        const actor = WIKI.models.groups.actorForRequest(req)
-        const signedIn = Boolean(actorFrom(req))
-        for (const id of pageIds) {
-          pages[id] = { status: 'missing' }
-        }
-        for (const row of rows) {
-          const ref = {
-            siteId: req.params.siteId,
-            path: row.path,
-            locale: row.locale,
-            tags: row.tags ?? []
-          }
-          const readable =
-            mayOnPage(req, 'read:pages', ref) &&
-            (row.isLive || (signedIn && maySeeUnpublished(actor, ref)))
-          pages[row.id] = readable
-            ? { status: 'ok', title: row.title, path: row.path, locale: row.locale, icon: row.icon }
-            : { status: 'restricted' }
-        }
-      }
-      return { users, pages }
+      const actor = WIKI.models.groups.actorForRequest(req)
+      const signedIn = Boolean(actorFrom(req))
+      return WIKI.models.bases.resolveReferences(
+        req.params.siteId,
+        { users: req.body.users ?? [], pages: req.body.pages ?? [] },
+        (ref, isLive) =>
+          mayOnPage(req, 'read:pages', ref) &&
+          (isLive || (signedIn && maySeeUnpublished(actor, ref)))
+      )
     }
   )
 }

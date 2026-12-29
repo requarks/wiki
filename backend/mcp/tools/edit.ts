@@ -3,7 +3,7 @@ import { resolveLink } from '../../helpers/pageLinks.ts'
 import { sourceLinkHrefs } from '../../helpers/linkRewrite.ts'
 import { audit } from '../../helpers/audit.ts'
 import { retagRefusal } from '../../api/pages.ts'
-import { PAGE_ICON_COLORS, SOURCE_SYNTAX } from '../../models/pages.ts'
+import { BASE_EDITOR, PAGE_ICON_COLORS, SOURCE_SYNTAX } from '../../models/pages.ts'
 import { mayOnPage, pageUrl } from '../context.ts'
 import { loadPageRef, loadReadablePage, PAGE_REF_PROPERTIES, pageFields } from '../content.ts'
 import { jsonResult, ToolError } from '../tool.ts'
@@ -38,7 +38,7 @@ const EDITS_SCHEMA = {
   }
 }
 
-const REASON_SCHEMA = {
+export const REASON_SCHEMA = {
   type: 'string',
   minLength: 3,
   maxLength: 255,
@@ -75,7 +75,7 @@ async function assertIcon(icon: string): Promise<void> {
  * whose page rules decide whether the render may keep scripts and styles, as they do for the same
  * token on `/_api` (dev/specs/mcp.md §6.2).
  */
-function writerOf(ctx: McpContext): PageActor {
+export function writerOf(ctx: McpContext): PageActor {
   if (!ctx.user) {
     // -> Write tools need `mcp:write`, which an anonymous caller never holds; this is the backstop
     throw new ToolError('Writing needs a personal access token.')
@@ -197,7 +197,8 @@ async function writeAnswer(
   })
 }
 
-const createPage: McpTool<{
+/** What says where a new page goes and how it is listed: the arguments every tool making one shares. */
+export interface NewPageArgs {
   path: string
   locale?: string
   title: string
@@ -205,9 +206,129 @@ const createPage: McpTool<{
   icon?: string
   iconColor?: string
   tags?: string[]
-  content: string
   reason: string
-}> = {
+}
+
+export const NEW_PAGE_PROPERTIES = {
+  path: {
+    type: 'string',
+    minLength: 1,
+    maxLength: 2048,
+    description:
+      'Where the page goes, without a locale prefix: lowercase words separated by hyphens, folders by slashes, e.g. `runbooks/database-credentials`.'
+  },
+  locale: {
+    type: 'string',
+    maxLength: 10,
+    description: "The page's locale. The site's primary locale when absent."
+  },
+  title: { type: 'string', minLength: 1, maxLength: 255 },
+  description: {
+    type: 'string',
+    maxLength: 255,
+    description: 'One sentence saying what the page is for. Shown in search results.'
+  },
+  icon: {
+    type: 'string',
+    maxLength: 255,
+    description: `${ICON_DESCRIPTION} Leave out for the default page icon.`
+  },
+  iconColor: {
+    type: 'string',
+    enum: [...PAGE_ICON_COLORS],
+    description: ICON_COLOR_DESCRIPTION
+  },
+  tags: {
+    type: 'array',
+    maxItems: 20,
+    items: { type: 'string', minLength: 1, maxLength: 255 },
+    description: 'Use tags the wiki already uses (list_tags) where they fit.'
+  }
+} as const
+
+/**
+ * Where a new page goes, once it is known that the caller may create one there.
+ *
+ * @param updateWith How to change a page found to be there already, for the error that says so
+ */
+async function newPagePlace(
+  ctx: McpContext,
+  args: NewPageArgs,
+  updateWith: string
+): Promise<{ locale: string; path: string }> {
+  // -> One the site offers, as the create route settles it: it becomes part of where the page is
+  //    stored (`localeToWrite`)
+  const locale = WIKI.models.sites.localeToWrite(ctx.siteId, args.locale)
+  const path = normalizeNewPagePath(args.path)
+
+  // -> Before anything else, so that the answer to "it is already there" is the page to update. Only
+  //    for a page the caller may read: that another is in the way waits until they are known to be
+  //    able to write here, or it would tell anybody which paths are taken by pages hidden from them
+  const existingId = await WIKI.models.pages.idAtPath(ctx.siteId, locale, path)
+  if (existingId) {
+    const existing = await loadReadablePage(ctx, existingId).catch(() => null)
+    if (existing) {
+      throw new ToolError(
+        `A page already exists at ${path}: ${pageUrl(ctx, existing.locale, existing.path)} (id ${existing.id}). ${updateWith}`
+      )
+    }
+  }
+
+  // -> As the create route asks: of the page as it is about to be, tags and all
+  const incoming = { siteId: ctx.siteId, path, locale, tags: args.tags ?? [] }
+  if (!mayOnPage(ctx, 'write:pages', incoming)) {
+    throw new ToolError('You are not allowed to create a page there.')
+  }
+  if (incoming.tags.length > 0 && !mayOnPage(ctx, 'write:tags', incoming)) {
+    throw new ToolError('You are not allowed to assign tags to a page there.')
+  }
+  if (existingId) {
+    throw new ToolError(`A page already exists at ${path} in ${locale}. Choose another path.`)
+  }
+  return { locale, path }
+}
+
+/** Create a page as the caller, with every check creating one takes, and record that they did. */
+export async function createPageAs(
+  ctx: McpContext,
+  args: NewPageArgs,
+  { editor, content, updateWith }: { editor: string; content: string; updateWith: string }
+): Promise<{ page: Page; versionId: string | null; actor: PageActor }> {
+  const actor = writerOf(ctx)
+  const { locale, path } = await newPagePlace(ctx, args, updateWith)
+  const icon = args.icon?.trim() ?? ''
+  await assertIcon(icon)
+
+  const { page, versionId } = await WIKI.models.pages.createPage(
+    ctx.siteId,
+    {
+      path,
+      locale,
+      title: args.title,
+      description: args.description ?? '',
+      // -> Left out rather than empty when none is named, for an editor whose pages have their own
+      ...(icon ? { icon } : {}),
+      iconColor: args.iconColor ?? '',
+      tags: args.tags ?? [],
+      editor,
+      content,
+      publishState: WIKI.models.mcp.getConfig().newPagePublishState,
+      reasonForChange: args.reason
+    },
+    actor
+  )
+  await audit(ctx.req, 'page', 'createPage', {
+    pageId: page.id,
+    siteId: ctx.siteId,
+    locale: page.locale,
+    path: page.path,
+    title: page.title,
+    versionId
+  })
+  return { page, versionId, actor }
+}
+
+const createPage: McpTool<NewPageArgs & { content: string }> = {
   name: 'create_page',
   title: 'Create a page',
   description:
@@ -218,40 +339,7 @@ const createPage: McpTool<{
   inputSchema: {
     type: 'object',
     properties: {
-      path: {
-        type: 'string',
-        minLength: 1,
-        maxLength: 2048,
-        description:
-          'Where the page goes, without a locale prefix: lowercase words separated by hyphens, folders by slashes, e.g. `runbooks/database-credentials`.'
-      },
-      locale: {
-        type: 'string',
-        maxLength: 10,
-        description: "The page's locale. The site's primary locale when absent."
-      },
-      title: { type: 'string', minLength: 1, maxLength: 255 },
-      description: {
-        type: 'string',
-        maxLength: 255,
-        description: 'One sentence saying what the page is for. Shown in search results.'
-      },
-      icon: {
-        type: 'string',
-        maxLength: 255,
-        description: `${ICON_DESCRIPTION} Leave out for the default page icon.`
-      },
-      iconColor: {
-        type: 'string',
-        enum: [...PAGE_ICON_COLORS],
-        description: ICON_COLOR_DESCRIPTION
-      },
-      tags: {
-        type: 'array',
-        maxItems: 20,
-        items: { type: 'string', minLength: 1, maxLength: 255 },
-        description: 'Use tags the wiki already uses (list_tags) where they fit.'
-      },
+      ...NEW_PAGE_PROPERTIES,
       content: {
         type: 'string',
         minLength: 1,
@@ -265,66 +353,14 @@ const createPage: McpTool<{
     additionalProperties: false
   },
   async run(ctx, args) {
-    const actor = writerOf(ctx)
     await assertCanRender()
-    // -> One the site offers, as the create route settles it: it becomes part of where the page is
-    //    stored (`localeToWrite`)
-    const locale = WIKI.models.sites.localeToWrite(ctx.siteId, args.locale)
-    const path = normalizeNewPagePath(args.path)
-
-    // -> Before anything else, so that the answer to "it is already there" is the page to update. Only
-    //    for a page the caller may read: that another is in the way waits until they are known to be
-    //    able to write here, or it would tell anybody which paths are taken by pages hidden from them
-    const existingId = await WIKI.models.pages.idAtPath(ctx.siteId, locale, path)
-    if (existingId) {
-      const existing = await loadReadablePage(ctx, existingId).catch(() => null)
-      if (existing) {
-        throw new ToolError(
-          `A page already exists at ${path}: ${pageUrl(ctx, existing.locale, existing.path)} (id ${existing.id}). Read it with get_page and change it with update_page rather than creating another.`
-        )
-      }
-    }
-
-    // -> As the create route asks: of the page as it is about to be, tags and all
-    const incoming = { siteId: ctx.siteId, path, locale, tags: args.tags ?? [] }
-    if (!mayOnPage(ctx, 'write:pages', incoming)) {
-      throw new ToolError('You are not allowed to create a page there.')
-    }
-    if (incoming.tags.length > 0 && !mayOnPage(ctx, 'write:tags', incoming)) {
-      throw new ToolError('You are not allowed to assign tags to a page there.')
-    }
-    if (existingId) {
-      throw new ToolError(`A page already exists at ${path} in ${locale}. Choose another path.`)
-    }
-    const icon = args.icon?.trim() ?? ''
-    await assertIcon(icon)
-
-    const { page, versionId } = await WIKI.models.pages.createPage(
-      ctx.siteId,
-      {
-        path,
-        locale,
-        title: args.title,
-        description: args.description ?? '',
-        icon,
-        iconColor: args.iconColor ?? '',
-        tags: args.tags ?? [],
-        editor: 'markdown',
-        content: args.content,
-        publishState: WIKI.models.mcp.getConfig().newPagePublishState,
-        reasonForChange: args.reason
-      },
-      actor
-    )
-    await WIKI.models.pages.queueRerender(ctx.siteId, page.id, actor)
-    await audit(ctx.req, 'page', 'createPage', {
-      pageId: page.id,
-      siteId: ctx.siteId,
-      locale: page.locale,
-      path: page.path,
-      title: page.title,
-      versionId
+    const { page, versionId, actor } = await createPageAs(ctx, args, {
+      editor: 'markdown',
+      content: args.content,
+      updateWith:
+        'Read it with get_page and change it with update_page rather than creating another.'
     })
+    await WIKI.models.pages.queueRerender(ctx.siteId, page.id, actor)
     return writeAnswer(ctx, page, versionId, args.content, { queued: true })
   }
 }
@@ -345,7 +381,7 @@ const updatePage: McpTool<
   name: 'update_page',
   title: 'Update a page',
   description:
-    'Changes an existing page: corrects what is wrong, updates what is out of date, adds what is missing. Read the page with get_page first and pass its `versionId` as `baseVersionId`; if the page has changed since, nothing is written and you are told the current version, so read it again. Prefer `edits` (exact find-and-replace on the source) over sending the whole `content`. Change only what you mean to. If you may not edit the page, suggest_edit sends the change to its reviewers instead, and post_comment flags the problem. The answer lists any links that reach no page.',
+    'Changes an existing page: corrects what is wrong, updates what is out of date, adds what is missing. Read the page with get_page first and pass its `versionId` as `baseVersionId`; if the page has changed since, nothing is written and you are told the current version, so read it again. Prefer `edits` (exact find-and-replace on the source) over sending the whole `content`. Change only what you mean to. If you may not edit the page, suggest_edit sends the change to its reviewers instead, and post_comment flags the problem. For a base (a page of tables), only the title, description, icon and tags are changed here. The answer lists any links that reach no page.',
   group: 'edit',
   category: 'pages',
   readOnly: false,
@@ -399,12 +435,21 @@ const updatePage: McpTool<
         'You may not edit this page. Use suggest_edit to send the change to its reviewers, or post_comment to point out what is wrong.'
       )
     }
-    if (!WRITABLE_EDITORS.has(page.editor)) {
+    // -> A base has no source: what it is called and how it is listed is a page's, and is changed here
+    const isBase = page.editor === BASE_EDITOR
+    if (isBase && (args.edits || args.content !== undefined)) {
+      throw new ToolError(
+        'This page is a base, which has no content to edit. Read it with get_base, and change its records with add_base_records, update_base_records and delete_base_records, and its tables, fields and views with the other base tools. Only its title, description, icon and tags are changed here.'
+      )
+    }
+    if (!isBase && !WRITABLE_EDITORS.has(page.editor)) {
       throw new ToolError(
         `This page is written with the ${page.editor} editor, which is not prose an assistant can edit.`
       )
     }
-    await assertCanRender()
+    if (!isBase) {
+      await assertCanRender()
+    }
 
     /*
       Against the version the agent read, so that a correction is always made to what the page says

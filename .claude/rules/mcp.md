@@ -53,7 +53,15 @@ The wiki as a Model Context Protocol server at `/_mcp`, so that an AI assistant 
 - **An action whose rules live in its REST route** (posting a comment, a suggestion, a glossary term)
   **is called in-process** through `callApi` (`mcp/inject.ts`) rather than re-implemented in the
   tool, so the cooldown, spam check, notifications and audit cannot drift from `/_api`.
-- **Page writes need the Puppeteer extension** and answer unavailable without it, and
+- **A base is read and changed under the page's own terms** (`mcp/tools/bases.ts`): the reading tools
+  are in the `pages` group and the writing ones in `edit`, deletions included since what goes is kept
+  in the base's trash, so a base has no switch, scope or permission of its own. The tools speak names
+  in both directions and `mcp/bases.ts` turns them into ids and back, with nothing of the database in
+  it: **what a tool answers with is always something it takes**. Anything `normalizeViewConfig` would
+  drop in silence is refused there instead, and a change that would lose values (a conversion, a choice
+  removed) is refused with how many records it touches until `allowDataLoss` is sent. A user is found
+  by name only among those the table already names, since no token reaches the wiki's list of users.
+- **Page writes need the Puppeteer extension** (a base does not: its render is the server's own) and answer unavailable without it, and
   `update_page` refuses a page with an open collaboration room on this instance — an editor's next
   save would silently overwrite the agent's change.
 - **OAuth 2.1 is how the remote connectors sign in** (`controllers/oauth.ts`, `models/oauth.ts`,

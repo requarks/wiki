@@ -338,7 +338,7 @@ interface RelayEnvelope {
   /** Room: a page id, or another kind's id behind its prefix. */
   r: string
   t: 'update' | 'awareness' | 'hello' | 'state' | 'resync' | 'saved' | 'deleted' | 'access' | 'base'
-  /** Payload: base64 for the binary kinds, JSON for `saved` and `base`, absent for `hello`. */
+  /** Payload: base64 (of JSON, for `base`), JSON for `saved`, absent for `hello`. */
   p?: string
   /** Instance this is addressed to, when it is a reply rather than a broadcast. */
   to?: string
@@ -1550,6 +1550,11 @@ export default {
       return
     }
     const envelope: RelayEnvelope = { ...message, i: WIKI.INSTANCE_ID }
+    if (envelope.t === 'base' && envelope.p) {
+      // -> As the binary kinds are, so that a chunk is as many bytes as it is characters: JSON grows
+      //    when it is quoted again in the envelope, past what postgres accepts
+      envelope.p = Buffer.from(envelope.p).toString('base64')
+    }
     const sealKey = relayKey ?? this.rooms.get(message.r)?.target.relayKey
     if (!sealKey && envelope.p && envelope.t !== 'base' && isDataRoomId(envelope.r)) {
       // -> Never sent in the clear, regardless of how it came to be without its key
@@ -1725,7 +1730,8 @@ export default {
       case 'base': {
         const room = this.rooms.get(envelope.r)
         if (room && envelope.p) {
-          this.sendToRoom(room, noticeFrame(JSON.parse(envelope.p)))
+          const message = Buffer.from(envelope.p, 'base64').toString()
+          this.sendToRoom(room, noticeFrame(JSON.parse(message)))
         }
         break
       }

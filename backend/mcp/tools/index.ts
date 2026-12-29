@@ -6,6 +6,7 @@ import { holdsScope } from '../context.ts'
 import { isCanonicalUuid } from '../../helpers/common.ts'
 import { effectiveMaintenance } from '../../helpers/maintenance.ts'
 import { assetTools } from './assets.ts'
+import { baseEditTools, baseReadTools } from './bases.ts'
 import { commentTools, suggestTools } from './contribute.ts'
 import { dataRoomTools } from './dataRooms.ts'
 import { destructiveTools } from './destructive.ts'
@@ -23,12 +24,14 @@ import type { TokenScope } from '../../models/personalTokens.ts'
 const ALL_TOOLS: McpTool[] = [
   ...discoverTools,
   ...pageTools,
+  ...baseReadTools,
   ...historyTools,
   ...glossaryTools,
   ...navigationTools,
   ...commentTools,
   ...suggestTools,
   ...editTools,
+  ...baseEditTools,
   ...assetTools,
   ...dataRoomTools,
   ...destructiveTools

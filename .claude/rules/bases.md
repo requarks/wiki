@@ -6,6 +6,8 @@ paths:
   - "backend/helpers/baseRender.ts"
   - "backend/tasks/simple/export-bases.ts"
   - "backend/core/collab.ts"
+  - "backend/mcp/bases.ts"
+  - "backend/mcp/tools/bases.ts"
   - "backend/controllers/collab.ts"
   - "frontend/src/components/PageBase.vue"
   - "frontend/src/components/EditorBase.vue"
@@ -35,8 +37,9 @@ editor. **`dev/specs/bases.md` is the design**; `models/bases.ts`, `api/bases.ts
 - **Every change goes through `bases.commit`**, which takes the base's row lock, checks each operation
   against the base as it stands, applies the batch or none of it, records it in `baseChanges` with what
   each operation replaced, and moves `bases.seq` on by one. The lock is what numbers changes without
-  gaps across instances; the log IS the history. A new way of changing a base — an MCP tool, an import
-  — commits operations; it never writes the tables. The commit answers with the change as applied,
+  gaps across instances; the log IS the history. A new way of changing a base — an import, say —
+  commits operations; it never writes the tables. The MCP tools send theirs to the route below,
+  in-process, and are marked `via: 'mcp'` by `currentVia()`. The commit answers with the change as applied,
   ops included even for a bulk one (undo needs them); the broadcast leaves a bulk change's ops out and
   says which tables to reload.
 - **Commits travel over REST, changes come back over the socket.** `POST …/bases/:pageId/changes` is

@@ -189,6 +189,7 @@ client. The consent page was looked at in both themes, signed out (sent to login
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_navigation`, `update_navigation`, for pages and folders | `mcp/tools/navigation.ts`; the `navigation` group (`MCP_TOOL_GROUPS`, `base.yml`, `AdminMcp.vue`)                                                     |
 | The `manage:navigation` checks, shared                       | `mayManageAt` / `mayEditItemsAt` in `models/navigation.ts`, taking the caller's question — the route's from the request, the tools' from `McpContext` |
+| The base tools: records, tables, fields and views            | `mcp/tools/bases.ts`, names to ids and back in `mcp/bases.ts`; see [bases.md §12.6](bases.md#126-rest-api-and-mcp)                                    |
 | Writing a menu against what was read                         | `navigation.itemsRevision`, `navigation.itemsNavId`                                                                                                   |
 
 **Not built**:
@@ -510,6 +511,7 @@ Four things decide whether a call goes through, and they are asked in this order
 | ------------- | ----------------------------------------------------------------------------- | ------------------ | ---------------------------------------------------------- | ------- |
 | `discover`    | `search_pages`, `browse_tree`, `list_tags`, `recent_changes`                  | `pages:read`       | `read:pages`                                               | on      |
 | `pages`       | `get_page`; `get_page_links`, `get_backlinks`                                 | `pages:read`       | `read:pages`, `read:source` for the source                 | on      |
+|               | `list_bases`, `get_base`, `query_base_records`                                | `pages:read`       | `read:pages`                                               |         |
 | `history`     | `list_versions`, `get_version`, `diff_versions`                               | `pages:read`       | `read:history`                                             | on      |
 | `glossary`    | `lookup_term`, `list_terms`                                                   | `glossary:read`    | `read:glossary`                                            | on      |
 |               | `define_term`, `update_term`                                                  | `glossary:write`   | `manage:glossary`                                          |         |
@@ -519,6 +521,9 @@ Four things decide whether a call goes through, and they are asked in this order
 |               | `post_comment`, with optional annotations                                     | `comments:write`   | `write:comments`                                           |         |
 | `suggest`     | `suggest_edit` through the approvals flow                                     | `approvals:write`  | the site's approval rules                                  | on      |
 | `edit`        | `create_page`, `update_page`                                                  | `pages:write`      | `write:pages`, `write:tags` for tags                       | on      |
+|               | `create_base`; `add_`, `update_` and `delete_base_records`                    | `pages:write`      | `write:pages`                                              |         |
+|               | `create_` and `update_base_table`, `add_base_fields`, `update_base_field`     | `pages:write`      | the same, and `manage:pages` while the structure is locked |         |
+|               | `create_` and `update_base_view`, `delete_base_item`                          | `pages:write`      | the same                                                   |         |
 | `assets`      | `list_assets`, `get_asset` — images as MCP image content, size-capped         | `assets:read`      | `read:assets`                                              | off     |
 |               | `upload_asset`                                                                | `assets:write`     | `write:assets`                                             |         |
 | `dataRooms`   | `list_data_rooms`, `get_data_room`, `get_data_room_file`                      | `datarooms:read`   | being in the room, and the room allowing assistants        | off     |

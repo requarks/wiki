@@ -12,6 +12,7 @@ import {
   windowOf
 } from '../content.ts'
 import { blocksResult, jsonResult, ToolError } from '../tool.ts'
+import { BASE_EDITOR } from '../../models/pages.ts'
 import type { McpContext } from '../context.ts'
 import type { PageRef } from '../content.ts'
 import type { McpTool } from '../tool.ts'
@@ -147,7 +148,10 @@ const getPage: McpTool<PageRef & { section?: string; offset: number; length?: nu
       text = section
       meta.section = args.section
     }
-    if (!text && format === 'rendered') {
+    if (page.editor === BASE_EDITOR) {
+      meta.note =
+        'This page is a base: tables of records. What follows is only a plain copy of its first table, some minutes old. Use get_base for its tables, fields and views, and query_base_records for its records.'
+    } else if (!text && format === 'rendered') {
       meta.note =
         'This page has no rendered content yet. It may have just been written and be waiting for the renderer.'
     }

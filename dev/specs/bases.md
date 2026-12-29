@@ -823,8 +823,18 @@ REST, under `/_api/sites/:siteId/bases/:baseId`, page rules checked in the handl
   the client reloads.
 - `GET …/tables/:tableId/export.csv`, `POST …/tables/:tableId/import` (CSV, with a dry-run).
 
-MCP: `list_bases`, `get_base` (structure), `query_records` (read), `update_records` / `add_records`
-(write tools, `via: 'mcp'` on the change). Structured rows are a much better fit for an agent than
+MCP (`mcp/tools/bases.ts`), under the same groups, scopes and page permissions as any page:
+
+- **Reading**: `list_bases`, `get_base` (structure), `query_base_records` (filters, sorts, a view,
+  paging, and summaries computed over every match).
+- **Records**: `add_base_records`, `update_base_records`, `delete_base_records`.
+- **Structure**: `create_base`, `create_base_table`, `update_base_table`, `add_base_fields`,
+  `update_base_field` (conversions included), `create_base_view`, `update_base_view`,
+  `delete_base_item`.
+
+Everything is named rather than given by id, in both directions, and each change is one commit through
+`POST …/changes`, marked `via: 'mcp'`. Restoring what was deleted, reading the history and locking the
+structure are left to people. Structured rows are a much better fit for an agent than
 search when the question is "which tasks are overdue".
 
 ### 12.7 Everything else
@@ -1159,7 +1169,8 @@ dialog, dark mode).
 
 **Built**
 
-- Storage, the commit path, the change log, and the REST API (§4, §6.2, §12.6 without MCP).
+- Storage, the commit path, the change log, and the REST API (§4, §6.2, §12.6).
+- The MCP tools (§12.6).
 - The live room: changes, presence, gap fill, reload on refusal.
 - Every field type in §5, conversions with the loss counted before they are made, removed choices
   cleared from cells.
@@ -1174,16 +1185,14 @@ dialog, dark mode).
 
 **Not built yet**, roughly in the order worth doing:
 
-1. **MCP tools** (§12.6): `list_bases`, `get_base`, `query_records`, `add_records`, `update_records`, each
-   committing through `bases.commit` with `via: 'mcp'`.
-2. **The daily digest** for watchers (§12.4): the `baseActivity` notification category and its daily task.
-3. **`block-base`**, a view embedded in another page (§12.5). `applyView` and the records route already
+1. **The daily digest** for watchers (§12.4): the `baseActivity` notification category and its daily task.
+2. **`block-base`**, a view embedded in another page (§12.5). `applyView` and the records route already
    answer what it needs.
-4. **Restoring a whole table to a moment** (§7.3), server-side. Reverting change by change is built.
-5. **History retention** (§7.4) and the purge of soft-deleted records past it.
-6. **Webhooks** for base changes, and **metrics**.
-7. **Rebalancing positions** when keys grow long (§17), and the **cap on live readers** per instance (§16).
-8. "Save to view" for structure editors' private adjustments; swimlanes on the board; the small-screen
+3. **Restoring a whole table to a moment** (§7.3), server-side. Reverting change by change is built.
+4. **History retention** (§7.4) and the purge of soft-deleted records past it.
+5. **Webhooks** for base changes, and **metrics**.
+6. **Rebalancing positions** when keys grow long (§17), and the **cap on live readers** per instance (§16).
+7. "Save to view" for structure editors' private adjustments; swimlanes on the board; the small-screen
    list layout (§11.3).
-9. Everything in [§18](#18-suggestions-and-later): record links, formulas, attachments, record comments,
+8. Everything in [§18](#18-suggestions-and-later): record links, formulas, attachments, record comments,
    forms, a calendar view.

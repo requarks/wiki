@@ -47,6 +47,7 @@ import {
 } from '../db/schema.ts'
 
 import type { AccessActor } from './groups.ts'
+import type { RulePageRef } from '../helpers/pageRules.ts'
 
 /** The database, or a transaction on it. */
 type Executor = typeof WIKI.db | Parameters<Parameters<typeof WIKI.db.transaction>[0]>[0]
@@ -168,6 +169,16 @@ export interface BaseChange {
    * the answer does. Never stored.
    */
   client?: { id: string; seq: number }
+}
+
+/** What the user and page ids in a base's cells are drawn as, for one reader. */
+export interface ResolvedReferences {
+  users: Record<string, { name: string; hasAvatar: boolean; isActive: boolean }>
+  pages: Record<
+    string,
+    | { status: 'ok'; title: string; path: string; locale: string; icon: string | null }
+    | { status: 'restricted' | 'missing' }
+  >
 }
 
 /** Who is committing, and what they may do. Decided by the caller — the route or the tool. */
@@ -1010,6 +1021,91 @@ class Bases {
         records
       }
     })
+  }
+
+  /** How many live records each of these tables holds. */
+  async recordCounts(tableIds: string[]): Promise<Record<string, number>> {
+    const counts: Record<string, number> = Object.fromEntries(tableIds.map((id) => [id, 0]))
+    if (tableIds.length > 0) {
+      const rows = await WIKI.db
+        .select({
+          tableId: baseRecordsTable.tableId,
+          count: sql<number>`count(*)`.mapWith(Number)
+        })
+        .from(baseRecordsTable)
+        .where(and(inArray(baseRecordsTable.tableId, tableIds), isNull(baseRecordsTable.deletedAt)))
+        .groupBy(baseRecordsTable.tableId)
+      for (const row of rows) {
+        counts[row.tableId] = row.count
+      }
+    }
+    return counts
+  }
+
+  /** A table's live records without their cells, in the table's order: what placing one needs. */
+  async recordPositions(tableId: string): Promise<{ id: string; position: string }[]> {
+    const rows = await WIKI.db
+      .select({ id: baseRecordsTable.id, position: baseRecordsTable.position })
+      .from(baseRecordsTable)
+      .where(and(eq(baseRecordsTable.tableId, tableId), isNull(baseRecordsTable.deletedAt)))
+    return rows.sort(comparePositioned)
+  }
+
+  /**
+   * Name the users and pages a base refers to, for one reader.
+   *
+   * A user by display name, never their email. A page by title and path only where `mayRead` says the
+   * reader may read it: any other is `restricted` and nothing else, so that a base cannot tell a
+   * reader the title of a page the page rules hide from them.
+   */
+  async resolveReferences(
+    siteId: string,
+    { users: userIds, pages: pageIds }: { users: string[]; pages: string[] },
+    mayRead: (page: RulePageRef, isLive: boolean) => boolean
+  ): Promise<ResolvedReferences> {
+    const result: ResolvedReferences = { users: {}, pages: {} }
+    const uniqueUsers = [...new Set(userIds)]
+    for (let i = 0; i < uniqueUsers.length; i += 1000) {
+      const rows = await WIKI.db
+        .select({
+          id: usersTable.id,
+          name: usersTable.name,
+          hasAvatar: usersTable.hasAvatar,
+          isActive: usersTable.isActive
+        })
+        .from(usersTable)
+        .where(inArray(usersTable.id, uniqueUsers.slice(i, i + 1000)))
+      for (const row of rows) {
+        result.users[row.id] = { name: row.name, hasAvatar: row.hasAvatar, isActive: row.isActive }
+      }
+    }
+    const uniquePages = [...new Set(pageIds)]
+    for (const id of uniquePages) {
+      result.pages[id] = { status: 'missing' }
+    }
+    for (let i = 0; i < uniquePages.length; i += 1000) {
+      const rows = await WIKI.db
+        .select({
+          id: pagesTable.id,
+          title: pagesTable.title,
+          path: pagesTable.path,
+          locale: pagesTable.locale,
+          icon: pagesTable.icon,
+          tags: pagesTable.tags,
+          isLive: sql<boolean>`${liveCondition(pagesTable)}`.mapWith(Boolean)
+        })
+        .from(pagesTable)
+        .where(
+          and(eq(pagesTable.siteId, siteId), inArray(pagesTable.id, uniquePages.slice(i, i + 1000)))
+        )
+      for (const row of rows) {
+        const ref = { siteId, path: row.path, locale: row.locale, tags: row.tags ?? [] }
+        result.pages[row.id] = mayRead(ref, row.isLive)
+          ? { status: 'ok', title: row.title, path: row.path, locale: row.locale, icon: row.icon }
+          : { status: 'restricted' }
+      }
+    }
+    return result
   }
 
   /** What a stored change looks like to a client: the ops, or for a bulk one, what to reload. */
