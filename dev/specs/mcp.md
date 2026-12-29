@@ -191,6 +191,7 @@ client. The consent page was looked at in both themes, signed out (sent to login
 | The `manage:navigation` checks, shared                       | `mayManageAt` / `mayEditItemsAt` in `models/navigation.ts`, taking the caller's question — the route's from the request, the tools' from `McpContext` |
 | The base tools: records, tables, fields and views            | `mcp/tools/bases.ts`, names to ids and back in `mcp/bases.ts`; see [bases.md §12.6](bases.md#126-rest-api-and-mcp)                                    |
 | Writing a menu against what was read                         | `navigation.itemsRevision`, `navigation.itemsNavId`                                                                                                   |
+| `list_watching`, `watch_page`, `unwatch_page`                | `mcp/tools/watching.ts`; the `watching` group; `isWatching` on `get_page` (`isWatchingFor` in `mcp/content.ts`)                                       |
 
 **Not built**:
 
@@ -519,6 +520,8 @@ Four things decide whether a call goes through, and they are asked in this order
 |               | `update_navigation`                                                           | `navigation:write` | `manage:navigation`, at the menu's owner too for its items |         |
 | `comments`    | `list_comments`, `recent_comments`                                            | `comments:read`    | `read:comments`                                            | on      |
 |               | `post_comment`, with optional annotations                                     | `comments:write`   | `write:comments`                                           |         |
+| `watching`    | `list_watching`                                                               | `profile:read`     | an account; pages it may no longer read are left out       | on      |
+|               | `watch_page`, `unwatch_page`                                                  | `profile:write`    | `read:pages`; none to unwatch by `id`                      |         |
 | `suggest`     | `suggest_edit` through the approvals flow                                     | `approvals:write`  | the site's approval rules                                  | on      |
 | `edit`        | `create_page`, `update_page`                                                  | `pages:write`      | `write:pages`, `write:tags` for tags                       | on      |
 |               | `create_base`; `add_`, `update_` and `delete_base_records`                    | `pages:write`      | `write:pages`                                              |         |
@@ -765,6 +768,17 @@ refusal comes back as the tool's error, in the route's words.
   profile's comment listing asks of each page, before it pages. **The page listings carry no count**:
   a total does not say that anything is new, and a comment does not touch its page's `updatedAt`, so
   `recent_changes` would still leave an old page with a new discussion at the bottom.
+- **`list_watching`**, **`watch_page`** and **`unwatch_page`** keep the owner's watch list, so that
+  somebody whose assistant wrote a page can ask to be told when it changes without opening it. Through
+  the REST routes, hence the `profile` scope, which no OAuth grant holds unless its owner ticks it. A
+  group of their own rather than part of `pages`, which an administrator leaving only that on expects
+  to do nothing but read. `list_watching` is not listed to an anonymous caller, who holds every read
+  scope but has no account to watch with, and `watch_page` is not where the site's notifications are
+  off, since nothing would come of it. A redirection is refused, as the page header offers no bell on
+  one. Unwatching by `id` never loads the page, so that one which became unreadable can still be let
+  go; by `path` or `url` it goes through the reading checks, or the answer would say that a page is
+  there. `get_page` answers `isWatching`, left out rather than false where the caller could not list
+  the watches.
 - **`post_comment`** flags a problem in the page's discussion — "this procedure no longer works since
   the v3 migration" — optionally **annotating the passages** it is about, so the people who can fix
   it see exactly what is wrong. An annotation is stored as a description of the article as drawn,

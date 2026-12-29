@@ -531,6 +531,7 @@ const toolGroups = [
   { key: 'glossary', icon: 'index', scopes: 'mcp:* + glossary:*' },
   { key: 'navigation', icon: 'navigation-toolbar-top', scopes: 'mcp:* + navigation:*' },
   { key: 'comments', icon: 'discussion-forum', scopes: 'mcp:* + comments:*' },
+  { key: 'watching', icon: 'inbox', scopes: 'mcp:* + profile:*' },
   { key: 'suggest', icon: 'merge-files', scopes: 'mcp:write + approvals:write' },
   { key: 'edit', icon: 'pen', scopes: 'mcp:write + pages:write' },
   { key: 'assets', icon: 'add-image', scopes: 'mcp:* + assets:*' },

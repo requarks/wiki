@@ -370,3 +370,19 @@ export async function commentsCountFor(ctx: McpContext, page: Page): Promise<num
   }
   return WIKI.models.comments.countForPage(page.id)
 }
+
+/**
+ * Whether the token's owner watches a page, or null where this caller could not list what they watch --
+ * no account, the tool group's switch, the token's scope. Null rather than false, for the reason
+ * `commentsCountFor` gives.
+ */
+export async function isWatchingFor(ctx: McpContext, page: Page): Promise<boolean | null> {
+  if (
+    !ctx.user ||
+    !WIKI.models.mcp.isGroupEnabled('watching') ||
+    !holdsScope(ctx, 'profile:read')
+  ) {
+    return null
+  }
+  return WIKI.models.pageWatching.isWatching(page.id, ctx.user.id)
+}

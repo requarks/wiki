@@ -22,9 +22,9 @@ export type WatchedPageRow = WatchedPage & { tags: string[]; isLive: boolean }
 /**
  * Page watching model
  *
- * Who has asked to be told about which pages. Nothing is sent yet — notifications are not built — so
- * this is the list and nothing more: the bell on a page reads it, the inbox lists it, and whatever
- * delivers the news later has one place to ask who wants it.
+ * Who has asked to be told about which pages. This is the list and nothing more: the bell on a page
+ * reads it, the inbox lists it, and the notifications fan-out asks it who wants the news
+ * (`watchersOf` in `notifications/recipients.ts`).
  */
 class PageWatching {
   /**

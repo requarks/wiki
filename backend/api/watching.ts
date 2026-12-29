@@ -59,8 +59,8 @@ const pageParams = {
 /**
  * Page Watching API Routes
  *
- * Who has asked to be told when a page changes. Nothing is sent yet — notifications are not built —
- * so these keep the list: the bell on a page writes to it, and the inbox reads it back.
+ * Who has asked to be told when a page changes: the bell on a page writes to the list, and the inbox
+ * reads it back. Telling them is the notifications' work (`backend/notifications/`).
  */
 async function routes(app: FastifyInstance) {
   /**

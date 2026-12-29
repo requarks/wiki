@@ -199,6 +199,7 @@ defaults:
         glossary: true
         navigation: true
         comments: true
+        watching: true
         suggest: true
         edit: true
         assets: false

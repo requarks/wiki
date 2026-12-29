@@ -17,6 +17,7 @@ export const MCP_TOOL_GROUPS = [
   'glossary',
   'navigation',
   'comments',
+  'watching',
   'suggest',
   'edit',
   'assets',

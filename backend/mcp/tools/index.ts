@@ -16,6 +16,7 @@ import { glossaryTools } from './glossary.ts'
 import { historyTools } from './history.ts'
 import { navigationTools } from './navigation.ts'
 import { pageTools } from './pages.ts'
+import { watchingTools } from './watching.ts'
 import type { ValidateFunction } from 'ajv'
 import type { McpContext } from '../context.ts'
 import type { McpTool } from '../tool.ts'
@@ -29,6 +30,7 @@ const ALL_TOOLS: McpTool[] = [
   ...glossaryTools,
   ...navigationTools,
   ...commentTools,
+  ...watchingTools,
   ...suggestTools,
   ...editTools,
   ...baseEditTools,

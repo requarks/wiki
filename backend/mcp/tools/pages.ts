@@ -1,6 +1,7 @@
 import { mayBypassPassword, mayOnPage, pageUrl, unpublishedFor } from '../context.ts'
 import {
   commentsCountFor,
+  isWatchingFor,
   loadPageRef,
   loadReadablePage,
   outlineOf,
@@ -57,6 +58,7 @@ async function describe(ctx: McpContext, page: Page) {
     mayOnPage(ctx, 'read:pages', { ...relation, siteId: ctx.siteId })
   )
   const commentsCount = await commentsCountFor(ctx, page)
+  const isWatching = await isWatchingFor(ctx, page)
   return {
     ...pageFields(ctx, page),
     versionId: await WIKI.models.pageHistory.latestVersionId(ctx.siteId, page.id),
@@ -66,6 +68,7 @@ async function describe(ctx: McpContext, page: Page) {
     editor: page.editor,
     ...(page.isLocked ? { isLocked: true } : {}),
     ...(commentsCount === null ? {} : { commentsCount }),
+    ...(isWatching === null ? {} : { isWatching }),
     ...(translations.length > 0
       ? {
           translations: translations.map((relation) => ({
@@ -83,7 +86,7 @@ const getPage: McpTool<PageRef & { section?: string; offset: number; length?: nu
   name: 'get_page',
   title: 'Read a page',
   description:
-    "Reads one wiki page: its metadata (title, URL, last update, version, translations, how many comments its discussion has), its outline of headings, and its content as markdown. Name the page by `url` (a link somebody gave you), by `id` (from a search result), or by `path` and `locale`. For a long page, read the `outline` first and ask for one `section` by its anchor or heading text, or page through with `offset`. The content is the page's source when you may read it, otherwise what readers see. Say how current it is (`updatedAt`) when that matters, and cite the page by its `url`.",
+    "Reads one wiki page: its metadata (title, URL, last update, version, translations, how many comments its discussion has, whether the person you are working for is watching it), its outline of headings, and its content as markdown. Name the page by `url` (a link somebody gave you), by `id` (from a search result), or by `path` and `locale`. For a long page, read the `outline` first and ask for one `section` by its anchor or heading text, or page through with `offset`. The content is the page's source when you may read it, otherwise what readers see. Say how current it is (`updatedAt`) when that matters, and cite the page by its `url`.",
   group: 'pages',
   category: 'pages',
   readOnly: true,
