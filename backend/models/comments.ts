@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { load } from 'js-yaml'
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import {
   commentAnnotations as annotationsTable,
   comments as commentsTable,
@@ -19,6 +19,8 @@ import type { RulePageRef } from '../helpers/pageRules.ts'
 import { readDeclaredSources, resolveDeclaredSources } from '../helpers/csp.ts'
 import type { CspDirectives } from '../helpers/csp.ts'
 import { liveCondition } from '../helpers/publishing.ts'
+import { escapeLike } from './search.ts'
+import type { SQL } from 'drizzle-orm'
 import type { AccessActor } from './groups.ts'
 
 /**
@@ -280,25 +282,37 @@ export interface CommentEntry {
 }
 
 /**
- * How much of a comment a listing of somebody's comments carries, in characters. A row shows a line or
+ * How much of a comment a listing across pages carries, in characters. A row shows a line or
  * two of it, so the rest of up to `COMMENT_MAX_LENGTH` would be bytes nobody reads.
  */
-export const AUTHORED_EXCERPT_LENGTH = 400
+export const LISTED_EXCERPT_LENGTH = 400
 
-/** One comment in a listing of what one person wrote, with the page it is on. */
-export interface AuthoredCommentEntry {
+/** One comment in a listing across pages, with the page it is on. */
+export interface ListedCommentEntry {
   id: string
   parentId: string | null
-  /** The start of the markdown source, cut at `AUTHORED_EXCERPT_LENGTH` with no regard for syntax. */
+  /** The start of the markdown source, cut at `LISTED_EXCERPT_LENGTH` with no regard for syntax. */
   excerpt: string
   createdAt: Date
   updatedAt: Date
+  authorName: string
   /** How many passages it annotates -- what stands in for its text when it has none of its own. */
   annotationCount: number
   pageId: string
   pageTitle: string
   pagePath: string
   pageLocale: string
+}
+
+/** Whose eyes a listing across pages is for, and which batch of it. */
+export interface ListCommentsOptions {
+  siteId: string
+  actor: AccessActor
+  unpublished: false | ((page: RulePageRef) => boolean)
+  /** Whether this reader has satisfied the password of a protected page. */
+  unlocked: (page: RulePageRef & { id: string }) => boolean
+  offset?: number
+  limit?: number
 }
 
 /** A handle that resolved to somebody, as the renderer needs it to draw the mention as a link. */
@@ -821,53 +835,84 @@ class Comments {
 
   /**
    * The comments one person has written on a site, newest first, as one reader may see them -- what
-   * the Comments tab of a public profile lists.
+   * the Comments tab of a public profile lists. See {@link listReadable} for which those are.
+   */
+  async listByAuthor({
+    authorId,
+    ...options
+  }: ListCommentsOptions & { authorId: string }): Promise<{
+    results: ListedCommentEntry[]
+    total: number
+  }> {
+    return this.listReadable(options, [eq(commentsTable.authorId, authorId)])
+  }
+
+  /**
+   * The latest comments across a site, newest first, as one reader may see them -- where people are
+   * talking, without asking page by page. See {@link listReadable} for which those are.
+   */
+  async listRecent({
+    path = '',
+    locales = [],
+    since,
+    ...options
+  }: ListCommentsOptions & {
+    /** Only on pages whose path starts with this, as `search.searchPages` takes it. */
+    path?: string
+    /** Only on pages in these locales. Every one of them when empty. */
+    locales?: string[]
+    /** Only comments posted at or after this. An edit does not make a comment recent. */
+    since?: Date
+  }): Promise<{ results: ListedCommentEntry[]; total: number }> {
+    const conditions: SQL[] = []
+    if (path) {
+      conditions.push(sql`${pagesTable.path} LIKE ${`${escapeLike(path)}%`}`)
+    }
+    if (locales.length > 0) {
+      conditions.push(inArray(pagesTable.locale, locales))
+    }
+    if (since) {
+      conditions.push(gte(commentsTable.createdAt, since))
+    }
+    return this.listReadable(options, conditions)
+  }
+
+  /**
+   * One batch of the comments matching some conditions, newest first, that a reader may see.
    *
    * A comment is listed where the reader could follow it to the page's Talk view and find it there:
    * `read:pages` to open the page, `read:comments` for its discussion, the page live or one this reader
    * may see while it is not (`unpublished`, as the page view decides it), the password satisfied where
    * the page has one (`unlocked`) -- the discussion is behind it as much as the body is -- and the page
-   * still taking comments, since with that switched off it has no Talk view to land on. Placeholders of deleted comments
-   * are never listed; there is nothing of the author left in one.
+   * still taking comments, since with that switched off it has no Talk view to land on. Placeholders
+   * of deleted comments are never listed; there is nothing of the author left in one.
    *
    * Decided BEFORE paging, as `search.searchPages` does it and for the same reason: a page rule can be
    * a pattern or a set of tags, so only a row can answer it, and a batch filtered after its `LIMIT`
    * comes back short with a total still counting what the reader was refused -- which is itself
-   * something about pages they may not see. The first query reads only what a rule looks at, the
-   * second the full rows of the one batch returned.
+   * something about pages they may not see. Decided per PAGE, since nothing here turns on the comment:
+   * the first query reads the pages the matching comments are on, and postgres then orders and pages
+   * the comments of the readable ones, so a long discussion is never loaded to show the end of it.
+   *
+   * @param conditions What narrows the listing, over `comments` and `pages`
    */
-  async listByAuthor({
-    siteId,
-    authorId,
-    actor,
-    unpublished,
-    unlocked,
-    offset = 0,
-    limit = 25
-  }: {
-    siteId: string
-    authorId: string
-    actor: AccessActor
-    unpublished: false | ((page: RulePageRef) => boolean)
-    /** Whether this reader has satisfied the password of a protected page. */
-    unlocked: (page: RulePageRef & { id: string }) => boolean
-    offset?: number
-    limit?: number
-  }): Promise<{ results: AuthoredCommentEntry[]; total: number }> {
-    const conditions = [
-      eq(commentsTable.authorId, authorId),
+  private async listReadable(
+    { siteId, actor, unpublished, unlocked, offset = 0, limit = 25 }: ListCommentsOptions,
+    conditions: SQL[]
+  ): Promise<{ results: ListedCommentEntry[]; total: number }> {
+    const matching = [
+      ...conditions,
       eq(pagesTable.siteId, siteId),
       isNull(commentsTable.deletedAt),
       sql`coalesce((${pagesTable.config} ->> 'allowComments')::boolean, true)`
     ]
     // -> The reader who may see no unpublished page anywhere is held to live ones here, as the search does
     if (unpublished === false) {
-      conditions.push(liveCondition(pagesTable))
+      matching.push(liveCondition(pagesTable))
     }
     const candidates = await WIKI.db
-      .select({
-        id: commentsTable.id,
-        pageId: pagesTable.id,
+      .selectDistinctOn([pagesTable.id], {
+        id: pagesTable.id,
         path: pagesTable.path,
         locale: pagesTable.locale,
         tags: pagesTable.tags,
@@ -876,54 +921,61 @@ class Comments {
       })
       .from(commentsTable)
       .innerJoin(pagesTable, eq(pagesTable.id, commentsTable.pageId))
-      .where(and(...conditions))
-      .orderBy(desc(commentsTable.createdAt), desc(commentsTable.id))
+      .where(and(...matching))
 
-    // -> Per page rather than per comment: a person's comments cluster on the pages they discuss
-    const pageVerdicts = new Map<string, boolean>()
-    const readable = candidates.filter((row) => {
-      let verdict = pageVerdicts.get(row.pageId)
-      if (verdict === undefined) {
-        const ref = { siteId, path: row.path, locale: row.locale, tags: row.tags ?? [] }
-        verdict =
+    const pageIds = candidates
+      .filter((page) => {
+        const ref = { siteId, path: page.path, locale: page.locale, tags: page.tags ?? [] }
+        return (
           WIKI.models.groups.checkAccess(actor, 'read:pages', ref) &&
           WIKI.models.groups.checkAccess(actor, 'read:comments', ref) &&
-          (row.isLive || (unpublished !== false && unpublished(ref))) &&
-          (!row.isProtected || unlocked({ ...ref, id: row.pageId }))
-        pageVerdicts.set(row.pageId, verdict)
-      }
-      return verdict
-    })
-    const ids = readable.slice(offset, offset + limit).map((row) => row.id)
-    if (ids.length < 1) {
-      return { results: [], total: readable.length }
+          (page.isLive || (unpublished !== false && unpublished(ref))) &&
+          (!page.isProtected || unlocked({ ...ref, id: page.id }))
+        )
+      })
+      .map((page) => page.id)
+    if (pageIds.length < 1) {
+      return { results: [], total: 0 }
     }
 
-    const rows = await WIKI.db
-      .select({
-        id: commentsTable.id,
-        parentId: commentsTable.parentId,
-        excerpt: sql<string>`left(${commentsTable.content}, ${AUTHORED_EXCERPT_LENGTH})`,
-        createdAt: commentsTable.createdAt,
-        updatedAt: commentsTable.updatedAt,
-        annotationCount:
-          sql<number>`(SELECT count(*) FROM ${annotationsTable} WHERE ${annotationsTable.commentId} = ${commentsTable.id})`.mapWith(
-            Number
-          ),
-        pageId: pagesTable.id,
-        pageTitle: pagesTable.title,
-        pagePath: pagesTable.path,
-        pageLocale: pagesTable.locale
-      })
-      .from(commentsTable)
-      .innerJoin(pagesTable, eq(pagesTable.id, commentsTable.pageId))
-      .where(inArray(commentsTable.id, ids))
-    // -> Back into the order the first query settled, which `IN` does not keep
-    const byId = new Map(rows.map((row) => [row.id, row]))
-    return {
-      results: ids.map((id) => byId.get(id)).filter((row) => row !== undefined),
-      total: readable.length
-    }
+    // -> `sql.param`, so that the ids are one array parameter however many pages there are
+    const readable = and(
+      ...matching,
+      sql`${commentsTable.pageId} = ANY(${sql.param(pageIds)}::uuid[])`
+    )
+    const [results, [counted]] = await Promise.all([
+      WIKI.db
+        .select({
+          id: commentsTable.id,
+          parentId: commentsTable.parentId,
+          excerpt: sql<string>`left(${commentsTable.content}, ${LISTED_EXCERPT_LENGTH})`,
+          createdAt: commentsTable.createdAt,
+          updatedAt: commentsTable.updatedAt,
+          // -> The live name while there is an account behind it, as `listForPage` answers it
+          authorName: sql<string>`coalesce(${usersTable.name}, ${commentsTable.authorName})`,
+          annotationCount:
+            sql<number>`(SELECT count(*) FROM ${annotationsTable} WHERE ${annotationsTable.commentId} = ${commentsTable.id})`.mapWith(
+              Number
+            ),
+          pageId: pagesTable.id,
+          pageTitle: pagesTable.title,
+          pagePath: pagesTable.path,
+          pageLocale: pagesTable.locale
+        })
+        .from(commentsTable)
+        .innerJoin(pagesTable, eq(pagesTable.id, commentsTable.pageId))
+        .leftJoin(usersTable, eq(usersTable.id, commentsTable.authorId))
+        .where(readable)
+        .orderBy(desc(commentsTable.createdAt), desc(commentsTable.id))
+        .limit(limit)
+        .offset(offset),
+      WIKI.db
+        .select({ total: count() })
+        .from(commentsTable)
+        .innerJoin(pagesTable, eq(pagesTable.id, commentsTable.pageId))
+        .where(readable)
+    ])
+    return { results, total: Number(counted?.total ?? 0) }
   }
 
   /**

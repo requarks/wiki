@@ -239,7 +239,7 @@ export function searchableVector(page: { ts: SQLWrapper; password: SQLWrapper })
 }
 
 /** Escape the LIKE wildcards, so that what was typed is matched as text rather than as a pattern. */
-function escapeLike(value: string): string {
+export function escapeLike(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')
 }
 

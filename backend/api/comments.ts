@@ -1139,8 +1139,8 @@ async function requireBuiltInPage(
  *
  * A discussion is part of its page: comments quote it, annotations word for word, and talk about what
  * it says. So `read:pages` on the page comes before `read:comments`, `write:comments` or
- * `manage:comments` mean anything, as the profile listing (`comments.listByAuthor`) and the MCP tools
- * (`loadReadablePage`) already ask. And a page that is not live is not there for its discussion
+ * `manage:comments` mean anything, as the listings across pages (`comments.listReadable`) and the MCP
+ * tools (`loadReadablePage`) already ask. And a page that is not live is not there for its discussion
  * either, on the page view's own terms. Both before the password, which would otherwise answer 403
  * and say there is a page behind it.
  */

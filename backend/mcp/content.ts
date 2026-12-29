@@ -4,7 +4,14 @@ import { htmlToMarkdown } from '../helpers/htmlToMarkdown.ts'
 import { resolvePagePath } from '../helpers/appShell.ts'
 import { cutPoint } from '../helpers/text.ts'
 import { ToolError } from './tool.ts'
-import { mayBypassPassword, mayOnPage, mayReadSource, pageUrl, unpublishedFor } from './context.ts'
+import {
+  holdsScope,
+  mayBypassPassword,
+  mayOnPage,
+  mayReadSource,
+  pageUrl,
+  unpublishedFor
+} from './context.ts'
 import type { McpContext } from './context.ts'
 import type { Page } from '../models/pages.ts'
 import type { TocNode } from '../models/rendering.ts'
@@ -319,4 +326,47 @@ export function activeLocales(ctx: McpContext): string[] {
 /** The site's primary locale, the one a bare path is in. */
 export function primaryLocale(ctx: McpContext): string {
   return WIKI.sites[ctx.siteId]?.config?.locales?.primary ?? 'en'
+}
+
+/** The locales asked for, kept to the ones the site offers. An empty answer means all of them. */
+export function localesFilter(ctx: McpContext, locales?: string[]): string[] {
+  if (!locales || locales.length < 1) {
+    return []
+  }
+  const active = activeLocales(ctx)
+  const kept = locales.filter((locale) => active.includes(locale))
+  if (kept.length < 1) {
+    throw new ToolError(
+      `None of these locales is active on this site. Active: ${active.join(', ')}.`
+    )
+  }
+  return kept
+}
+
+/** The site's discussions are the built-in provider's, and only while the site has comments on. */
+export function commentsAvailable(ctx: McpContext): boolean {
+  return (
+    WIKI.sites[ctx.siteId]?.config?.features?.comments !== false &&
+    WIKI.models.comments.usesBuiltIn(ctx.siteId)
+  )
+}
+
+/**
+ * How many comments a page has, or null where this caller could not go on to read them -- the tool
+ * group's switch, the token's scope, `read:comments` on the page, its password -- or where the page is
+ * closed to comments and shows no discussion. Null rather than 0, because a count is a fact about a
+ * discussion, and one that is withheld is not to read as an empty one.
+ */
+export async function commentsCountFor(ctx: McpContext, page: Page): Promise<number | null> {
+  if (
+    !commentsAvailable(ctx) ||
+    !WIKI.models.mcp.isGroupEnabled('comments') ||
+    !holdsScope(ctx, 'comments:read') ||
+    !page.allowComments ||
+    page.isLocked ||
+    !mayOnPage(ctx, 'read:comments', page)
+  ) {
+    return null
+  }
+  return WIKI.models.comments.countForPage(page.id)
 }

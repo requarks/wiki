@@ -1,6 +1,6 @@
 import { normalizePagePath } from '../../helpers/common.ts'
 import { pageUrl, unpublishedFor } from '../context.ts'
-import { activeLocales, pageFields, primaryLocale, snippetFrom } from '../content.ts'
+import { activeLocales, localesFilter, pageFields, primaryLocale, snippetFrom } from '../content.ts'
 import { jsonResult, ToolError } from '../tool.ts'
 import type { McpContext } from '../context.ts'
 import type { McpTool } from '../tool.ts'
@@ -11,21 +11,6 @@ const RECENT_MAX_LIMIT = 50
 const BROWSE_MAX_DEPTH = 3
 /** Entries across every level of one `browse_tree` call, so that a deep listing cannot run away. */
 const BROWSE_MAX_ENTRIES = 300
-
-/** The locales asked for, kept to the ones the site offers. An empty answer means all of them. */
-function localesFilter(ctx: McpContext, locales?: string[]): string[] {
-  if (!locales || locales.length < 1) {
-    return []
-  }
-  const active = activeLocales(ctx)
-  const kept = locales.filter((locale) => active.includes(locale))
-  if (kept.length < 1) {
-    throw new ToolError(
-      `None of these locales is active on this site. Active: ${active.join(', ')}.`
-    )
-  }
-  return kept
-}
 
 /** The search model's own rule filtering and paging, asked as this caller, as the search route does. */
 function searchAsCaller(ctx: McpContext) {

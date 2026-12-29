@@ -1,27 +1,31 @@
 import { callApi } from '../inject.ts'
-import { loadPageRef, PAGE_REF_PROPERTIES, pageFields, toIso } from '../content.ts'
+import { normalizePagePath } from '../../helpers/common.ts'
+import { LISTED_EXCERPT_LENGTH } from '../../models/comments.ts'
+import { mayBypassPassword, unpublishedFor } from '../context.ts'
+import {
+  commentsAvailable,
+  loadPageRef,
+  localesFilter,
+  PAGE_REF_PROPERTIES,
+  pageFields,
+  toIso
+} from '../content.ts'
 import { applyEdits } from './edit.ts'
 import { jsonResult, ToolError } from '../tool.ts'
-import type { McpContext } from '../context.ts'
 import type { PageRef } from '../content.ts'
 import type { McpTool } from '../tool.ts'
 
 /**
  * The two ways an assistant contributes to a page its owner may not edit — suggest the change, or
- * point out the problem — and reading a page's discussion.
+ * point out the problem — and reading what is being discussed, on one page or across the site.
  *
- * All three go through the REST routes in-process (`mcp/inject.ts`), because what they enforce lives
+ * All but `recent_comments`, which no route answers, go through the REST routes in-process (`mcp/inject.ts`), because what they enforce lives
  * there: which approval rule takes a suggestion, the posting cooldown, the spam check, the webhooks
  * and notifications a comment sends.
  */
 
-/** The page's discussion is the built-in provider's, and only while the site has comments on. */
-function commentsAvailable(ctx: McpContext): boolean {
-  return (
-    WIKI.sites[ctx.siteId]?.config?.features?.comments !== false &&
-    WIKI.models.comments.usesBuiltIn(ctx.siteId)
-  )
-}
+/** Below what the REST API allows: every result lands in a context window. */
+const RECENT_COMMENTS_MAX_LIMIT = 50
 
 const suggestEdit: McpTool<
   PageRef & { edits?: { oldText: string; newText: string }[]; content?: string }
@@ -133,6 +137,79 @@ const listComments: McpTool<PageRef> = {
   }
 }
 
+const recentComments: McpTool<{
+  path?: string
+  locales?: string[]
+  since?: string
+  limit: number
+  offset: number
+}> = {
+  name: 'recent_comments',
+  title: 'Recent comments',
+  description: `The latest comments across the pages whose discussion you may read, newest first, each with the page it is on. Use it to find where people are talking, or what was said since you last looked (\`since\`), instead of asking page by page. \`excerpt\` is the start of a comment, ${LISTED_EXCERPT_LENGTH} characters at most, and is empty for one that only annotates passages of its page (\`annotationCount\`): read the whole thread with \`list_comments\` before acting on it.`,
+  group: 'comments',
+  category: 'comments',
+  readOnly: true,
+  idempotent: true,
+  isAvailable: commentsAvailable,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      path: {
+        type: 'string',
+        maxLength: 2048,
+        description: 'Only comments on pages under this path prefix (no locale prefix).'
+      },
+      locales: {
+        type: 'array',
+        items: { type: 'string', maxLength: 10 },
+        maxItems: 20,
+        description: 'Only comments on pages in these locales. Every active locale when absent.'
+      },
+      since: {
+        type: 'string',
+        format: 'date-time',
+        description:
+          'Only comments posted at or after this time, e.g. 2026-01-31T09:00:00Z. A later edit of an older comment does not count.'
+      },
+      limit: { type: 'integer', minimum: 1, maximum: RECENT_COMMENTS_MAX_LIMIT, default: 20 },
+      offset: { type: 'integer', minimum: 0, maximum: 10000, default: 0 }
+    },
+    additionalProperties: false
+  },
+  async run(ctx, args) {
+    const { results, total } = await WIKI.models.comments.listRecent({
+      siteId: ctx.siteId,
+      actor: ctx.actor,
+      unpublished: unpublishedFor(ctx),
+      unlocked: (page) => mayBypassPassword(ctx, page),
+      path: normalizePagePath(args.path),
+      locales: localesFilter(ctx, args.locales),
+      since: args.since ? new Date(Temporal.Instant.from(args.since).epochMilliseconds) : undefined,
+      limit: args.limit,
+      offset: args.offset
+    })
+    const nextOffset = args.offset + results.length
+    return jsonResult({
+      comments: results.map((comment) => ({
+        id: comment.id,
+        ...(comment.parentId ? { parentId: comment.parentId } : {}),
+        author: comment.authorName,
+        excerpt: comment.excerpt,
+        ...(comment.annotationCount > 0 ? { annotationCount: comment.annotationCount } : {}),
+        createdAt: toIso(comment.createdAt),
+        page: pageFields(ctx, {
+          id: comment.pageId,
+          title: comment.pageTitle,
+          locale: comment.pageLocale,
+          path: comment.pagePath
+        })
+      })),
+      ...(results.length > 0 && nextOffset < total ? { nextOffset } : {})
+    })
+  }
+}
+
 /** How much of the article on either side of a passage is kept to tell its occurrences apart. */
 const ANCHOR_CONTEXT = 32
 
@@ -236,4 +313,4 @@ const postComment: McpTool<
 }
 
 export const suggestTools: McpTool[] = [suggestEdit]
-export const commentTools: McpTool[] = [listComments, postComment]
+export const commentTools: McpTool[] = [listComments, recentComments, postComment]

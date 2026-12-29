@@ -138,7 +138,7 @@ a signed-in session cookie without a token is treated as no credential at all.
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The agent guidelines page: a per-site path, in its instructions | `mcp` in the site's config (migration `mcp` adds it to existing sites), `models/mcp.ts` (`guidelinesPathFor`, `setGuidelinesPath`), `GET`/`PUT /sites/:siteId/mcp` (`manage:sites`), `guidelinesFor` in `mcp/protocol.ts` |
 | The write tools: `create_page`, `update_page`                   | `mcp/tools/edit.ts`                                                                                                                                                                                                       |
-| `suggest_edit`, `list_comments`, `post_comment`                 | `mcp/tools/contribute.ts`                                                                                                                                                                                                 |
+| `suggest_edit`, `list_comments`, `recent_comments`, `post_comment` | `mcp/tools/contribute.ts`                                                                                                                                                                                                 |
 | `define_term`, `update_term`                                    | `mcp/tools/glossary.ts`                                                                                                                                                                                                   |
 | Calling a REST route in-process, as the caller                  | `mcp/inject.ts`                                                                                                                                                                                                           |
 | The "via mcp" scope every call runs in                          | `helpers/via.ts`, opened in `controllers/mcp.ts`; read by `helpers/audit.ts` and `pageHistory.record`                                                                                                                     |
@@ -517,7 +517,7 @@ Four things decide whether a call goes through, and they are asked in this order
 |               | `define_term`, `update_term`                                                  | `glossary:write`   | `manage:glossary`                                          |         |
 | `navigation`  | `get_navigation`                                                              | `navigation:read`  | `read:pages`; `manage:navigation` in full                  | on      |
 |               | `update_navigation`                                                           | `navigation:write` | `manage:navigation`, at the menu's owner too for its items |         |
-| `comments`    | `list_comments`                                                               | `comments:read`    | `read:comments`                                            | on      |
+| `comments`    | `list_comments`, `recent_comments`                                            | `comments:read`    | `read:comments`                                            | on      |
 |               | `post_comment`, with optional annotations                                     | `comments:write`   | `write:comments`                                           |         |
 | `suggest`     | `suggest_edit` through the approvals flow                                     | `approvals:write`  | the site's approval rules                                  | on      |
 | `edit`        | `create_page`, `update_page`                                                  | `pages:write`      | `write:pages`, `write:tags` for tags                       | on      |
@@ -756,7 +756,15 @@ refusal comes back as the tool's error, in the route's words.
   is the reviewer's, and is not marked `via`. A person reviews it, and the browser that approves it
   renders it, so this works without the renderer.
 - **`list_comments`** reads the page's discussion, so an agent checks before flagging what is already
-  flagged.
+  flagged. `get_page` says whether there is one to read (`commentsCount`), and leaves the count out
+  rather than answering 0 where the caller could not read the discussion (the tool group off, no
+  `comments:read`, no `read:comments` on the page, a password in the way) or the page is closed to
+  comments and shows none.
+- **`recent_comments`** lists the latest comments across the site, newest first, each with its page —
+  under a path, in some locales, or since a time. It is `comments.listRecent`, which asks what the
+  profile's comment listing asks of each page, before it pages. **The page listings carry no count**:
+  a total does not say that anything is new, and a comment does not touch its page's `updatedAt`, so
+  `recent_changes` would still leave an old page with a new discussion at the bottom.
 - **`post_comment`** flags a problem in the page's discussion — "this procedure no longer works since
   the v3 migration" — optionally **annotating the passages** it is about, so the people who can fix
   it see exactly what is wrong. An annotation is stored as a description of the article as drawn,
