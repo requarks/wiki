@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import mime from 'mime'
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm'
 import { assets as assetsTable, tree as treeTable } from '../db/schema.ts'
 import {
   CustomError,
@@ -17,6 +17,7 @@ import {
   countImageFrames,
   editableFormats,
   editImage,
+  isImageEditingAvailable,
   makeImageThumbnail,
   NEUTRAL_ADJUST,
   readImageDimensions,
@@ -27,8 +28,14 @@ import type { Readable } from 'node:stream'
 import type { DeletedEntry } from './tree.ts'
 import type { StorageAssetRef } from './storage.ts'
 
-/** How large the file manager renders a preview. Generated once, at upload time. */
+/**
+ * How large the file manager renders a preview. Generated when a file's bytes are written, and again
+ * for every image by `regenerateThumbnails`.
+ */
 const THUMBNAIL_SIZE = { width: 320, height: 200 }
+
+/** How many images `regenerateThumbnails` lists at once. Their bytes are read one file at a time. */
+const THUMBNAIL_BATCH_SIZE = 50
 
 /**
  * How long a path resolution is trusted before it is looked up again.
@@ -1541,6 +1548,97 @@ class Assets {
       return null
     }
     return { ...row, preview: row.preview, folderPath: decodeTreePath(row.folderPath) }
+  }
+
+  /**
+   * Make the thumbnail of every image on every site again, from the file as it is stored.
+   *
+   * For images that arrived while Sharp was not installed, and so have none. An image that cannot be
+   * read keeps the thumbnail it has, since an old one is better than a file type icon.
+   *
+   * `updatedAt` is left alone: the file has not changed, and that is what its ETag and the image
+   * editor's `unchangedSince` are read from. It is also what is checked on the way in, so that a file
+   * replaced while its old bytes were being shrunk keeps the thumbnail the replacement was given.
+   *
+   * @param after The asset to carry on after, for a run that was stopped partway
+   * @param signal Aborted when the caller is out of time: the image in hand is finished, no other begun
+   * @returns Where to carry on from when stopped partway, or null when there is nothing left to do
+   */
+  async regenerateThumbnails({
+    after,
+    signal
+  }: { after?: string; signal?: AbortSignal } = {}): Promise<string | null> {
+    if (!(await isImageEditingAvailable())) {
+      WIKI.logger.warn('Cannot regenerate thumbnails: the Sharp extension is not available.')
+      return null
+    }
+
+    WIKI.logger.info(after ? 'Resuming asset thumbnails...' : 'Regenerating asset thumbnails...')
+    let cursor = after ?? null
+    let regenerated = 0
+    let failed = 0
+    const summary = () =>
+      `${regenerated} regenerated, ${failed} could not be made and were left as they were`
+
+    for (;;) {
+      const images = await WIKI.db
+        .select({
+          id: assetsTable.id,
+          fileName: assetsTable.fileName,
+          updatedAt: assetsTable.updatedAt
+        })
+        .from(assetsTable)
+        .where(and(eq(assetsTable.kind, 'image'), cursor ? gt(assetsTable.id, cursor) : undefined))
+        .orderBy(asc(assetsTable.id))
+        .limit(THUMBNAIL_BATCH_SIZE)
+      if (images.length < 1) {
+        WIKI.logger.info(`Asset thumbnails: ${summary()} [ COMPLETED ]`)
+        return null
+      }
+
+      for (const image of images) {
+        if (signal?.aborted) {
+          WIKI.logger.info(`Asset thumbnails: ${summary()} so far. Continuing in a new job.`)
+          return cursor
+        }
+        // -> One failure does not stop the rest, as with any other repair
+        try {
+          const content = await this.getContent(image.id)
+          const preview = content
+            ? await makeImageThumbnail(content.data, THUMBNAIL_SIZE.width, THUMBNAIL_SIZE.height)
+            : null
+          if (preview) {
+            await WIKI.db
+              .update(assetsTable)
+              .set({ preview })
+              .where(
+                and(
+                  eq(assetsTable.id, image.id),
+                  // -> The column keeps microseconds, a Date only milliseconds
+                  sql`date_trunc('milliseconds', ${assetsTable.updatedAt}) = ${image.updatedAt.toISOString()}::timestamp`
+                )
+              )
+            regenerated++
+          } else if (content && !(await isImageEditingAvailable())) {
+            // -> Installed but would not load, which is only found out by trying: every image after
+            //    this one would fail the same way
+            WIKI.logger.warn('Stopped regenerating thumbnails: Sharp could not be loaded.')
+            return null
+          } else {
+            WIKI.logger.warn(
+              `Could not make a thumbnail of ${image.fileName} (${image.id}): ${content ? 'the image could not be read' : 'its content was not found'}.`
+            )
+            failed++
+          }
+        } catch (err: any) {
+          WIKI.logger.warn(
+            `Could not make a thumbnail of ${image.fileName} (${image.id}): ${err.message}`
+          )
+          failed++
+        }
+        cursor = image.id
+      }
+    }
   }
 
   /**

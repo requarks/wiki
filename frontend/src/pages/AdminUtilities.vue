@@ -119,6 +119,93 @@
         </w-list>
       </w-card>
       <w-card class="mb-4 break-inside-avoid">
+        <w-card-header>{{ t(`admin.utilities.groupDataRegeneration`) }}</w-card-header>
+        <w-list separator>
+          <w-item>
+            <blueprint-icon icon="link" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.rebuildPageLinks`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.rebuildPageLinksHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="rebuildPageLinks"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
+            <blueprint-icon icon="star-half-empty" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.rebuildPageRatings`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.rebuildPageRatingsHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="rebuildPageRatings"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
+            <blueprint-icon icon="search" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.rebuildSearchIndex`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.rebuildSearchIndexHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="rebuildSearchIndex"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
+            <blueprint-icon icon="image" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.regenerateThumbnails`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.utilities.regenerateThumbnailsHint`)
+              }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="regenerateThumbnails"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
+            <blueprint-icon icon="html" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.rerenderPages`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.rerenderPagesHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="openRerenderPages"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+        </w-list>
+      </w-card>
+      <w-card class="mb-4 break-inside-avoid">
         <w-card-header>{{ t(`admin.utilities.groupMaintenance`) }}</w-card-header>
         <w-list separator>
           <w-item>
@@ -193,54 +280,6 @@
                 icon="la:arrow-circle-right"
                 color="primary"
                 @click="purgeHistory"
-                :label="t(`common.actions.proceed`)" />
-            </w-item-section>
-          </w-item>
-          <w-item>
-            <blueprint-icon icon="link" :hue-rotate="45" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.utilities.rebuildPageLinks`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.utilities.rebuildPageLinksHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section side>
-              <w-btn
-                class="acrylic-btn"
-                flat
-                icon="la:arrow-circle-right"
-                color="primary"
-                @click="rebuildPageLinks"
-                :label="t(`common.actions.proceed`)" />
-            </w-item-section>
-          </w-item>
-          <w-item>
-            <blueprint-icon icon="star-half-empty" :hue-rotate="45" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.utilities.rebuildPageRatings`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.utilities.rebuildPageRatingsHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section side>
-              <w-btn
-                class="acrylic-btn"
-                flat
-                icon="la:arrow-circle-right"
-                color="primary"
-                @click="rebuildPageRatings"
-                :label="t(`common.actions.proceed`)" />
-            </w-item-section>
-          </w-item>
-          <w-item>
-            <blueprint-icon icon="html" :hue-rotate="45" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.utilities.rerenderPages`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.utilities.rerenderPagesHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section side>
-              <w-btn
-                class="acrylic-btn"
-                flat
-                icon="la:arrow-circle-right"
-                color="primary"
-                @click="openRerenderPages"
                 :label="t(`common.actions.proceed`)" />
             </w-item-section>
           </w-item>
@@ -1379,6 +1418,74 @@ function rebuildPageRatings() {
       notify({
         type: 'negative',
         message: t('admin.utilities.rebuildPageRatingsFailed'),
+        caption: apiErrorMessage(err)
+      })
+    }
+    loading.hide()
+  })
+}
+
+/**
+ * Index every page again for search: the same job the Rebuild Index button on the Search screen
+ * queues. Confirmed here, unlike there, as everything else in this list is.
+ */
+function rebuildSearchIndex() {
+  confirm({
+    title: t('admin.utilities.rebuildSearchIndex'),
+    message: t('admin.utilities.rebuildSearchIndexConfirm'),
+    caption: t('admin.utilities.rebuildSearchIndexConfirmWarn'),
+    cancel: true,
+    persistent: true,
+    okLabel: t('common.actions.proceed')
+  }).onOk(async () => {
+    loading.show()
+    try {
+      const resp = await API_CLIENT.post('system/search/rebuild').json()
+      if (!resp?.ok) {
+        throw new Error(resp?.message || 'An unexpected error occured.')
+      }
+      notify({
+        type: 'positive',
+        message: t('admin.search.rebuildInitSuccess')
+      })
+    } catch (err) {
+      notify({
+        type: 'negative',
+        message: t('admin.search.rebuildFailed'),
+        caption: apiErrorMessage(err)
+      })
+    }
+    loading.hide()
+  })
+}
+
+/**
+ * Make the thumbnail of every image on every site again. Queued, since it reads every image back from
+ * storage. The server refuses it when the Sharp extension is missing, and the reason is shown.
+ */
+function regenerateThumbnails() {
+  confirm({
+    title: t('admin.utilities.regenerateThumbnails'),
+    message: t('admin.utilities.regenerateThumbnailsConfirm'),
+    caption: t('admin.utilities.regenerateThumbnailsConfirmWarn'),
+    cancel: true,
+    persistent: true,
+    okLabel: t('common.actions.proceed')
+  }).onOk(async () => {
+    loading.show()
+    try {
+      const resp = await API_CLIENT.post('system/thumbnails/regenerate').json()
+      if (!resp?.ok) {
+        throw new Error(resp?.message || 'An unexpected error occured.')
+      }
+      notify({
+        type: 'positive',
+        message: t('admin.utilities.regenerateThumbnailsSuccess')
+      })
+    } catch (err) {
+      notify({
+        type: 'negative',
+        message: t('admin.utilities.regenerateThumbnailsFailed'),
         caption: apiErrorMessage(err)
       })
     }

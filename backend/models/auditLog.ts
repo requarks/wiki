@@ -172,6 +172,7 @@ export const AUDIT_ACTIONS = {
     'rebuildSearchIndex',
     'rebuildPageLinks',
     'rebuildPageRatings',
+    'regenerateThumbnails',
     'rerenderPages',
     'fixContent',
     'renameTag',

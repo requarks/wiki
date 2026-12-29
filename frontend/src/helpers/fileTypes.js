@@ -89,6 +89,12 @@ export default {
   heic: {
     icon: 'img:/_assets/icons/color-image-file.svg'
   },
+  htm: {
+    icon: 'img:/_assets/icons/color-html.svg'
+  },
+  html: {
+    icon: 'img:/_assets/icons/color-html.svg'
+  },
   ico: {
     icon: 'img:/_assets/icons/color-image-file.svg'
   },

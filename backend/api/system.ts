@@ -16,6 +16,7 @@ import { audit } from '../helpers/audit.ts'
 import { requestUserId } from '../helpers/requester.ts'
 import { CustomError } from '../helpers/common.ts'
 import { CONTENT_FIXES } from '../helpers/contentFixes.ts'
+import { isImageEditingAvailable } from '../helpers/images.ts'
 import type { ContentFix } from '../helpers/contentFixes.ts'
 import { actorFrom, userRequired } from './pages.ts'
 import { COMMENT_MAX_LENGTH, COMMENT_MIN_LENGTH, HANDLE_PATTERN } from '../models/comments.ts'
@@ -2881,6 +2882,66 @@ async function routes(app: FastifyInstance) {
       return {
         ok: true,
         message: 'Page link rebuild queued successfully.',
+        id: added.id
+      }
+    }
+  )
+
+  /**
+   * REGENERATE ASSET THUMBNAILS
+   *
+   * A thumbnail is made whenever a file's bytes are written, so this is for the images that arrived
+   * while Sharp was not installed. Refused outright without it, rather than queueing a job that could
+   * only do nothing.
+   */
+  app.post(
+    '/thumbnails/regenerate',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Regenerate the thumbnail of every image',
+        description:
+          'Queues a job that reads every image on every site back from storage and makes its thumbnail again. An image that cannot be read keeps the thumbnail it has. Runs in the background, continuing in further jobs when there are more images than one can get through, so the response only says the job was queued. Needs the Sharp extension, and answers 503 without it.',
+        tags: ['System'],
+        response: {
+          200: {
+            description: 'Regeneration queued successfully',
+            type: 'object',
+            properties: {
+              ok: {
+                type: 'boolean'
+              },
+              message: {
+                type: 'string'
+              },
+              id: {
+                type: 'string',
+                format: 'uuid',
+                description: 'ID of the queued job, which the scheduler view lists.'
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      if (!(await isImageEditingAvailable())) {
+        return reply.serviceUnavailable(
+          'Making thumbnails needs the Sharp extension, which is not available on this server. It can be installed under Administration → Extensions.'
+        )
+      }
+      const added = await WIKI.scheduler.addJob({ task: 'regenerateThumbnails' })
+      if (!added?.id) {
+        return reply.internalServerError('The scheduler could not queue the regeneration.')
+      }
+
+      await audit(req, 'admin', 'regenerateThumbnails', { jobId: added.id })
+
+      return {
+        ok: true,
+        message: 'Thumbnail regeneration queued successfully.',
         id: added.id
       }
     }
