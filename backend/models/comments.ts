@@ -18,9 +18,11 @@ import type { ModuleProp } from '../helpers/common.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
 import { readDeclaredSources, resolveDeclaredSources } from '../helpers/csp.ts'
 import type { CspDirectives } from '../helpers/csp.ts'
+import { liveRecordCondition } from '../helpers/baseRecords.ts'
 import { liveCondition } from '../helpers/publishing.ts'
 import { escapeLike } from './search.ts'
 import type { SQL } from 'drizzle-orm'
+import type { RecordSummary } from './bases.ts'
 import type { AccessActor } from './groups.ts'
 
 /**
@@ -255,6 +257,8 @@ export interface AnnotationEntry {
 export interface CommentEntry {
   id: string
   parentId: string | null
+  /** The record of a base it is about, or null for a comment on the page itself. */
+  recordId: string | null
   content: string
   createdAt: Date
   updatedAt: Date
@@ -302,6 +306,8 @@ export interface ListedCommentEntry {
   pageTitle: string
   pagePath: string
   pageLocale: string
+  /** The record it is about, where the page is a base. */
+  record: RecordSummary | null
 }
 
 /** Whose eyes a listing across pages is for, and which batch of it. */
@@ -325,6 +331,8 @@ export interface MentionTarget {
 /** What a comment is created with. */
 export interface CommentInput {
   pageId: string
+  /** The record it is about, on a base. The caller has checked that it is one of that base's. */
+  recordId?: string | null
   parentId?: string | null
   content: string
   authorId: string | null
@@ -791,12 +799,19 @@ class Comments {
    *
    * Ordering is flat and by time; the one level of nesting is assembled by the view from `parentId`,
    * which keeps a reply beside the comment it answers however old that comment is.
+   *
+   * @param recordId Only the discussion of this record, on a base. Without it a base answers with those
+   *   of all its records.
    */
-  async listForPage(pageId: string, limit = 500): Promise<CommentEntry[]> {
+  async listForPage(
+    pageId: string,
+    { recordId, limit = 500 }: { recordId?: string; limit?: number } = {}
+  ): Promise<CommentEntry[]> {
     const rows = await WIKI.db
       .select({
         id: commentsTable.id,
         parentId: commentsTable.parentId,
+        recordId: commentsTable.recordId,
         content: commentsTable.content,
         createdAt: commentsTable.createdAt,
         updatedAt: commentsTable.updatedAt,
@@ -810,13 +825,14 @@ class Comments {
       })
       .from(commentsTable)
       .leftJoin(usersTable, eq(usersTable.id, commentsTable.authorId))
-      .where(eq(commentsTable.pageId, pageId))
+      .where(inDiscussion(pageId, recordId))
       .orderBy(asc(commentsTable.createdAt))
       .limit(limit)
     const annotations = await this.annotationsFor(rows.map((row) => row.id))
     return rows.map((row) => ({
       id: row.id,
       parentId: row.parentId,
+      recordId: row.recordId,
       content: row.content,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -904,6 +920,7 @@ class Comments {
       ...conditions,
       eq(pagesTable.siteId, siteId),
       isNull(commentsTable.deletedAt),
+      onLiveRecord(),
       sql`coalesce((${pagesTable.config} ->> 'allowComments')::boolean, true)`
     ]
     // -> The reader who may see no unpublished page anywhere is held to live ones here, as the search does
@@ -960,7 +977,8 @@ class Comments {
           pageId: pagesTable.id,
           pageTitle: pagesTable.title,
           pagePath: pagesTable.path,
-          pageLocale: pagesTable.locale
+          pageLocale: pagesTable.locale,
+          recordId: commentsTable.recordId
         })
         .from(commentsTable)
         .innerJoin(pagesTable, eq(pagesTable.id, commentsTable.pageId))
@@ -975,7 +993,16 @@ class Comments {
         .innerJoin(pagesTable, eq(pagesTable.id, commentsTable.pageId))
         .where(readable)
     ])
-    return { results, total: Number(counted?.total ?? 0) }
+    const records = await WIKI.models.bases.describeRecords(
+      results.map((row) => row.recordId).filter((id) => id !== null)
+    )
+    return {
+      results: results.map(({ recordId, ...row }) => ({
+        ...row,
+        record: (recordId && records.get(recordId)) || null
+      })),
+      total: Number(counted?.total ?? 0)
+    }
   }
 
   /**
@@ -997,6 +1024,8 @@ class Comments {
         locale: pagesTable.locale,
         title: pagesTable.title,
         tags: pagesTable.tags,
+        // -> A base is discussed record by record, and nothing else has records
+        editor: pagesTable.editor,
         allowComments: sql<boolean>`coalesce((${pagesTable.config} ->> 'allowComments')::boolean, true)`,
         // -> A discussion quotes its page, annotations word for word, so it is only there while the
         //    page is — see `helpers/publishing.ts`
@@ -1013,13 +1042,55 @@ class Comments {
   /**
    * How many comments a page has. What the Talk tab's badge counts -- so not the placeholders deleted
    * comments leave behind, which are nothing anybody said.
+   *
+   * @param recordId Only the comments on this record, on a base
    */
-  async countForPage(pageId: string): Promise<number> {
+  async countForPage(pageId: string, recordId?: string): Promise<number> {
     const [row] = await WIKI.db
       .select({ total: count() })
       .from(commentsTable)
-      .where(and(eq(commentsTable.pageId, pageId), isNull(commentsTable.deletedAt)))
+      .where(and(inDiscussion(pageId, recordId), isNull(commentsTable.deletedAt)))
     return Number(row?.total ?? 0)
+  }
+
+  /**
+   * How many comments each record of a base has, by record id: what its views mark a record with.
+   * Counted as `countForPage` counts, and only the records that have any.
+   */
+  async countByRecord(pageId: string): Promise<Record<string, number>> {
+    const rows = await WIKI.db
+      .select({ recordId: commentsTable.recordId, total: count() })
+      .from(commentsTable)
+      .where(
+        and(
+          inDiscussion(pageId),
+          isNotNull(commentsTable.recordId),
+          isNull(commentsTable.deletedAt)
+        )
+      )
+      .groupBy(commentsTable.recordId)
+    return Object.fromEntries(rows.map((row) => [row.recordId!, Number(row.total)]))
+  }
+
+  /**
+   * Tell everybody with a base open that the discussion of one of its records changed: how many
+   * comments it has now, which is also their cue to read it again if they are looking at it.
+   *
+   * Never throws: the comment is written, and a browser that misses this counts again when it next
+   * opens the base.
+   */
+  async announceRecord(pageId: string, recordId: string): Promise<void> {
+    try {
+      const base = await WIKI.models.bases.getForPage(pageId)
+      if (base) {
+        WIKI.collab.baseCommentsChanged(base.id, {
+          recordId,
+          count: await this.countForPage(pageId, recordId)
+        })
+      }
+    } catch (err: any) {
+      WIKI.logger.warn(`Failed to announce a comment on record ${recordId}: ${err.message}`)
+    }
   }
 
   /**
@@ -1035,7 +1106,9 @@ class Comments {
     const rows = await WIKI.db
       .select({ pageId: commentsTable.pageId, total: count() })
       .from(commentsTable)
-      .where(and(inArray(commentsTable.pageId, pageIds), isNull(commentsTable.deletedAt)))
+      .where(
+        and(inArray(commentsTable.pageId, pageIds), isNull(commentsTable.deletedAt), onLiveRecord())
+      )
       .groupBy(commentsTable.pageId)
     return new Map(rows.map((row) => [row.pageId, Number(row.total)]))
   }
@@ -1045,7 +1118,7 @@ class Comments {
    * tab's badge counts, so the placeholders of deleted comments are left out.
    */
   async countAll(): Promise<number> {
-    return WIKI.db.$count(commentsTable, isNull(commentsTable.deletedAt))
+    return WIKI.db.$count(commentsTable, and(isNull(commentsTable.deletedAt), onLiveRecord()))
   }
 
   /**
@@ -1053,12 +1126,15 @@ class Comments {
    *
    * Carries the email and address it was posted with, which are for the server's own use — the spam
    * check and webhook payloads — and never for a reply to the client.
+   *
+   * A comment on a record that is in the base's trash is not there, for as long as its record is not.
    */
   async getWithPage(commentId: string, siteId: string) {
     const [row] = await WIKI.db
       .select({
         id: commentsTable.id,
         parentId: commentsTable.parentId,
+        recordId: commentsTable.recordId,
         content: commentsTable.content,
         authorId: commentsTable.authorId,
         authorEmail: commentsTable.authorEmail,
@@ -1078,7 +1154,7 @@ class Comments {
       })
       .from(commentsTable)
       .innerJoin(pagesTable, eq(pagesTable.id, commentsTable.pageId))
-      .where(and(eq(commentsTable.id, commentId), eq(pagesTable.siteId, siteId)))
+      .where(and(eq(commentsTable.id, commentId), eq(pagesTable.siteId, siteId), onLiveRecord()))
     return row ?? null
   }
 
@@ -1088,7 +1164,8 @@ class Comments {
    * Replies are one level deep, and this is where that is true: a `parentId` naming a comment that is
    * itself a reply is rewritten to that reply's own parent, so answering the third message in a thread
    * puts the answer at the bottom of the thread rather than starting a fourth level of indentation.
-   * A `parentId` on another page is refused outright — that is not a thread, it is a mistake.
+   * A `parentId` on another page, or on another record of the same base, is refused outright — that is
+   * not a thread, it is a mistake.
    *
    * Annotations are only for a comment that starts a thread, and a reply carrying any is refused
    * rather than having them dropped: a reply answers the comment above it, and the passages it was
@@ -1104,9 +1181,21 @@ class Comments {
       const [parent] = await db
         .select({ id: commentsTable.id, parentId: commentsTable.parentId })
         .from(commentsTable)
-        .where(and(eq(commentsTable.id, input.parentId), eq(commentsTable.pageId, input.pageId)))
+        .where(
+          and(
+            eq(commentsTable.id, input.parentId),
+            eq(commentsTable.pageId, input.pageId),
+            input.recordId
+              ? eq(commentsTable.recordId, input.recordId)
+              : isNull(commentsTable.recordId)
+          )
+        )
       if (!parent) {
-        throw new Error('The comment being replied to is not on this page.')
+        throw new Error(
+          input.recordId
+            ? 'The comment being replied to is not on this record.'
+            : 'The comment being replied to is not on this page.'
+        )
       }
       parentId = parent.parentId ?? parent.id
     }
@@ -1121,6 +1210,7 @@ class Comments {
         .insert(commentsTable)
         .values({
           pageId: input.pageId,
+          recordId: input.recordId ?? null,
           parentId,
           content: input.content,
           authorId: input.authorId,
@@ -1558,6 +1648,7 @@ class Comments {
     return {
       id: row.id,
       parentId: row.parentId,
+      recordId: row.recordId,
       content: row.content,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -1571,6 +1662,23 @@ class Comments {
       statusChange: row.deletedAt ? null : statusChangeOf(row.meta)
     }
   }
+}
+
+/**
+ * That a comment is not on a record in its base's trash. A deleted record keeps its comments, for a
+ * restore to bring back with it, and until then they are not listed, counted or found.
+ */
+function onLiveRecord(): SQL {
+  return sql`(${commentsTable.recordId} IS NULL OR ${liveRecordCondition(commentsTable.recordId)})`
+}
+
+/** The comments of one page's discussion, or of one record's. */
+function inDiscussion(pageId: string, recordId?: string): SQL | undefined {
+  return and(
+    eq(commentsTable.pageId, pageId),
+    recordId ? eq(commentsTable.recordId, recordId) : undefined,
+    onLiveRecord()
+  )
 }
 
 /** The status change a comment's `meta` records, if it records one. See `CommentEntry`. */

@@ -119,8 +119,8 @@
                     </w-item-label>
                     <w-item-label caption>{{
                       item.parentId
-                        ? t('userProfile.replyOn', { title: item.pageTitle })
-                        : t('userProfile.commentOn', { title: item.pageTitle })
+                        ? t('userProfile.replyOn', { title: commentTitle(item) })
+                        : t('userProfile.commentOn', { title: commentTitle(item) })
                     }}</w-item-label>
                     <w-item-label class="text-grey" caption>{{
                       pageUrl({ locale: item.pageLocale, path: item.pagePath })
@@ -383,9 +383,20 @@ function pageUrl(item) {
   return `${siteStore.localeUrlPrefix(item.locale)}/${item.path}`
 }
 
-/** Where a comment listed here leads: the Talk view of its page, scrolled to it (`pages/Index.vue`). */
+/**
+ * Where a comment listed here leads: the Talk view of its page, scrolled to it (`pages/Index.vue`), or
+ * the record it is about, in a base.
+ */
 function commentUrl(item) {
-  return `${pageUrl({ locale: item.pageLocale, path: item.pagePath })}#comment-${item.id}`
+  const query = item.record
+    ? `?${new URLSearchParams({ table: item.record.tableId, record: item.record.id })}`
+    : ''
+  return `${pageUrl({ locale: item.pageLocale, path: item.pagePath })}${query}#comment-${item.id}`
+}
+
+/** What a comment is on: its page, and the record of it where that is a base. */
+function commentTitle(item) {
+  return [item.pageTitle, item.record?.title].filter(Boolean).join(' › ')
 }
 
 /**

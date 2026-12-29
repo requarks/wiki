@@ -176,6 +176,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           'The comment this one answers, or null for one that starts a thread. Replies are one level deep: answering a reply attaches the answer to that reply’s own parent.'
       },
+      recordId: {
+        type: 'string',
+        format: 'uuid',
+        nullable: true,
+        description: 'The record it is about, where the page is a base. Null on any other page.'
+      },
       content: {
         type: 'string',
         description:
@@ -252,7 +258,20 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       pageId: { type: 'string', format: 'uuid' },
       pageTitle: { type: 'string' },
       pagePath: { type: 'string' },
-      pageLocale: { type: 'string' }
+      pageLocale: { type: 'string' },
+      record: {
+        type: ['object', 'null'],
+        description: 'The record it is about, where the page is a base. Null on any other page.',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          tableId: { type: 'string', format: 'uuid' },
+          tableName: { type: 'string' },
+          title: {
+            type: 'string',
+            description: 'What its primary field says. Empty for a record nobody has named.'
+          }
+        }
+      }
     }
   })
 

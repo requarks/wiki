@@ -2,10 +2,10 @@
   <div class="page-talk" :class="{ 'is-inline': inline }">
     <div class="page-talk-inline-title" v-if="inline">
       <w-icon name="la:comments" />
-      <span class="pl-2">{{ t('common.feedback.discussion') }}</span>
-      <span class="page-talk-inline-count" v-if="pageStore.commentsCount > 0">
-        {{ pageStore.commentsCount }}
-      </span>
+      <span class="pl-2">{{
+        record ? t('common.comments.commentsTitle') : t('common.feedback.discussion')
+      }}</span>
+      <span class="page-talk-inline-count" v-if="total > 0">{{ total }}</span>
     </div>
     <div class="py-6 text-center text-body2 text-grey-6" v-if="state.loading && !state.loaded">
       {{ t('common.comments.loading') }}
@@ -23,6 +23,7 @@
         <div class="page-talk-thread">
           <page-comment
             :comment="thread"
+            :link-query="linkQuery"
             :mentions="state.mentions"
             :can-reply="canWrite && isOpen"
             :can-edit="mayModify(thread)"
@@ -54,6 +55,7 @@
             v-for="reply of state.collapsed[thread.id] ? [] : thread.replies"
             :key="reply.id"
             :comment="reply"
+            :link-query="linkQuery"
             :mentions="state.mentions"
             :can-reply="canWrite && isOpen"
             :can-edit="mayModify(reply)"
@@ -150,6 +152,7 @@ import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
 import { apiErrorMessage } from '@/helpers/apiError'
+import { scrollToAnchorWhenReady } from '@/helpers/anchors'
 import { indexText, locateAnchor } from '@/helpers/annotations'
 import { loginLocation } from '@/helpers/loginRedirect'
 import { takesComments } from '@/helpers/pageFeedback'
@@ -191,6 +194,15 @@ const props = defineProps({
   inline: {
     type: Boolean,
     default: false
+  },
+  /**
+   * The record of a base this is the discussion of, as `{ tableId, id }`: the panel it is drawn in is
+   * for one record (`BaseRecordPanel.vue`), which a new one is mounted for. Always `inline`. Its count
+   * is its own rather than the page's, and it is told by the panel when to load again.
+   */
+  record: {
+    type: Object,
+    default: null
   }
 })
 
@@ -229,6 +241,8 @@ const state = reactive({
   busy: '',
   comments: [],
   mentions: [],
+  /** How many comments the record has. A page's is `pageStore.commentsCount`, which its tab shows. */
+  recordTotal: 0,
   draft: '',
   replyTo: null,
   replyToName: '',
@@ -257,6 +271,13 @@ const state = reactive({
 })
 
 // COMPUTED
+
+const total = computed(() => (props.record ? state.recordTotal : pageStore.commentsCount))
+
+/** What a link to a comment needs in the URL to open where the comment is, besides the page. */
+const linkQuery = computed(() =>
+  props.record ? { table: props.record.tableId, record: props.record.id } : null
+)
 
 const isGuest = computed(() => !userStore.authenticated)
 
@@ -356,9 +377,19 @@ watch(
 watch(
   () => pageStore.id,
   () => {
+    // -> A record goes with its base: the panel it is in is on its way out
+    if (props.record) {
+      return
+    }
     state.collapsed = {}
     load()
   }
+)
+
+// -> A link to another comment on the record already open. On a page this is `pages/Index.vue`'s.
+watch(
+  () => route.hash,
+  () => props.record && goToLinkedComment()
 )
 
 // METHODS
@@ -400,28 +431,67 @@ function findAnnotations() {
   )
 }
 
-async function load() {
+/** Numbers each load, so that an answer overtaken by a later one is dropped rather than drawn. */
+let loadSeq = 0
+
+/**
+ * Read the discussion.
+ *
+ * @param {{ quiet?: boolean }} [options] `quiet` for a load nobody here asked for, because somebody
+ *   else commented: failing at that is not worth a message over whatever the reader is doing
+ */
+async function load({ quiet = false } = {}) {
   if (!pageStore.id || !siteStore.comments.isBuiltIn) {
     return
   }
+  const seq = ++loadSeq
   state.loading = true
   try {
-    const resp = await API_CLIENT.get(`sites/${siteStore.id}/pages/${pageStore.id}/comments`).json()
+    const resp = await API_CLIENT.get(`sites/${siteStore.id}/pages/${pageStore.id}/comments`, {
+      searchParams: props.record ? { recordId: props.record.id } : {}
+    }).json()
+    if (seq !== loadSeq) {
+      return
+    }
     state.comments = resp?.comments ?? []
     state.mentions = resp?.mentions ?? []
     state.loaded = true
     // -> The badge on the tab is the count the page came with, and this is the same number after
     //    whatever has happened since -- from the server's own count rather than from the length of
     //    the list, which is capped
-    pageStore.commentsCount = resp?.total ?? state.comments.length
+    const count = resp?.total ?? state.comments.length
+    if (props.record) {
+      state.recordTotal = count
+    } else {
+      pageStore.commentsCount = count
+    }
   } catch (err) {
-    notify({
-      type: 'negative',
-      message: t('common.comments.loadFailed'),
-      caption: apiErrorMessage(err)
-    })
+    if (seq !== loadSeq) {
+      return
+    }
+    if (quiet) {
+      console.warn(`Could not refresh the comments: ${err.message}`)
+    } else {
+      notify({
+        type: 'negative',
+        message: t('common.comments.loadFailed'),
+        caption: apiErrorMessage(err)
+      })
+    }
   }
   state.loading = false
+}
+
+/** Scroll to the comment the URL points at, if it is one of these. */
+function goToLinkedComment() {
+  const id = /^#comment-(.+)$/.exec(route.hash)?.[1]
+  const comment = id && state.comments.find((c) => c.id === id)
+  if (comment) {
+    if (comment.parentId) {
+      state.collapsed[comment.parentId] = false
+    }
+    scrollToAnchorWhenReady(route.hash)
+  }
 }
 
 function toggleReplies(comment) {
@@ -483,6 +553,7 @@ async function postComment(parentId) {
     await API_CLIENT.post(`sites/${siteStore.id}/pages/${pageStore.id}/comments`, {
       json: {
         content: isReply ? state.replyDraft : state.draft,
+        ...(props.record && { recordId: props.record.id }),
         ...(isReply && { parentId }),
         ...(isGuest.value && {
           authorName: state.authorName,
@@ -716,10 +787,16 @@ function startNewComment() {
 
 // MOUNTED
 
-onMounted(() => {
-  load()
+onMounted(async () => {
   window.addEventListener('hashchange', onHashChange)
+  await load()
+  if (props.record) {
+    goToLinkedComment()
+  }
 })
+
+// -> Whatever is still being loaded is nobody's any more
+onBeforeUnmount(() => loadSeq++)
 
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', onHashChange)

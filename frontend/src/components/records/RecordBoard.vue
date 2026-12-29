@@ -133,8 +133,19 @@
           @change="onChange(lane, $event)">
           <template #item="{ element }">
             <div class="record-board-card" @click="emit('openRecord', element.id)">
-              <div class="record-board-card-title">
-                {{ titleOf(element) }}
+              <div class="record-board-card-head">
+                <div class="record-board-card-title">
+                  {{ titleOf(element) }}
+                </div>
+                <span
+                  v-if="commentCountOf(element)"
+                  class="record-board-card-comments"
+                  role="img"
+                  :aria-label="commentsLabel(element)">
+                  <w-icon name="la:comment" size="14px" />
+                  <span>{{ commentCountOf(element) }}</span>
+                  <w-tooltip>{{ commentsLabel(element) }}</w-tooltip>
+                </span>
               </div>
               <div v-for="field of cardFields" :key="field.id" class="record-board-card-field">
                 <template v-if="!isEmptyValue(valueOf(field, element))">
@@ -255,6 +266,16 @@ const emit = defineEmits(['openRecord', 'updateConfig', 'editField'])
 
 const { t } = useI18n()
 const source = useRecordSource()
+
+/** How many comments a record has. None where the records are of a kind that takes none. */
+function commentCountOf(record) {
+  return source.commentCountOf?.(record.id) ?? 0
+}
+
+function commentsLabel(record) {
+  const count = commentCountOf(record)
+  return t('bases.record.comments', { count }, count)
+}
 const { ctx } = useFieldContext()
 
 const newLane = ref('')
@@ -744,7 +765,24 @@ function addStatusField() {
     font-weight: 500;
     font-size: 0.875rem;
   }
+  &-card-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  &-card-comments {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25rem;
+    opacity: 0.6;
+  }
   &-card-title {
+    flex: 1;
+    min-width: 0;
     font-weight: 500;
     font-size: 0.875rem;
     overflow-wrap: anywhere;

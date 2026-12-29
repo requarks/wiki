@@ -103,6 +103,9 @@ const MESSAGE_AWARENESS = 1
 /** Ours, not y-websocket's: a base's changes and a data room's notices, as JSON. Only sent, never read. */
 const MESSAGE_NOTICE = 2
 
+/** The notice that a record's discussion changed, which not everybody in a base's room may be sent. */
+const BASE_COMMENTS_NOTICE = 'comments'
+
 const NOTIFY_CHANNEL = 'wiki_collab'
 
 /**
@@ -198,6 +201,8 @@ interface CollabConn {
   manager: boolean
   /** How this socket's edits are recorded, in whatever form the room's store takes one. */
   author: string | null
+  /** May read the discussions of a base's records. See `baseCommentsChanged`. */
+  readsComments: boolean
   /** Who the server says this is, in a data room. Null where a browser speaks for itself. */
   identity: RoomIdentity | null
   /** When the rights this socket was opened with run out by themselves. */
@@ -230,6 +235,8 @@ export interface RoomMember {
   userId: string | null
   readOnly?: boolean
   manager?: boolean
+  /** Whether they may be told that a base's record was commented on. */
+  readsComments?: boolean
   /** Defaults to `userId`. */
   author?: string | null
   identity?: RoomIdentity
@@ -785,6 +792,7 @@ export default {
       userId: member.userId,
       readOnly: member.readOnly ?? false,
       manager: member.manager ?? false,
+      readsComments: member.readsComments ?? false,
       author: member.author === undefined ? member.userId : member.author,
       identity: member.identity ?? null,
       validUntil: member.validUntil ?? null,
@@ -1375,6 +1383,14 @@ export default {
     this.broadcastBase(baseId, { t: 'settings', ...settings })
   },
 
+  /**
+   * The discussion of a record changed. Not a change to the base: it has no `seq` and is in no history.
+   * Only to those who may read comments there, since the rest of the room joined on `read:pages` alone.
+   */
+  baseCommentsChanged(baseId: string, info: { recordId: string; count: number }): void {
+    this.broadcastBase(baseId, { t: BASE_COMMENTS_NOTICE, ...info })
+  },
+
   /** A base's page went to the recycle bin: everybody in its room is told, and let go. */
   baseDeleted(baseId: string): void {
     const roomId = `${BASE_ROOM_PREFIX}${baseId}`
@@ -1386,9 +1402,19 @@ export default {
     const roomId = `${BASE_ROOM_PREFIX}${baseId}`
     const room = this.rooms.get(roomId)
     if (room) {
-      this.sendToRoom(room, noticeFrame(message))
+      this.sendNotice(room, message)
     }
     this.relay({ r: roomId, t: 'base', p: JSON.stringify(message) })
+  },
+
+  /** A notice to a room, held back from whoever may not know of it. */
+  sendNotice(room: CollabRoom, message: Record<string, unknown>): void {
+    const frame = noticeFrame(message)
+    for (const [conn, state] of room.conns) {
+      if (message.t !== BASE_COMMENTS_NOTICE || state.readsComments) {
+        this.send(conn, frame)
+      }
+    }
   },
 
   sendToRoom(room: CollabRoom, frame: Uint8Array): void {
@@ -1731,7 +1757,7 @@ export default {
         const room = this.rooms.get(envelope.r)
         if (room && envelope.p) {
           const message = Buffer.from(envelope.p, 'base64').toString()
-          this.sendToRoom(room, noticeFrame(JSON.parse(message)))
+          this.sendNotice(room, JSON.parse(message))
         }
         break
       }

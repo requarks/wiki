@@ -766,7 +766,8 @@ refusal comes back as the tool's error, in the route's words.
   flagged. `get_page` says whether there is one to read (`commentsCount`), and leaves the count out
   rather than answering 0 where the caller could not read the discussion (the tool group off, no
   `comments:read`, no `read:comments` on the page, a password in the way) or the page is closed to
-  comments and shows none.
+  comments and shows none. A base is discussed record by record: `recordId` asks for one record's
+  comments, and without it all of them are listed, each with its `record`.
 - **`recent_comments`** lists the latest comments across the site, newest first, each with its page —
   under a path, in some locales, or since a time. It is `comments.listRecent`, which asks what the
   profile's comment listing asks of each page, before it pages. **The page listings carry no count**:
@@ -791,7 +792,8 @@ refusal comes back as the tool's error, in the route's words.
   prefix, suffix and offset are taken from there, the heading left unset. A quote that is not in the
   page as readers see it is refused. A password-protected page the caller may not edit is refused
   before any quote is looked for, since whether one was found would say, a guess at a time, what the
-  password withholds. Built-in comments only; elsewhere the tools are not listed.
+  password withholds. On a base the comment names its record (`recordId`) and cannot annotate.
+  Built-in comments only; elsewhere the tools are not listed.
 
 **Also contributions**:
 

@@ -6,7 +6,8 @@ import type { NotificationCategory } from '../types.ts'
  * Somebody commented on a page the recipient watches.
  *
  * Per page rather than per comment, so a lively discussion is one entry counting up rather than a
- * stack of them — the Talk tab is where the comments are read, and opening it marks the entry read.
+ * stack of them — the Talk tab is where the comments are read, and opening it marks the entry read. On
+ * a base it is per record, since that is what its comments are about and where they are read.
  *
  * Also for a feedback board's status change that came with a comment, which posts no `comment:new`
  * of its own (`feedback:status` is one event, so that the fan-out can deduplicate across everybody it
@@ -26,7 +27,8 @@ export const watchedPageComment: NotificationCategory = {
   appliesTo: (event) => event.kind !== 'feedback:status' || Boolean(event.data.commentId),
   recipients: watchersOf,
   access: ['read:pages', 'read:comments'],
-  groupKey: (event) => `watchedComment:${event.data.page!.id}`,
+  groupKey: (event) =>
+    ['watchedComment', event.data.page!.id, event.data.record?.id].filter(Boolean).join(':'),
   entry: (event) => ({
     variant: event.data.variant,
     pageId: event.data.page!.id,

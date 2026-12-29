@@ -1430,7 +1430,8 @@ const showTalkTab = computed(
     !isRedirect.value &&
     /*
       Nor a base, whose tables are a workspace rather than an article: the strip over a grid was a row
-      of chrome above the base's own tabs, and a record is where a discussion of one belongs.
+      of chrome above the base's own tabs. Its records are what is discussed, each in its own panel
+      (`BaseRecordPanel.vue`).
     */
     !isBase.value &&
     userStore.pagePermissions.includes('read:comments')
@@ -2043,7 +2044,8 @@ watch(
           Not on a return through the history, where the place the reader left wins -- as it does
           when the browser restores a document with a fragment in its URL.
         */
-        if (recalled === null) {
+        // -> Nor on a base, which has no headings: a comment on a record is found by its own panel
+        if (recalled === null && !isBase.value) {
           scrollToAnchorWhenReady(route.hash)
         }
       })

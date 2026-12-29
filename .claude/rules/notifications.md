@@ -48,7 +48,10 @@ it is; what follows is what is easy to get wrong.
   rows cascade. A new path that deletes `pageEditSubmissions` rows has to do the same. The fan-out
   checks the suggestion before and after writing entries, so a decision racing it leaves none behind.
 - **One unread entry per person per `groupKey`** (a partial unique index), so forty saves are one entry
-  counting to forty, and a replayed event changes nothing (`lastEventId`).
+  counting to forty, and a replayed event changes nothing (`lastEventId`). Comments on a base are grouped
+  per record, whose name is in the snapshot (`data.record`). It is shown while the record is there and
+  the page's password is satisfied, as the excerpt is, and opening the record marks its entries read
+  (`markRecordSeen`).
 - **Email is a window, then quiet until read.** `emailAfter` is the only thing the drain looks at, and
   `emailAfterFor` in the fan-out the only place it is set — the seam a digest schedule would use.
   Opening a page or its Talk tab marks its entries read (`viewer.unreadNotifications`, `markSeen`),

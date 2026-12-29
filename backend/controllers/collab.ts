@@ -91,7 +91,8 @@ async function routes(app: FastifyInstance) {
     requester while it is not, and unlocked if it has a password. A guest may follow a base the guests
     group may read, sharing no presence; everybody joins read-only.
 
-    Checked once, here: what reaches a socket afterwards is what the base's readers may see anyway.
+    Checked once, here: what reaches a socket afterwards is what the base's readers may see anyway --
+    but for the news that a record was commented on, which takes `read:comments` as well.
   */
   app.get<{ Params: { siteId: string; pageId: string } }>(
     '/:siteId/bases/:pageId',
@@ -135,7 +136,8 @@ async function routes(app: FastifyInstance) {
       const userId = req.session?.authenticated && req.session.user?.id ? req.session.user.id : null
       await WIKI.collab.join(socket, { kind: 'base', id: base.id, siteId }, session, {
         userId,
-        readOnly: true
+        readOnly: true,
+        readsComments: mayOnPage(req, 'read:comments', page)
       })
     }
   )

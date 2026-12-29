@@ -100,7 +100,7 @@ export const useNotificationsStore = defineStore('notifications', {
      * The list is updated in place rather than reloaded, since what changed is known; the count is
      * asked for again, since the server is what knows it.
      *
-     * @param {{ ids?: string[], pageId?: string, categories?: string[] }} filter
+     * @param {{ ids?: string[], pageId?: string, recordId?: string, categories?: string[] }} filter
      */
     async markRead(filter = {}) {
       const siteStore = useSiteStore()
@@ -108,6 +108,7 @@ export const useNotificationsStore = defineStore('notifications', {
       const matches = (entry) =>
         (!filter.ids || filter.ids.includes(entry.id)) &&
         (!filter.pageId || entry.pageId === filter.pageId) &&
+        (!filter.recordId || entry.data.record?.id === filter.recordId) &&
         (!filter.categories || filter.categories.includes(entry.category))
       for (const entry of this.entries) {
         if (matches(entry)) {
@@ -140,6 +141,25 @@ export const useNotificationsStore = defineStore('notifications', {
       pageStore.unreadNotifications = unread.filter((category) => !seen.includes(category))
       try {
         await this.markRead({ pageId: pageStore.id, categories: seen })
+      } catch (err) {
+        console.warn(`Could not mark notifications read: ${err.message}`)
+      }
+    },
+    /**
+     * Mark what was said about one record of the base in front of the reader as read, on opening it.
+     *
+     * The page only says which kinds of notification are unread, not about which records, so the kinds
+     * stay on it for the next record opened.
+     */
+    async markRecordSeen(recordId) {
+      const pageStore = usePageStore()
+      const unread = pageStore.unreadNotifications ?? []
+      const categories = DISCUSSION_CATEGORIES.filter((category) => unread.includes(category))
+      if (!pageStore.id || categories.length < 1 || !this.isActive) {
+        return
+      }
+      try {
+        await this.markRead({ pageId: pageStore.id, recordId, categories })
       } catch (err) {
         console.warn(`Could not mark notifications read: ${err.message}`)
       }

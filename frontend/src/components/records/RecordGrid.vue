@@ -327,6 +327,19 @@
                 :field="field"
                 :value="valueOf(field, rows[vrow.index].record)"
                 :links="isActiveCell(rows[vrow.index], field.id)" />
+              <!-- How many comments it has, beside its name -->
+              <button
+                v-if="field.id === table.primaryFieldId && commentCountOf(rows[vrow.index].record)"
+                type="button"
+                class="record-grid-comments"
+                :aria-label="commentsLabel(rows[vrow.index].record)"
+                @mousedown.stop
+                @dblclick.stop
+                @click="emit('openRecord', rows[vrow.index].record.id)">
+                <w-icon name="la:comment" size="14px" />
+                <span>{{ commentCountOf(rows[vrow.index].record) }}</span>
+                <w-tooltip>{{ commentsLabel(rows[vrow.index].record) }}</w-tooltip>
+              </button>
             </div>
             <!--
               Deleting the row, under the header's + and shown on hover: the one other way was the
@@ -524,6 +537,16 @@ const emit = defineEmits([
 
 const { t } = useI18n()
 const source = useRecordSource()
+
+/** How many comments a record has. None where the records are of a kind that takes none. */
+function commentCountOf(record) {
+  return source.commentCountOf?.(record.id) ?? 0
+}
+
+function commentsLabel(record) {
+  const count = commentCountOf(record)
+  return t('bases.record.comments', { count }, count)
+}
 const { ctx } = useFieldContext()
 
 /** The row numbers' column, wider by a grip for whoever may reorder the rows. */
@@ -1111,10 +1134,7 @@ function onEditorCommit(value, { move, addChoices }) {
 
 /** Close the editor when anything outside it is clicked, keeping what was typed. */
 function onDocumentDown(event) {
-  if (
-    editing.value &&
-    !event.target.closest?.('.record-grid-editor, .w-menu, .w-dialog-root')
-  ) {
+  if (editing.value && !event.target.closest?.('.record-grid-editor, .w-menu, .w-dialog-root')) {
     editor.value?.commit()
   }
 }
@@ -2041,6 +2061,27 @@ onBeforeUnmount(() => {
     }
   }
 
+  /* -> How many comments a record has, at the end of the cell that names it */
+  &-comments {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    margin-inline-start: auto;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25rem;
+    opacity: 0.6;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      opacity: 1;
+      background-color: rgba($primary, 0.1);
+    }
+  }
 
   /*
     The rows' delete buttons, in a column of their own under the header's +. Out of sight until the

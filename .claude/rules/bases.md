@@ -4,6 +4,7 @@ paths:
   - "backend/api/bases.ts"
   - "backend/helpers/records/**"
   - "backend/helpers/baseRender.ts"
+  - "backend/helpers/baseRecords.ts"
   - "backend/tasks/simple/export-bases.ts"
   - "backend/core/collab.ts"
   - "backend/mcp/bases.ts"
@@ -82,6 +83,15 @@ editor. **`dev/specs/bases.md` is the design**; `models/bases.ts`, `api/bases.ts
   held to the COMMITTER's reading, by the same test (`CommitActor.access`): converting a page field to
   text or to a select writes a title only for a page they may read, and nothing for any other. Once
   written, a title is stored text that every reader of the base sees — the same as typing it by hand.
+- **A record's comments are the wiki's own, kept beside it** (see [Comments](comments.md)), and are no
+  change to the base: no operation, no `seq`, no history, no "last modified". The room carries a
+  `comments` notice (`{ recordId, count }`, `collab.baseCommentsChanged`), sent only to sockets that
+  joined with `read:comments`: the rest of the room is there on `read:pages`, and would learn from it
+  what is being discussed. A new notice that not every reader may see is held back in the same place
+  (`sendNotice`), on the relay's side as well. The browser keeps the counts (`commentCounts`), which the
+  grid and the board mark records with through the record source's optional `commentCountOf`. A record
+  just added is open in its panel before the server has it, so nothing is asked about it until then
+  (`isUnsaved`).
 - **What the rest of the wiki sees is rebuilt, not kept live**: `exportBases` (every minute) takes a
   base quiet for two minutes, or unexported for thirty, and rebuilds its `searchContent`, its `render`
   (the first view of the first table as a plain table, through `postProcess` with no rights), its page

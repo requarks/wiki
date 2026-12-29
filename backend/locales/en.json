@@ -3188,6 +3188,7 @@
   "bases.paste.manyMessage": "Pasting this adds {count} record. | Pasting this adds {count} records.",
   "bases.paste.manyTitle": "Add Records",
   "bases.record.add": "Add a Record",
+  "bases.record.comments": "{count} comment | {count} comments",
   "bases.record.copyLink": "Copy a Link to This Record",
   "bases.record.count": "{count} record | {count} records",
   "bases.record.created": "Created {when}",

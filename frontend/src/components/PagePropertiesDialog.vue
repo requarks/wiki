@@ -497,7 +497,9 @@
           </div>
         </w-form>
       </w-card-section>
-      <w-card-section class="alt-card pb-6" id="refCardSocial" v-if="!isBase">
+      <!-- -> On a base, only its comments, which its records take: there is no body to suggest an edit
+           to, and nothing on it to rate -->
+      <w-card-section class="alt-card pb-6" id="refCardSocial">
         <div class="w-section-header">{{ t('editor.props.social') }}</div>
         <w-form class="gap-4 pt-2">
           <div>
@@ -509,7 +511,7 @@
               checked-icon="la:check"
               unchecked-icon="la:times" />
           </div>
-          <div>
+          <div v-if="!isBase">
             <w-toggle
               v-model="pageStore.allowContributions"
               dense
@@ -519,7 +521,7 @@
               unchecked-icon="la:times" />
           </div>
           <!-- -> Nothing to allow while the site rates nothing: General -> Features is the other half -->
-          <div v-if="siteStore.features.ratingsMode !== `off`">
+          <div v-if="!isBase && siteStore.features.ratingsMode !== `off`">
             <w-toggle
               v-model="pageStore.allowRatings"
               dense
@@ -734,7 +736,8 @@ const editLockTooltip = computed(() => {
 })
 /*
   A base draws its own tables in place of a page body, so what is about a body is not offered for one:
-  relations, scripts and styles, the sidebar, comments and ratings, and being a template.
+  relations, scripts and styles, the sidebar, contributions and ratings, and being a template. Comments
+  are, since its records take them.
 */
 const isBase = computed(() => pageStore.editor === 'base')
 const showScriptsSection = computed(
@@ -851,8 +854,7 @@ const quickaccess = computed(() =>
     {
       key: 'refCardSocial',
       icon: 'la:comments',
-      label: t('editor.props.social'),
-      shown: !isBase.value
+      label: t('editor.props.social')
     },
     {
       key: 'refCardTags',

@@ -8,6 +8,7 @@ import { notify } from '@/composables/notify'
 import { apiErrorMessage } from '@/helpers/apiError'
 import { applyOp, cellKeysOf, inverseOps } from '@/helpers/baseOps'
 
+import { usePageStore } from './page'
 import { useSiteStore } from './site'
 import { useUserStore } from './user'
 
@@ -80,6 +81,14 @@ const internal = {
   /** References waiting to be named, and the timer that sends them. */
   unresolved: { users: new Set(), pages: new Set() },
   resolveTimer: null,
+  /**
+   * The comment counts announced since the counts were last asked for, by record id: newer than the
+   * answer on its way, which must not undo them. A new map per request, which is also what tells an
+   * answer that a later request has replaced it.
+   */
+  announcedCounts: null,
+  /** Whether the socket has joined before, so that joining again is known for a reconnection. */
+  hasJoined: false,
   /** A reload in progress, so that two reasons for one do not make two. */
   reloading: null,
   closed: true,
@@ -140,10 +149,36 @@ export const useBaseStore = defineStore('base', {
     /** pageId -> `{ status, title, path, locale, icon }`, as far as resolved. */
     pages: {},
     /** Every other browser tab with the base open: `{ clientId, user }`. `people` is per person. */
-    peers: []
+    peers: [],
+    /** recordId -> how many comments it has, for those that have any. */
+    commentCounts: {},
+    /** recordId -> how often its discussion was announced as changed, which the open record follows. */
+    commentRevisions: {},
+    /** Moved on when any discussion may have changed unannounced: the connection was lost for a while. */
+    commentsEpoch: 0
   }),
   getters: {
     tableById: (state) => (id) => state.tables.find((t) => t.id === id) ?? null,
+    /**
+     * Whether the records of this base are discussed, as far as this reader is concerned: the site's
+     * comments are the wiki's own, the base takes them, and the reader may read them.
+     */
+    showsComments: (state) => {
+      const pageStore = usePageStore()
+      const siteStore = useSiteStore()
+      const userStore = useUserStore()
+      return (
+        Boolean(state.pageId) &&
+        state.pageId === pageStore.id &&
+        siteStore.comments.isBuiltIn &&
+        pageStore.allowComments &&
+        userStore.pagePermissions.includes('read:comments')
+      )
+    },
+    /** How many comments a record has, which is what the views mark it with. */
+    commentCountOf() {
+      return (recordId) => (this.showsComments ? (this.commentCounts[recordId] ?? 0) : 0)
+    },
     isLoaded: (state) => (tableId) => state.loadedTables.includes(tableId),
     /**
      * Who else has the base open: one entry per person rather than per tab, which is what the header
@@ -209,7 +244,9 @@ export const useBaseStore = defineStore('base', {
         undo: [],
         redo: [],
         unresolved: { users: new Set(), pages: new Set() },
-        reloading: null
+        reloading: null,
+        announcedCounts: null,
+        hasJoined: false
       })
       this.$reset()
     },
@@ -327,6 +364,10 @@ export const useBaseStore = defineStore('base', {
           }).json()
           if (!internal.closed) {
             this.adoptSnapshot(data)
+            // -> What was reloaded may have brought deleted records back, and their comments with them
+            if (extraTableIds.length < 1) {
+              this.loadCommentCounts()
+            }
           }
         } catch (err) {
           const status = err.response?.status
@@ -360,6 +401,54 @@ export const useBaseStore = defineStore('base', {
       if (internal.records.size !== this.loadedTables.length) {
         this.loadedTables = [...internal.records.keys()]
       }
+    },
+
+    /**
+     * Whether a record is still only here: added or restored by a change the server has not answered,
+     * so that nothing can be asked about it yet. Reads `pendingCount`, which moves as it answers.
+     */
+    isUnsaved(recordId) {
+      return (
+        this.pendingCount > 0 &&
+        [internal.inflight, ...internal.queue].some((batch) =>
+          batch?.ops.some(
+            (op) =>
+              (op.op === 'record.insert' && op.recordId === recordId) ||
+              (op.op === 'record.restore' && op.recordIds.includes(recordId))
+          )
+        )
+      )
+    },
+
+    // ----------------------------------------
+    // Comments
+    // ----------------------------------------
+
+    /** Ask how many comments each record has. Kept current afterwards by what the socket announces. */
+    async loadCommentCounts() {
+      if (!this.showsComments || internal.closed) {
+        return
+      }
+      const announced = new Map()
+      internal.announcedCounts = announced
+      try {
+        const { counts } = await API_CLIENT.get(
+          `sites/${this.siteId}/pages/${this.pageId}/comments/counts`
+        ).json()
+        if (internal.announcedCounts === announced) {
+          this.commentCounts = { ...counts, ...Object.fromEntries(announced) }
+        }
+      } catch (err) {
+        // -> The records are all there without them
+        console.warn(`Could not count the comments of this base: ${err.message}`)
+      }
+    },
+
+    /** The discussion of a record changed, here or anywhere else. */
+    noteComments({ recordId, count }) {
+      internal.announcedCounts?.set(recordId, count)
+      this.commentCounts[recordId] = count
+      this.commentRevisions[recordId] = (this.commentRevisions[recordId] ?? 0) + 1
     },
 
     // ----------------------------------------
@@ -625,6 +714,8 @@ export const useBaseStore = defineStore('base', {
       this.collectReferences([...touched])
       if (reloads.size > 0 || change.bulk) {
         this.reload()
+      } else if (change.ops?.some((op) => op.op === 'record.restore')) {
+        this.loadCommentCounts()
       }
     },
 
@@ -805,9 +896,16 @@ export const useBaseStore = defineStore('base', {
           // -> Whatever was committed between the load and the join, or while disconnected
           this.fillGap()
           this.announcePresence()
+          if (internal.hasJoined) {
+            this.commentsEpoch++
+          }
+          internal.hasJoined = true
           break
         case 'change':
           this.receiveChange(message)
+          break
+        case 'comments':
+          this.noteComments(message)
           break
         case 'settings': {
           const patch = {}

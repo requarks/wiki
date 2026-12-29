@@ -169,7 +169,7 @@ async function routes(app: FastifyInstance) {
    */
   app.put<{
     Params: { siteId: string }
-    Body: { ids?: string[]; pageId?: string; categories?: string[] }
+    Body: { ids?: string[]; pageId?: string; recordId?: string; categories?: string[] }
   }>(
     '/sites/:siteId/notifications/read',
     {
@@ -188,6 +188,11 @@ async function routes(app: FastifyInstance) {
           properties: {
             ids: { type: 'array', items: { type: 'string', format: 'uuid' }, maxItems: 500 },
             pageId: { type: 'string', format: 'uuid' },
+            recordId: {
+              type: 'string',
+              format: 'uuid',
+              description: 'Only the entries about this record of a base.'
+            },
             categories: { type: 'array', items: { type: 'string', maxLength: 64 }, maxItems: 20 }
           }
         },

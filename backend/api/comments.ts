@@ -9,7 +9,9 @@ import {
   COMMENT_MIN_LENGTH
 } from '../models/comments.ts'
 import { takesComments } from '../models/feedback.ts'
+import { BASE_EDITOR } from '../models/pages.ts'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { RecordSummary } from '../models/bases.ts'
 import type { AnnotationInput, CommentsProviderInput } from '../models/comments.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
 
@@ -249,7 +251,7 @@ async function routes(app: FastifyInstance) {
     No route-level `permissions`: `read:comments` is granted by a group's page RULES, which the hook
     in `index.ts` cannot see. Checked against this page below instead.
   */
-  app.get<{ Params: { siteId: string; pageId: string } }>(
+  app.get<{ Params: { siteId: string; pageId: string }; Querystring: { recordId?: string } }>(
     '/sites/:siteId/pages/:pageId/comments',
     {
       config: {
@@ -258,9 +260,20 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'List the comments of a page',
         description:
-          'Every comment on the page, oldest first and flat — the one level of nesting is assembled by the client from `parentId`, which keeps a reply beside the comment it answers however old that comment is.\n\nOnly for a site using the built-in provider; a site whose discussions live at a third party answers 404 here. Needs `read:pages` and `read:comments` on the page, which the guests group may hold; a page the caller may not read answers 404, as a page that is not live does. A password-protected page answers 403 until the session has unlocked it (`POST …/unlock`), as every comment route does: the discussion is behind the password along with the body.\n\n`mentions` resolves the handles written in these comments, so that a mention is drawn as a link to the right person without a lookup per `@`.',
+          'Every comment on the page, oldest first and flat — the one level of nesting is assembled by the client from `parentId`, which keeps a reply beside the comment it answers however old that comment is.\n\nOnly for a site using the built-in provider; a site whose discussions live at a third party answers 404 here. Needs `read:pages` and `read:comments` on the page, which the guests group may hold; a page the caller may not read answers 404, as a page that is not live does. A password-protected page answers 403 until the session has unlocked it (`POST …/unlock`), as every comment route does: the discussion is behind the password along with the body.\n\n`mentions` resolves the handles written in these comments, so that a mention is drawn as a link to the right person without a lookup per `@`.\n\nA base is discussed record by record: `recordId` lists the comments of one record, and without it those of every record are listed together, each saying which it is about. The comments of a deleted record are not listed, and come back if it is restored.',
         tags: ['Comments'],
         params: pageIdParam,
+        querystring: {
+          type: 'object',
+          properties: {
+            recordId: {
+              type: 'string',
+              format: 'uuid',
+              description:
+                'Only the comments on this record, where the page is a base. A record that is not one of its own, or that was deleted, answers 404.'
+            }
+          }
+        },
         response: {
           200: {
             description: 'The comments on this page',
@@ -277,7 +290,7 @@ async function routes(app: FastifyInstance) {
               total: {
                 type: 'integer',
                 description:
-                  'How many comments the page has. The same as the length of `comments` unless the page has more than the list caps at, which is the one case where the count beside the Talk tab must not be taken from the list.'
+                  'How many comments the page has, or the record asked about. The same as the length of `comments` unless the page has more than the list caps at, which is the one case where the count beside the Talk tab must not be taken from the list.'
               }
             }
           }
@@ -292,15 +305,62 @@ async function routes(app: FastifyInstance) {
       if (!mayOnPage(req, 'read:comments', page)) {
         return reply.forbidden('You are not allowed to read the comments of this page.')
       }
-      const comments = await WIKI.models.comments.listForPage(page.id)
+      const { recordId } = req.query
+      if (recordId && !(await recordOf(page.id, recordId))) {
+        return reply.notFound('This record does not exist.')
+      }
+      const comments = await WIKI.models.comments.listForPage(page.id, { recordId })
       const [mentions, total] = await Promise.all([
         // -> An annotation's note is drawn the way a comment is, mentions and all
         WIKI.models.comments.resolveMentions(
           comments.flatMap((c) => [c.content, ...c.annotations.map((a) => a.note)])
         ),
-        WIKI.models.comments.countForPage(page.id)
+        WIKI.models.comments.countForPage(page.id, recordId)
       ])
       return { comments, mentions, total }
+    }
+  )
+
+  /**
+   * COUNT THE COMMENTS OF A BASE'S RECORDS
+   */
+  // -> No route-level permissions: `read:comments` is a page rule. See the note above.
+  app.get<{ Params: { siteId: string; pageId: string } }>(
+    '/sites/:siteId/pages/:pageId/comments/counts',
+    {
+      config: {
+        scope: 'comments'
+      },
+      schema: {
+        summary: 'Count the comments on each record of a base',
+        description:
+          'How many comments each record has, which is what the views of a base mark a record with. Only the records that have any are listed, so any page that is not a base answers with an empty object. Needs the same as listing the comments: `read:pages` and `read:comments` on the page.',
+        tags: ['Comments'],
+        params: pageIdParam,
+        response: {
+          200: {
+            description: 'The number of comments on each record that has any',
+            type: 'object',
+            properties: {
+              counts: {
+                type: 'object',
+                description: 'Number of comments, by record id.',
+                additionalProperties: { type: 'integer' }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const page = await requireBuiltInPage(req, reply)
+      if (!page) {
+        return reply
+      }
+      if (!mayOnPage(req, 'read:comments', page)) {
+        return reply.forbidden('You are not allowed to read the comments of this page.')
+      }
+      return { counts: await WIKI.models.comments.countByRecord(page.id) }
     }
   )
 
@@ -383,6 +443,7 @@ async function routes(app: FastifyInstance) {
     Body: {
       content: string
       parentId?: string
+      recordId?: string
       authorName?: string
       authorEmail?: string
       annotations?: AnnotationInput[]
@@ -396,7 +457,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Post a comment on a page',
         description:
-          'Needs `read:pages` and `write:comments` on the page; a page the caller may not read answers 404. A rule may grant it to the guests group, in which case a name and an email address are required of whoever is posting — the email is stored but never served, and is what the spam check is given.\n\nA comment that starts a thread may carry `annotations`: passages of the article, each with a note about it. That needs a signed-in account — an annotation is resolved later by its author, and a guest has no session to be recognized by. With at least one annotation the comment’s own `content` may be empty.\n\nThe site’s posting cooldown applies to everybody who is not a moderator, counted per account and per address for a guest; going over it answers 429 with `Retry-After`. With an Akismet key configured, a comment Akismet calls spam is refused.\n\nOn an idea of a feedback board that is Completed or Closed, only somebody holding `review:pages` or `manage:pages` on it may post.',
+          'Needs `read:pages` and `write:comments` on the page; a page the caller may not read answers 404. A rule may grant it to the guests group, in which case a name and an email address are required of whoever is posting — the email is stored but never served, and is what the spam check is given.\n\nA comment that starts a thread may carry `annotations`: passages of the article, each with a note about it. That needs a signed-in account — an annotation is resolved later by its author, and a guest has no session to be recognized by. With at least one annotation the comment’s own `content` may be empty.\n\nThe site’s posting cooldown applies to everybody who is not a moderator, counted per account and per address for a guest; going over it answers 429 with `Retry-After`. With an Akismet key configured, a comment Akismet calls spam is refused.\n\nOn an idea of a feedback board that is Completed or Closed, only somebody holding `review:pages` or `manage:pages` on it may post.\n\nOn a base a comment is about one of its records, named by `recordId`, and may not be annotated. Commenting is not editing: it does not need `write:pages`, and a base locked against edits still takes comments.',
         tags: ['Comments'],
         params: pageIdParam,
         body: {
@@ -413,6 +474,12 @@ async function routes(app: FastifyInstance) {
               format: 'uuid',
               description:
                 'The comment being answered. Replying to a reply attaches the answer to that reply’s own parent — the thread is one level deep.'
+            },
+            recordId: {
+              type: 'string',
+              format: 'uuid',
+              description:
+                'The record the comment is about. Required on a base, for a reply as well, and refused on any other page.'
             },
             authorName: {
               type: 'string',
@@ -462,6 +529,10 @@ async function routes(app: FastifyInstance) {
       if (!mayOnPage(req, 'write:comments', page)) {
         return reply.forbidden('You are not allowed to comment on this page.')
       }
+      const record = await requireRecord(req, reply, page)
+      if (record === undefined) {
+        return reply
+      }
       /*
         A settled idea's discussion is closed to new comments and replies, except for whoever may move
         the idea -- the same two permissions as the status route -- who may still answer in it. What
@@ -488,6 +559,9 @@ async function routes(app: FastifyInstance) {
         //    drawn inline, where nothing offers to pick a passage, and this keeps the API to the same
         if (WIKI.models.feedback.boardOfIdea(req.params.siteId, page.locale, page.path)) {
           return reply.badRequest('An idea on a feedback board cannot be annotated.')
+        }
+        if (record) {
+          return reply.badRequest('A record of a base cannot be annotated.')
         }
         if (req.body.parentId) {
           return reply.badRequest(
@@ -554,6 +628,7 @@ async function routes(app: FastifyInstance) {
       try {
         comment = await WIKI.models.comments.create({
           pageId: page.id,
+          recordId: record?.id ?? null,
           parentId: req.body.parentId ?? null,
           content: req.body.content,
           authorId: user?.id ?? null,
@@ -566,9 +641,13 @@ async function routes(app: FastifyInstance) {
         return reply.badRequest(err.message)
       }
 
+      if (record) {
+        await WIKI.models.comments.announceRecord(page.id, record.id)
+      }
       await audit(req, 'comment', 'createComment', {
         commentId: comment.id,
         pageId: page.id,
+        ...(record && { recordId: record.id }),
         path: page.path,
         locale: page.locale,
         isReply: Boolean(comment.parentId),
@@ -581,6 +660,7 @@ async function routes(app: FastifyInstance) {
         id: comment.id,
         parentId: comment.parentId,
         pageId: page.id,
+        recordId: comment.recordId,
         path: page.path,
         locale: page.locale,
         siteId: req.params.siteId,
@@ -600,6 +680,7 @@ async function routes(app: FastifyInstance) {
         data: {
           variant: 'new',
           page: WIKI.models.notifications.pageSnapshot(page),
+          ...(record && { record: recordSnapshot(record) }),
           commentId: comment.id,
           parentId: comment.parentId,
           parentAuthorId: comment.parentId
@@ -672,9 +753,13 @@ async function routes(app: FastifyInstance) {
       if (!updated) {
         return reply.notFound('This comment does not exist.')
       }
+      if (comment.recordId) {
+        await WIKI.models.comments.announceRecord(comment.pageId, comment.recordId)
+      }
       await audit(req, 'comment', 'updateComment', {
         commentId: comment.id,
         pageId: comment.pageId,
+        ...(comment.recordId && { recordId: comment.recordId }),
         path: comment.path,
         isOwn: isAuthor(req, comment.authorId)
       })
@@ -684,6 +769,7 @@ async function routes(app: FastifyInstance) {
         id: comment.id,
         parentId: comment.parentId,
         pageId: comment.pageId,
+        recordId: comment.recordId,
         path: comment.path,
         locale: comment.locale,
         siteId: req.params.siteId,
@@ -703,6 +789,7 @@ async function routes(app: FastifyInstance) {
         .mentionedHandles(updated.content)
         .filter((handle) => !before.has(handle))
       if (added.length > 0) {
+        const record = comment.recordId ? await recordOf(comment.pageId, comment.recordId) : null
         await WIKI.models.notifications.emit('comment:edit', {
           siteId: req.params.siteId,
           actorId: requestUserId(req),
@@ -715,6 +802,7 @@ async function routes(app: FastifyInstance) {
               locale: comment.locale,
               tags: comment.tags
             }),
+            ...(record && { record: recordSnapshot(record) }),
             commentId: comment.id,
             excerpt: WIKI.models.comments.excerptOf(updated.content),
             mentionHandles: added
@@ -800,9 +888,13 @@ async function routes(app: FastifyInstance) {
       if (!removed) {
         return reply.notFound('This comment does not exist.')
       }
+      if (comment.recordId) {
+        await WIKI.models.comments.announceRecord(comment.pageId, comment.recordId)
+      }
       await audit(req, 'comment', 'deleteComment', {
         commentId: comment.id,
         pageId: comment.pageId,
+        ...(comment.recordId && { recordId: comment.recordId }),
         path: comment.path,
         keptForReplies,
         repliesDeleted,
@@ -813,6 +905,7 @@ async function routes(app: FastifyInstance) {
         id: comment.id,
         parentId: comment.parentId,
         pageId: comment.pageId,
+        recordId: comment.recordId,
         path: comment.path,
         locale: comment.locale,
         siteId: req.params.siteId,
@@ -1130,6 +1223,48 @@ async function requireBuiltInPage(
     return null
   }
   return ref
+}
+
+/** One of a base's records, or null where the page has no such record or it was deleted. */
+async function recordOf(pageId: string, recordId: string): Promise<RecordSummary | null> {
+  const records = await WIKI.models.bases.describeRecords([recordId], { pageId })
+  return records.get(recordId) ?? null
+}
+
+/** A record as a notification keeps it: what to call it, and what opening it takes. */
+function recordSnapshot({ id, tableId, title }: RecordSummary) {
+  return { id, tableId, title }
+}
+
+/**
+ * The record a new comment is about. A base has no discussion of its own, only its records do, and no
+ * other page has any: so one is named exactly where the page is a base.
+ *
+ * @returns The record, null on a page that has none, or undefined once it has sent the reply itself
+ */
+async function requireRecord(
+  req: FastifyRequest<{ Body: { recordId?: string } }>,
+  reply: FastifyReply,
+  page: { id: string; editor: string }
+): Promise<RecordSummary | null | undefined> {
+  const { recordId } = req.body
+  if (page.editor !== BASE_EDITOR) {
+    if (recordId) {
+      reply.badRequest('This page is not a base, and has no records to comment on.')
+      return undefined
+    }
+    return null
+  }
+  if (!recordId) {
+    reply.badRequest('A comment on a base must name the record it is about.')
+    return undefined
+  }
+  const record = await recordOf(page.id, recordId)
+  if (!record) {
+    reply.notFound('This record does not exist.')
+    return undefined
+  }
+  return record
 }
 
 /**

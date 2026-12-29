@@ -16,6 +16,7 @@ import { inject, provide } from 'vue'
  * - `users`, `pages`, `nameOf(kind, id)`, `requestNames({ users, pages })` — how references are named,
  *   a page the reader may not open as "restricted"
  * - `rights` — `{ canEdit, canEditStructure, canManage, canReadHistory }`
+ * - `commentCountOf(recordId)` — optional: how many comments a record has, which the views mark it with
  */
 const RECORD_SOURCE = Symbol('recordSource')
 

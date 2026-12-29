@@ -84,6 +84,11 @@ export interface NotificationEventData {
   actorName?: string | null
   /** `comment:*` */
   commentId?: string
+  /**
+   * `comment:*`, on a base: the record it is about, by the name it had then. Shown only while the
+   * record is there (`liveRecordCondition`).
+   */
+  record?: { id: string; tableId: string; title: string }
   /** `comment:new`: the thread it answers, and who started it. */
   parentId?: string | null
   parentAuthorId?: string | null

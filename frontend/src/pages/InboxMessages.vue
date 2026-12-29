@@ -90,7 +90,7 @@
                       <strong>{{ entry.data.actorName || t('notifications.someone') }}</strong>
                     </template>
                     <template #page>
-                      <strong>{{ entry.data.page?.title ?? '' }}</strong>
+                      <strong>{{ titleOf(entry) }}</strong>
                     </template>
                   </i18n-t>
                 </w-item-label>
@@ -285,10 +285,23 @@ function targetOf(entry) {
   if (!entry.pageId) {
     return null
   }
+  if (entry.data.record) {
+    // -> A comment on a record of a base opens the record, at the comment while there is one
+    return {
+      path: `/i/${entry.pageId}`,
+      query: { table: entry.data.record.tableId, record: entry.data.record.id },
+      hash: entry.commentId ? `#comment-${entry.commentId}` : ''
+    }
+  }
   return {
     path: `/i/${entry.pageId}`,
     hash: DISCUSSION_CATEGORIES.has(entry.category) ? '#talk' : ''
   }
+}
+
+/** What an entry is about: the page, and the record where it is about one, as its email says it. */
+function titleOf(entry) {
+  return [entry.data.page?.title, entry.data.record?.title].filter(Boolean).join(' › ')
 }
 
 async function reload() {

@@ -17,6 +17,7 @@ export function snapshotOf(event: NotificationEvent): Record<string, unknown> {
     variants: variants ?? [variant],
     ...(previousPath !== undefined && { previousPath, previousLocale }),
     actorName: actorName ?? null,
+    ...(event.data.record && { record: event.data.record }),
     ...(excerpt !== undefined && { excerpt }),
     ...(event.data.submissionId && { submissionId: event.data.submissionId }),
     // -> Said in the entry when nobody did it by hand, which is the case where the actor named is

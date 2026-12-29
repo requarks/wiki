@@ -698,6 +698,18 @@ function tableColor(color: unknown): string {
   return (CHOICE_COLORS as readonly string[]).includes(color as string) ? (color as string) : 'grey'
 }
 
+/** How much of a record's name is carried outside its base, in characters. */
+const RECORD_TITLE_MAX_LENGTH = 255
+
+/** A record as something outside its base refers to it. */
+export interface RecordSummary {
+  id: string
+  tableId: string
+  tableName: string
+  /** Its primary field, as text. Empty for a record nobody has named. */
+  title: string
+}
+
 // ----------------------------------------
 // The model
 // ----------------------------------------
@@ -1040,6 +1052,69 @@ class Bases {
       }
     }
     return counts
+  }
+
+  /**
+   * What these records are called, for whatever refers to one from outside its base: a comment in a
+   * listing, a notification. Only the live ones; any other is missing from the answer.
+   *
+   * A name is safe to tell whoever may read the base: a primary field is text, a number or a date
+   * (`PRIMARY_FIELD_TYPES`), so it never holds the name of a page some reader may not know of. Numbers
+   * and dates are written in the locale of the base's page.
+   *
+   * @param pageId Only records of the base at this page
+   */
+  async describeRecords(
+    recordIds: string[],
+    { pageId }: { pageId?: string } = {}
+  ): Promise<Map<string, RecordSummary>> {
+    const unique = [...new Set(recordIds)]
+    if (unique.length < 1) {
+      return new Map()
+    }
+    const rows = await WIKI.db
+      .select({
+        id: baseRecordsTable.id,
+        cells: baseRecordsTable.cells,
+        tableId: baseTablesTable.id,
+        tableName: baseTablesTable.name,
+        fieldId: baseFieldsTable.id,
+        fieldName: baseFieldsTable.name,
+        type: baseFieldsTable.type,
+        options: baseFieldsTable.options,
+        locale: pagesTable.locale
+      })
+      .from(baseRecordsTable)
+      .innerJoin(baseTablesTable, eq(baseTablesTable.id, baseRecordsTable.tableId))
+      .innerJoin(baseFieldsTable, eq(baseFieldsTable.id, baseTablesTable.primaryFieldId))
+      .innerJoin(basesTable, eq(basesTable.id, baseTablesTable.baseId))
+      .innerJoin(pagesTable, eq(pagesTable.id, basesTable.pageId))
+      .where(
+        and(
+          inArray(baseRecordsTable.id, unique),
+          isNull(baseRecordsTable.deletedAt),
+          isNull(baseTablesTable.deletedAt),
+          isNull(basesTable.deletedAt),
+          ...(pageId ? [eq(basesTable.pageId, pageId)] : [])
+        )
+      )
+    return new Map(
+      rows.map((row) => {
+        const field = {
+          id: row.fieldId,
+          name: row.fieldName,
+          type: row.type,
+          options: row.options
+        } as FieldDef
+        const title = formatValue(field, (row.cells as Cells)[row.fieldId], { locale: row.locale })
+          .slice(0, RECORD_TITLE_MAX_LENGTH)
+          .toWellFormed()
+        return [
+          row.id,
+          { id: row.id, tableId: row.tableId, tableName: row.tableName, title }
+        ] as const
+      })
+    )
   }
 
   /** A table's live records without their cells, in the table's order: what placing one needs. */

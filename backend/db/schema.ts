@@ -576,7 +576,7 @@ export const blocks = pgTable(
 
 // COMMENTS ----------------------------
 /**
- * One comment on one page, for the BUILT-IN comments provider.
+ * One comment on one page, or on one record of a base, for the BUILT-IN comments provider.
  *
  * The other providers are a snippet of markup and an account somewhere else, so nothing about them
  * reaches this table — it exists for the provider that is this wiki. See `models/comments.ts`.
@@ -604,6 +604,13 @@ export const comments = pgTable(
     pageId: uuid()
       .notNull()
       .references(() => pages.id, { onDelete: 'cascade' }),
+    /**
+     * The record of a base this is about, or null for a comment on the page itself. `pageId` is then
+     * the base's page, which is what every access rule is asked of. A deleted record keeps its row,
+     * and its comments with it: they are shown nowhere until it is restored (`onLiveRecord` in
+     * `models/comments.ts`).
+     */
+    recordId: uuid().references(() => baseRecords.id, { onDelete: 'cascade' }),
     /**
      * The comment this one answers, or null for one that starts a thread.
      *
@@ -649,6 +656,10 @@ export const comments = pgTable(
     // -> The talk view's own query: every comment on a page, oldest first
     index('comments_page_created_idx').on(table.pageId, table.createdAt),
     index('comments_parentId_idx').on(table.parentId),
+    // -> One record's discussion, and what a record going looks its comments up by
+    index('comments_recordId_idx')
+      .on(table.recordId, table.createdAt)
+      .where(sql`"recordId" IS NOT NULL`),
     index('comments_authorId_idx').on(table.authorId)
   ]
 )

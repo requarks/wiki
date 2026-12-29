@@ -56,7 +56,7 @@ The constraints this is written against:
 
 **Later (designed for now, built afterwards):** see [§18](#18-suggestions-and-later). The big ones are
 links between records across tabs (relations, lookups, rollups), formulas, attachments, a calendar
-view, an embed block for showing a view inside an ordinary page, comments on a record, and forms.
+view, an embed block for showing a view inside an ordinary page, and forms.
 
 **Non-goals**
 
@@ -299,7 +299,7 @@ out and where presence travels. That puts the edit lock, maintenance mode, the b
 permission checks on one path, the same as any other write, and checks them on every batch rather
 than once at the handshake. The room keeps the y-websocket framing for awareness
 (`MESSAGE_AWARENESS = 1`) and adds one message type of its own, `MESSAGE_BASE = 2`, carrying JSON:
-`joined`, `change`, and `settings` (a lock changed). It never sends `MESSAGE_SYNC`, because there is no
+`joined`, `change`, `settings` (a lock changed) and `comments` (a record was commented on). It never sends `MESSAGE_SYNC`, because there is no
 Yjs document; the browser uses `y-protocols/awareness` directly and decodes the two frames itself
 (`stores/base.js`).
 
@@ -548,8 +548,8 @@ disappears from under the person typing.
   one, everything else in a narrower one beside it, each label above its value, one column under
   the other on a narrow screen. The side column always ends with who created the record and when,
   and who last modified it and when, whether or not the table has those fields (a field of one of
-  those types is shown there rather than in its own place). The record's history in a second pane on request, plus its comments later
-  ([§18](#18-suggestions-and-later)).
+  those types is shown there rather than in its own place). The record's history in a second pane on request, and its comments under
+  the main column's fields ([§12.3](#123-comments)).
 - A summary footer per column (count, filled, sum, average, min, max, earliest, latest), per view.
 - Grouping draws collapsible group header rows with the group's count and the footer summaries per
   group. Grouping on a multiple select or labels field puts a record **in each group it belongs to**, as
@@ -778,10 +778,21 @@ order: either would tell a reader about a page they may not read
 
 ### 12.3 Comments
 
-A base page has **no Article / Talk / Links strip**: the base is a workspace rather than an article, so the strip would only be chrome over its own tabs, and a link to `#talk` or `#links` opens the base. Its backlinks are still recorded. Page Properties likewise leaves out what is about a page body: the Relations, Scripts, Sidebar and Social sections, and **Use as Template** under Visibility. Comments **on a record** (a discussion in the record
-detail panel) are the useful version, and are later ([§18](#18-suggestions-and-later)). They would be
-built-in comments with a new anchor kind (`record`), under the same `read:comments` /
-`write:comments` rules.
+A base page has **no Article / Talk / Links strip**: the base is a workspace rather than an article, so the strip would only be chrome over its own tabs, and a link to `#talk` or `#links` opens the base. Its backlinks are still recorded. Page Properties likewise leaves out what is about a page body: the Relations, Scripts and Sidebar sections, everything but **Allow Comments** under Social, and **Use as Template** under Visibility.
+
+What is discussed is **a record**, at the foot of its panel, exactly as a page is on its Talk tab:
+
+- They are the wiki's own comments with a `recordId`, under `read:comments`, `write:comments` and
+  `manage:comments` on the base's page. Commenting does not take `write:pages`. A site whose comments are
+  at a third party has none here, and the base's **Allow Comments** turns them off.
+- The base itself takes no comments: a comment that names no record is refused, and so are annotations.
+- The grid and the board show how many comments a record has. The gantt does not.
+- They are live, through a `comments` notice in the base's room, sent only to whoever may read comments.
+- They are not part of the base's history and do not move when a record was last modified.
+- A deleted record takes its comments out of sight, and a restore brings them back.
+- Whoever watches the base is notified, one entry per record. The people a record names are not, unless
+  they are mentioned.
+- A link to a comment is the record's (`?table=…&record=…`) with `#comment-<id>`.
 
 ### 12.4 Notifications, watching, mentions
 
@@ -1031,23 +1042,22 @@ Roughly in order of value:
 1. **`block-base`**, a view embedded in an ordinary page ([§12.5](#125-embedding-a-view-in-a-page)).
 2. **Link to another record** (a relation between tabs, two-way), plus **lookup** and **rollup** fields.
    This is what turns tabs into a real database. It also enables gantt dependencies.
-3. **Record comments** and `@mentions` in them, through the built-in comments ([§12.3](#123-comments)).
-4. **Attachments field**: assets uploaded into a hidden folder per base, like live note images.
-5. **Calendar view** over a date field. It is cheap once the gantt's date handling exists.
-6. **Formula field**: an expression over the record's own fields, computed in both the browser and the
+3. **Attachments field**: assets uploaded into a hidden folder per base, like live note images.
+4. **Calendar view** over a date field. It is cheap once the gantt's date handling exists.
+5. **Formula field**: an expression over the record's own fields, computed in both the browser and the
    server from one small expression language. It is never stored. The evaluator goes in the shared
    shared `@backend/records` module, so the browser and the server cannot disagree.
-7. **Forms**: a public or internal form that adds a record, for people who may not edit the base, along the
+6. **Forms**: a public or internal form that adds a record, for people who may not edit the base, along the
    lines of feedback idea submission. Probably a new permission question, so the maintainer's call.
-8. **"Assigned to you" notifications** from a user field with `notify` on, and "due soon" from a date field.
-9. **Automations** ("when Status becomes Done, set Completed to today"), later still.
-10. **Record-level search results.**
-11. **Swimlanes on the board.**
-12. **Character-level merge for long text**, with a `Y.Text` per open cell, as a room-scoped CRDT only
+7. **"Assigned to you" notifications** from a user field with `notify` on, and "due soon" from a date field.
+8. **Automations** ("when Status becomes Done, set Completed to today"), later still.
+9. **Record-level search results.**
+10. **Swimlanes on the board.**
+11. **Character-level merge for long text**, with a `Y.Text` per open cell, as a room-scoped CRDT only
     while it is being edited and committed as an ordinary value when it closes.
-13. **XLSX export**, and import of Airtable CSV exports with their types guessed.
-14. **Personal views** (saved, visible only to their creator).
-15. **A structured-data source for a tab**: a tab whose records are the pages of a data schema
+12. **XLSX export**, and import of Airtable CSV exports with their types guessed.
+13. **Personal views** (saved, visible only to their creator).
+14. **A structured-data source for a tab**: a tab whose records are the pages of a data schema
     ([§19](#19-relation-to-structured-data)).
 
 ---
@@ -1194,5 +1204,5 @@ dialog, dark mode).
 6. **Rebalancing positions** when keys grow long (§17), and the **cap on live readers** per instance (§16).
 7. "Save to view" for structure editors' private adjustments; swimlanes on the board; the small-screen
    list layout (§11.3).
-8. Everything in [§18](#18-suggestions-and-later): record links, formulas, attachments, record comments,
-   forms, a calendar view.
+8. Everything in [§18](#18-suggestions-and-later): record links, formulas, attachments, forms, a
+   calendar view.

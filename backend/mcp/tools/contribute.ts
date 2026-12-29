@@ -1,6 +1,7 @@
 import { callApi } from '../inject.ts'
 import { normalizePagePath } from '../../helpers/common.ts'
 import { LISTED_EXCERPT_LENGTH } from '../../models/comments.ts'
+import { BASE_EDITOR } from '../../models/pages.ts'
 import { mayBypassPassword, unpublishedFor } from '../context.ts'
 import {
   commentsAvailable,
@@ -12,6 +13,7 @@ import {
 } from '../content.ts'
 import { applyEdits } from './edit.ts'
 import { jsonResult, ToolError } from '../tool.ts'
+import type { RecordSummary } from '../../models/bases.ts'
 import type { PageRef } from '../content.ts'
 import type { McpTool } from '../tool.ts'
 
@@ -95,11 +97,16 @@ const suggestEdit: McpTool<
   }
 }
 
-const listComments: McpTool<PageRef> = {
+/** Which record of a base a comment is about, as a tool names one. */
+function recordFields(record: RecordSummary) {
+  return { id: record.id, table: record.tableName, title: record.title }
+}
+
+const listComments: McpTool<PageRef & { recordId?: string }> = {
   name: 'list_comments',
   title: "Read a page's discussion",
   description:
-    'The comments on a page, oldest first, with replies under the comment they answer and the passages any of them annotate. Check here before flagging a problem — somebody may have already.',
+    'The comments on a page, oldest first, with replies under the comment they answer and the passages any of them annotate. Check here before flagging a problem — somebody may have already. A base (a page of tables) is discussed record by record: pass `recordId` for the comments on one record, or leave it out for those on all of them, each with the `record` it is about.',
   group: 'comments',
   category: 'comments',
   readOnly: true,
@@ -107,18 +114,34 @@ const listComments: McpTool<PageRef> = {
   isAvailable: commentsAvailable,
   inputSchema: {
     type: 'object',
-    properties: { ...PAGE_REF_PROPERTIES },
+    properties: {
+      ...PAGE_REF_PROPERTIES,
+      recordId: {
+        type: 'string',
+        format: 'uuid',
+        description:
+          'Only the comments on this record, on a base: its `id`, from query_base_records.'
+      }
+    },
     additionalProperties: false
   },
   async run(ctx, args) {
     const page = await loadPageRef(ctx, args)
-    const result = await callApi(ctx, 'GET', `sites/${ctx.siteId}/pages/${page.id}/comments`)
+    const result = await callApi(ctx, 'GET', `sites/${ctx.siteId}/pages/${page.id}/comments`, {
+      query: args.recordId ? { recordId: args.recordId } : {}
+    })
     const comments = (result?.comments ?? []) as any[]
+    const records = await WIKI.models.bases.describeRecords(
+      comments.map((comment) => comment.recordId).filter(Boolean)
+    )
     return jsonResult({
       page: pageFields(ctx, page),
       comments: comments.map((comment) => ({
         id: comment.id,
         ...(comment.parentId ? { parentId: comment.parentId } : {}),
+        ...(records.has(comment.recordId)
+          ? { record: recordFields(records.get(comment.recordId)!) }
+          : {}),
         ...(comment.isDeleted
           ? { isDeleted: true }
           : { author: comment.authorName, content: comment.content }),
@@ -146,7 +169,7 @@ const recentComments: McpTool<{
 }> = {
   name: 'recent_comments',
   title: 'Recent comments',
-  description: `The latest comments across the pages whose discussion you may read, newest first, each with the page it is on. Use it to find where people are talking, or what was said since you last looked (\`since\`), instead of asking page by page. \`excerpt\` is the start of a comment, ${LISTED_EXCERPT_LENGTH} characters at most, and is empty for one that only annotates passages of its page (\`annotationCount\`): read the whole thread with \`list_comments\` before acting on it.`,
+  description: `The latest comments across the pages whose discussion you may read, newest first, each with the page it is on, and the \`record\` it is about where that page is a base. Use it to find where people are talking, or what was said since you last looked (\`since\`), instead of asking page by page. \`excerpt\` is the start of a comment, ${LISTED_EXCERPT_LENGTH} characters at most, and is empty for one that only annotates passages of its page (\`annotationCount\`): read the whole thread with \`list_comments\` before acting on it.`,
   group: 'comments',
   category: 'comments',
   readOnly: true,
@@ -203,7 +226,8 @@ const recentComments: McpTool<{
           title: comment.pageTitle,
           locale: comment.pageLocale,
           path: comment.pagePath
-        })
+        }),
+        ...(comment.record ? { record: recordFields(comment.record) } : {})
       })),
       ...(results.length > 0 && nextOffset < total ? { nextOffset } : {})
     })
@@ -243,12 +267,17 @@ async function anchorFor(pageId: string, quote: string) {
 }
 
 const postComment: McpTool<
-  PageRef & { content: string; parentId?: string; annotations?: { quote: string; note: string }[] }
+  PageRef & {
+    content: string
+    recordId?: string
+    parentId?: string
+    annotations?: { quote: string; note: string }[]
+  }
 > = {
   name: 'post_comment',
   title: 'Comment on a page',
   description:
-    "Posts a comment in a page's discussion — to flag something wrong or out of date that you cannot or should not fix yourself, so the people who look after the page see it. Point at the passage with `annotations` (a quote of it as readers see it, and a note about it). Read list_comments first rather than repeating what is there. Mention people by @handle where it helps.",
+    "Posts a comment in a page's discussion — to flag something wrong or out of date that you cannot or should not fix yourself, so the people who look after the page see it. Point at the passage with `annotations` (a quote of it as readers see it, and a note about it). Read list_comments first rather than repeating what is there. Mention people by @handle where it helps. On a base (a page of tables) a comment is about one record, named by `recordId`, and cannot annotate.",
   group: 'comments',
   category: 'comments',
   readOnly: false,
@@ -261,6 +290,12 @@ const postComment: McpTool<
         type: 'string',
         maxLength: 10000,
         description: 'The comment, in basic markdown. May be empty when it has annotations.'
+      },
+      recordId: {
+        type: 'string',
+        format: 'uuid',
+        description:
+          'The record the comment is about: its `id`, from query_base_records. Needed on a base, for a reply too, and only there.'
       },
       parentId: {
         type: 'string',
@@ -291,6 +326,11 @@ const postComment: McpTool<
     if (page.isLocked) {
       throw new ToolError('This page is password protected.')
     }
+    if (page.editor === BASE_EDITOR && args.annotations?.length) {
+      throw new ToolError(
+        'A record of a base cannot be annotated. Say what the comment is about in its text.'
+      )
+    }
     const annotations = await Promise.all(
       (args.annotations ?? []).map(async (annotation) => ({
         note: annotation.note,
@@ -300,6 +340,7 @@ const postComment: McpTool<
     const comment = await callApi(ctx, 'POST', `sites/${ctx.siteId}/pages/${page.id}/comments`, {
       body: {
         content: args.content,
+        ...(args.recordId ? { recordId: args.recordId } : {}),
         ...(args.parentId ? { parentId: args.parentId } : {}),
         ...(annotations.length > 0 ? { annotations } : {})
       }
@@ -307,6 +348,7 @@ const postComment: McpTool<
     return jsonResult({
       page: pageFields(ctx, page),
       commentId: comment?.id,
+      ...(comment?.recordId ? { recordId: comment.recordId } : {}),
       ...(comment?.parentId ? { parentId: comment.parentId } : {})
     })
   }

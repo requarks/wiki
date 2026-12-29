@@ -2,6 +2,7 @@
 paths:
   - "backend/models/comments.ts"
   - "backend/api/comments.ts"
+  - "backend/helpers/baseRecords.ts"
   - "backend/modules/comments/**"
   - "frontend/src/pages/AdminComments.vue"
   - "frontend/src/components/PageComment*.vue"
@@ -114,6 +115,17 @@ comment notifications (`access: ['read:pages', 'read:comments']`) ask the same p
   is the author's, `review:pages`' or `manage:comments`'; rewriting its note follows the comment's
   own edit rule. Deleting the last annotation of a comment with no text of its own deletes the
   comment too, in the same transaction and the same way its author would (`removeAnnotation`).
+- **On a base, what is discussed is a record** (`comments.recordId`), under the same page rules, asked of
+  the base's page. A base has no discussion of its own: the API and `post_comment` refuse a comment on
+  one that names no record, a record on any other page, and annotations on a record. Commenting is not
+  editing, so it needs no `write:pages`, a base locked against edits still takes comments, and nothing
+  about them is in the base's history. The panel (`BaseRecordPanel.vue`) draws `PageTalk.vue` with its
+  `record` prop, where a third-party provider draws nothing.
+  - **A deleted record's comments are not there**: not listed, counted, found by id, or quoted in an
+    inbox or an email, until the record is restored. Any query that reads comments across a page or the
+    site adds `onLiveRecord()` (`liveRecordCondition` where only a record's id is at hand).
+  - **Every change to a record's discussion calls `comments.announceRecord`**, which tells the base's room
+    the new count (see [Bases](bases.md)). Only sockets that joined with `read:comments` are sent it.
 - **The Talk tab is for the built-in provider alone.** `Article` / `Talk` above the content, as on
   Wikipedia, with a count badge that comes with the page (`commentsCount` on the page payload) rather
   than with the comments — it has to be there before the tab is opened. Every other provider draws

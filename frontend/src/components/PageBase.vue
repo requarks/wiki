@@ -591,7 +591,9 @@ function setQuery(patch) {
       delete query[key]
     }
   }
-  router.replace({ query, hash: route.hash })
+  // -> A link to a comment is about the record it is on, and stops being true once that one is left
+  const leavesComment = query.record !== route.query.record && route.hash.startsWith('#comment-')
+  router.replace({ query, hash: leavesComment ? '' : route.hash })
 }
 
 function selectTable(id) {
@@ -650,6 +652,22 @@ watch(
   }
 )
 onBeforeUnmount(() => baseStore.close())
+
+/*
+  How many comments each record has, counted once the live session is joined, so that nothing posted
+  between the two is missed -- and again after a connection lost, or once comments are shown that were
+  not. Without a session (`offline`) they are counted all the same.
+*/
+watch(
+  () =>
+    baseStore.showsComments && ['live', 'offline'].includes(baseStore.status) && baseStore.status,
+  (status) => {
+    if (status) {
+      baseStore.loadCommentCounts()
+    }
+  },
+  { immediate: true }
+)
 
 // -> The last change, named, for the page's top bar (`pageStore.baseLastEdit`)
 watch(

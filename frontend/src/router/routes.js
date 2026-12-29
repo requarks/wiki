@@ -45,8 +45,12 @@ const routes = [
       const pageStore = usePageStore()
       try {
         // -> The fragment survives the redirect: `#talk` is how a notification about a comment
-        //    opens the page on its discussion
-        return { path: await pageStore.pageById(to.params.pageId), hash: to.hash }
+        //    opens the page on its discussion. The query too, which says which record of a base
+        return {
+          path: await pageStore.pageById(to.params.pageId),
+          query: to.query,
+          hash: to.hash
+        }
       } catch {
         return '/_error/notfound'
       }

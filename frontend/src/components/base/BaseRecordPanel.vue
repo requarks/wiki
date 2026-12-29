@@ -103,9 +103,14 @@
       Two columns: what is read -- text, long text, markdown, links -- in the wide one, everything else
       as a list of facts beside it. One under the other where the panel is too narrow for both, and one
       column alone where a record has fields of only one kind.
+
+      Its comments are at the foot of the wide one, under the fields -- and last of all where there is
+      one column, so that a long discussion does not come between the fields.
     -->
     <w-scroll-area v-else class="base-pane-body">
-      <div class="base-record-columns" :class="{ 'is-single': columns.length < 2 }">
+      <div
+        class="base-record-columns"
+        :class="{ 'is-single': columns.length < 2 && !showsComments }">
         <div
           v-for="column of columns"
           :key="column.key"
@@ -194,6 +199,13 @@
             </div>
           </div>
         </div>
+        <page-talk
+          v-if="showsComments"
+          ref="talk"
+          class="base-record-talk"
+          :class="{ 'is-alone': columns.length < 2 }"
+          inline
+          :record="{ tableId, id: recordId }" />
       </div>
     </w-scroll-area>
 
@@ -243,7 +255,15 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import {
@@ -265,6 +285,9 @@ import { FIELD_TYPE_ICONS, useFieldContext } from '@/composables/baseRecords'
 import { timeAgo } from '@/helpers/baseTime'
 
 import { baseApiPath, useBaseStore } from '@/stores/base'
+import { useNotificationsStore } from '@/stores/notifications'
+
+const PageTalk = defineAsyncComponent(() => import('@/components/PageTalk.vue'))
 
 /**
  * One record, every field of it as a form, and -- in a second pane, on request -- what has been done
@@ -301,6 +324,7 @@ const emit = defineEmits(['close'])
 
 const { t } = useI18n()
 const baseStore = useBaseStore()
+const notificationsStore = useNotificationsStore()
 const { ctx } = useFieldContext()
 
 const editingFieldId = ref(null)
@@ -413,6 +437,32 @@ const createdLine = computed(() => {
 watch(
   () => [record.value?.createdBy, record.value?.updatedBy],
   (ids) => baseStore.requestNames({ users: ids.filter(Boolean) }),
+  { immediate: true }
+)
+
+/*
+  Its comments: the discussion a page has on its Talk tab, for this record alone. Not until the record
+  is saved, since a record just added is open here before the server knows of it.
+*/
+const talk = ref(null)
+const showsComments = computed(
+  () => baseStore.showsComments && Boolean(record.value) && !baseStore.isUnsaved(props.recordId)
+)
+
+// -> Somebody commented, here or elsewhere, or may have while the connection was lost
+watch(
+  () => [baseStore.commentRevisions[props.recordId], baseStore.commentsEpoch],
+  () => talk.value?.reload({ quiet: true })
+)
+
+// -> Reading a record's comments is reading the notifications about them
+watch(
+  showsComments,
+  (shown) => {
+    if (shown) {
+      notificationsStore.markRecordSeen(props.recordId)
+    }
+  },
   { immediate: true }
 )
 
@@ -764,6 +814,31 @@ function loadHistoryLater() {
       grid-template-columns: minmax(0, 1fr);
     }
   }
+  /*
+    The comments under the wide column's fields: a row of their own, so that they can follow the side
+    column where there is only one. The second row takes up whatever the side column has more of than
+    the fields, which leaves no gap between them and the comments.
+  */
+  &-columns:not(.is-single) {
+    grid-template-rows: auto 1fr;
+  }
+  &-columns:not(.is-single) > &-column.is-main {
+    grid-area: 1 / 1;
+  }
+  &-columns:not(.is-single) > &-column.is-side {
+    grid-area: 1 / 2 / span 2;
+  }
+  &-talk.page-talk.is-inline {
+    grid-area: 2 / 1;
+    min-width: 0;
+    margin: 0;
+
+    &.is-alone {
+      grid-area: 1 / 1 / span 2;
+      padding-top: 0;
+      border-top: 0;
+    }
+  }
   &-column.is-side:not(:only-child) {
     padding-left: 24px;
     border-left: 1px solid rgba(128, 128, 128, 0.15);
@@ -938,6 +1013,20 @@ body.body--dark .base-record .w-field,
   .base-record-columns {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
+  }
+  .base-record-columns:not(.is-single) {
+    grid-template-rows: none;
+  }
+  .base-record-columns:not(.is-single) > .base-record-column.is-main,
+  .base-record-columns:not(.is-single) > .base-record-column.is-side {
+    grid-area: auto;
+  }
+  .base-record-talk.page-talk.is-inline,
+  .base-record-talk.page-talk.is-inline.is-alone {
+    grid-area: auto;
+    margin-top: 16px;
+    padding-top: 20px;
+    border-top: 1px solid rgba(128, 128, 128, 0.15);
   }
   .base-record-column.is-side:not(:only-child) {
     padding: 20px 0 0;

@@ -1,5 +1,6 @@
 import NodeCache from 'node-cache'
 import { and, asc, eq, inArray, lte, min, sql } from 'drizzle-orm'
+import { liveRecordCondition } from '../helpers/baseRecords.ts'
 import {
   notifications as notificationsTable,
   pages as pagesTable,
@@ -64,6 +65,8 @@ interface DueRow {
   inApp: boolean
   /** Whether the page is behind a password now. False where the page has gone. */
   isProtected: boolean
+  /** Whether it is about a record that was deleted since. */
+  isRecordGone: boolean
 }
 
 /**
@@ -105,8 +108,23 @@ function urlOf(baseUrl: string, row: DueRow): string {
     // -> The page has gone: the inbox still says what it was
     return `${baseUrl}/_inbox`
   }
+  if (row.data.record && !row.isRecordGone) {
+    const { id, tableId } = row.data.record
+    const anchor = row.commentId ? `#comment-${row.commentId}` : ''
+    return `${baseUrl}/i/${row.pageId}?table=${tableId}&record=${id}${anchor}`
+  }
   const section = NOTIFICATION_CATEGORIES[row.category as keyof typeof NOTIFICATION_CATEGORIES]
   return `${baseUrl}/i/${row.pageId}${section?.section === 'discussions' ? '#talk' : ''}`
+}
+
+/**
+ * What an entry calls the page it is about, followed by the record where it is about one. A record is
+ * named under the same rule as a comment is quoted: not once it is gone, nor behind a password.
+ */
+function titleOf(row: DueRow): string {
+  const page = row.data.page?.title ?? ''
+  const record = row.isRecordGone || row.isProtected ? '' : row.data.record?.title
+  return record ? `${page} › ${record}` : page
 }
 
 function entryOf(baseUrl: string, row: DueRow): MailNotificationEntry {
@@ -115,13 +133,14 @@ function entryOf(baseUrl: string, row: DueRow): MailNotificationEntry {
     variant: row.variant,
     count: row.count,
     actorName: row.data.actorName ?? null,
-    pageTitle: row.data.page?.title ?? '',
+    pageTitle: titleOf(row),
     /*
-      Only while the comment exists, the same rule the inbox applies -- and never for a page behind a
+      Only while the comment exists, and the record it is on, the same rule the inbox applies -- and never for a page behind a
       password, which says so instead. Unlike the inbox there is no session here to have unlocked the
       page, and a mail goes wherever it is forwarded, so the password is never taken as satisfied.
     */
     ...(row.commentId &&
+      !row.isRecordGone &&
       row.data.excerpt &&
       (row.isProtected ? { excerptWithheld: true } : { excerpt: row.data.excerpt })),
     ...(row.data.origin && { origin: row.data.origin }),
@@ -180,7 +199,9 @@ async function claim(pair: { userId: string; siteId: string | null }): Promise<D
       EXISTS (
         SELECT 1 FROM ${pagesTable}
         WHERE ${pagesTable.id} = ${notificationsTable.pageId} AND ${pagesTable.password} IS NOT NULL
-      ) AS "isProtected"
+      ) AS "isProtected",
+      data #>> '{record,id}' IS NOT NULL
+        AND NOT ${liveRecordCondition(sql`(data #>> '{record,id}')::uuid`)} AS "isRecordGone"
   `)
   return (result.rows as any[])
     .sort((a, b) => new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime())
@@ -193,7 +214,8 @@ async function claim(pair: { userId: string; siteId: string | null }): Promise<D
       commentId: row.commentId,
       data: row.data ?? {},
       inApp: row.inApp,
-      isProtected: row.isProtected === true
+      isProtected: row.isProtected === true,
+      isRecordGone: row.isRecordGone === true
     }))
 }
 

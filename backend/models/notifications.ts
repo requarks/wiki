@@ -19,6 +19,7 @@ import {
   pages as pagesTable,
   userNotificationPrefs as prefsTable
 } from '../db/schema.ts'
+import { liveRecordCondition } from '../helpers/baseRecords.ts'
 import { durationToSeconds } from '../helpers/common.ts'
 import { liveCondition } from '../helpers/publishing.ts'
 import {
@@ -109,10 +110,15 @@ export interface InboxEntry {
   updatedAt: Date
 }
 
+/** The id of the record an entry is about, as text. Null for all but a comment on a base's record. */
+const aboutRecord = sql`(${notificationsTable.data} #>> '{record,id}')`
+
 /** What `markRead` narrows by. Nothing at all marks every entry read. */
 export interface MarkReadFilter {
   ids?: string[]
   pageId?: string
+  /** What was said about one record of a base. */
+  recordId?: string
   categories?: string[]
 }
 
@@ -508,6 +514,11 @@ class Notifications {
         updatedAt: notificationsTable.updatedAt,
         // -> Null where the page has gone, which leaves nothing behind a password
         isProtected: sql<boolean>`${pagesTable.password} IS NOT NULL`.mapWith(Boolean),
+        // -> About a record that was deleted since, which takes its comments and its name with it
+        isRecordGone:
+          sql<boolean>`${aboutRecord} IS NOT NULL AND NOT ${liveRecordCondition(sql`${aboutRecord}::uuid`)}`.mapWith(
+            Boolean
+          ),
         // -> What a page rule looks at, since whoever may edit the page is not held to its password
         pagePath: pagesTable.path,
         pageLocale: pagesTable.locale,
@@ -522,12 +533,18 @@ class Notifications {
     const last = page[page.length - 1]
     return {
       entries: page.map((row) => {
-        const { readAt, data, isProtected, pagePath, pageLocale, pageTags, ...rest } = row
-        const { excerpt, ...snapshot } = (data ?? {}) as Record<string, unknown>
+        const { readAt, data, isProtected, isRecordGone, pagePath, pageLocale, pageTags, ...rest } =
+          row
+        const {
+          excerpt,
+          record: recordThen,
+          ...snapshot
+        } = (data ?? {}) as Record<string, unknown> & { record?: NotificationEventData['record'] }
+        const record = isRecordGone ? undefined : recordThen
         // -> A comment's text only while the comment exists: deleting it takes it out of every inbox
-        const quoted = Boolean(row.commentId) && excerpt !== undefined
-        const withheld =
-          quoted &&
+        const quoted = Boolean(row.commentId) && !isRecordGone && excerpt !== undefined
+        const locked =
+          (quoted || !!record) &&
           isProtected &&
           !!row.pageId &&
           !unlocked({
@@ -539,11 +556,14 @@ class Notifications {
           })
         return {
           ...rest,
-          data: withheld
-            ? { ...snapshot, excerptWithheld: true }
-            : quoted
-              ? { ...snapshot, excerpt }
-              : snapshot,
+          data: {
+            ...snapshot,
+            // -> What a record is called is in the base, so it is behind the password as well
+            ...(record && {
+              record: locked ? { id: record.id, tableId: record.tableId } : record
+            }),
+            ...(quoted && (locked ? { excerptWithheld: true } : { excerpt }))
+          },
           isRead: readAt !== null
         }
       }),
@@ -615,6 +635,9 @@ class Notifications {
     }
     if (filter.pageId) {
       conditions.push(eq(notificationsTable.pageId, filter.pageId))
+    }
+    if (filter.recordId) {
+      conditions.push(sql`${aboutRecord} = ${filter.recordId}`)
     }
     if (filter.categories) {
       const categories = filter.categories.filter(isCategoryKey)

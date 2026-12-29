@@ -360,6 +360,11 @@ const props = defineProps({
     type: Array,
     default: () => []
   },
+  /** What a link to it needs in the URL besides the page: the record it is on, in a base. */
+  linkQuery: {
+    type: Object,
+    default: null
+  },
   canReply: {
     type: Boolean,
     default: false
@@ -514,12 +519,13 @@ const avatarColor = computed(() =>
  * Put a link to this comment on the clipboard: the page as it is addressed now, with `#comment-<id>`,
  * which opens the page on its Talk view and scrolls to the comment (`viewFromHash` in
  * `pages/Index.vue`). The query is left off -- it says something about this reader's visit, not about
- * the comment.
+ * the comment -- but for what it takes to open where the comment is (`linkQuery`).
  */
 async function copyLink() {
   const { origin, pathname } = window.location
+  const query = props.linkQuery ? `?${new URLSearchParams(props.linkQuery)}` : ''
   try {
-    await copyToClipboard(`${origin}${pathname}#comment-${props.comment.id}`)
+    await copyToClipboard(`${origin}${pathname}${query}#comment-${props.comment.id}`)
     notify({ type: 'positive', message: t('common.comments.linkCopied') })
   } catch (err) {
     notify({ type: 'negative', message: err.message })
