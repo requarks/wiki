@@ -1229,6 +1229,8 @@
   "admin.mcp.loadFailed": "Failed to load the MCP configuration.",
   "admin.mcp.maxResultChars": "Maximum Result Size",
   "admin.mcp.maxResultCharsHint": "The most characters one tool result may carry. A longer one is cut and says how to ask for the rest.",
+  "admin.mcp.newPageEditor": "Editor for New Pages",
+  "admin.mcp.newPageEditorHint": "The editor people get when they edit a page an assistant created, unless the assistant was asked for another. An assistant writes markdown either way. A site where this editor is turned off uses the other one.",
   "admin.mcp.newPagePublishState": "New Pages Created by an Assistant",
   "admin.mcp.newPagePublishStateHint": "A draft is visible only to those who may edit it, so no reader, nor their assistant, finds it until somebody publishes it.",
   "admin.mcp.oauthClientDelete": "Delete Client",

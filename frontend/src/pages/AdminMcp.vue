@@ -322,6 +322,24 @@
           </w-item>
           <w-separator class="my-2" inset />
           <w-item>
+            <blueprint-icon icon="typewriter-with-paper" top />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.mcp.newPageEditor`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.mcp.newPageEditorHint`) }}</w-item-label>
+              <div class="mt-3 flex gap-6">
+                <w-radio
+                  v-model="state.config.newPageEditor"
+                  val="markdown"
+                  :label="t(`admin.editors.markdownName`)" />
+                <w-radio
+                  v-model="state.config.newPageEditor"
+                  val="visual"
+                  :label="t(`admin.editors.visualName`)" />
+              </div>
+            </w-item-section>
+          </w-item>
+          <w-separator class="my-2" inset />
+          <w-item>
             <blueprint-icon icon="width" />
             <w-item-section>
               <w-item-label>{{ t(`admin.mcp.maxResultChars`) }}</w-item-label>
@@ -549,6 +567,7 @@ const state = reactive({
     allowAnonymous: false,
     tools: Object.fromEntries(toolGroups.map((group) => [group.key, false])),
     newPagePublishState: 'published',
+    newPageEditor: 'markdown',
     maxResultChars: 50000,
     rateLimitBurst: 60,
     rateLimitPerMinute: 300,
@@ -725,6 +744,7 @@ async function save() {
         allowAnonymous: state.config.allowAnonymous,
         tools: state.config.tools,
         newPagePublishState: state.config.newPagePublishState,
+        newPageEditor: state.config.newPageEditor,
         maxResultChars: state.config.maxResultChars,
         rateLimitBurst: state.config.rateLimitBurst,
         rateLimitPerMinute: state.config.rateLimitPerMinute,

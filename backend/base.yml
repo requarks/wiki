@@ -211,6 +211,9 @@ defaults:
       # draft is visible only to those who may edit it, so no reader -- and no other agent -- would
       # find what was written.
       newPagePublishState: 'published'
+      # The editor of a page an agent creates without naming one: `markdown` or `visual`, which both
+      # store markdown. A site that has it turned off gets the other.
+      newPageEditor: 'markdown'
       # The most characters one tool result may carry. A longer one is cut and says how to ask for
       # the rest, since everything here lands in a model's context window.
       maxResultChars: 50000

@@ -1,4 +1,9 @@
-import { MCP_LIMITS, MCP_PUBLISH_STATES, MCP_TOOL_GROUPS } from '../../models/mcp.ts'
+import {
+  MCP_LIMITS,
+  MCP_PAGE_EDITORS,
+  MCP_PUBLISH_STATES,
+  MCP_TOOL_GROUPS
+} from '../../models/mcp.ts'
 import type { FastifyInstance } from 'fastify'
 
 export async function registerSchemas(app: FastifyInstance): Promise<void> {
@@ -33,6 +38,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         enum: [...MCP_PUBLISH_STATES],
         description:
           'The publish state of a page an agent creates. `published` by default: a draft is visible only to those who may edit it, so no other reader — nor their agent — would find it.'
+      },
+      newPageEditor: {
+        type: 'string',
+        enum: [...MCP_PAGE_EDITORS],
+        description:
+          'The editor of a page an agent creates without naming one. Both store markdown, so it decides only what a person editing the page afterwards is given. A site that has it turned off gets the other.'
       },
       maxResultChars: {
         type: 'integer',

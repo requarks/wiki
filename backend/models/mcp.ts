@@ -29,12 +29,17 @@ export type McpToolGroup = (typeof MCP_TOOL_GROUPS)[number]
 export const MCP_PUBLISH_STATES = ['published', 'draft'] as const
 export type McpPublishState = (typeof MCP_PUBLISH_STATES)[number]
 
+/** The editors an agent may create a page of prose with: the two that store markdown. */
+export const MCP_PAGE_EDITORS = ['markdown', 'visual'] as const
+export type McpPageEditor = (typeof MCP_PAGE_EDITORS)[number]
+
 /** The `mcp` settings blob, as the admin area reads and writes it. */
 export interface McpConfig {
   isEnabled: boolean
   allowAnonymous: boolean
   tools: Record<McpToolGroup, boolean>
   newPagePublishState: McpPublishState
+  newPageEditor: McpPageEditor
   maxResultChars: number
   rateLimitBurst: number
   rateLimitPerMinute: number
@@ -73,6 +78,7 @@ class Mcp {
         MCP_TOOL_GROUPS.map((group) => [group, mcp.tools?.[group] === true])
       ) as Record<McpToolGroup, boolean>,
       newPagePublishState: mcp.newPagePublishState,
+      newPageEditor: mcp.newPageEditor,
       maxResultChars: mcp.maxResultChars,
       rateLimitBurst: mcp.rateLimitBurst,
       rateLimitPerMinute: mcp.rateLimitPerMinute,
@@ -121,6 +127,9 @@ class Mcp {
     if (body.newPagePublishState !== undefined) {
       patch.newPagePublishState = body.newPagePublishState
     }
+    if (body.newPageEditor !== undefined) {
+      patch.newPageEditor = body.newPageEditor
+    }
     for (const field of Object.keys(MCP_LIMITS) as (keyof typeof MCP_LIMITS)[]) {
       if (body[field] !== undefined) {
         patch[field] = Number(body[field])
@@ -136,6 +145,9 @@ class Mcp {
       !MCP_PUBLISH_STATES.includes(patch.newPagePublishState)
     ) {
       return `The publish state of new pages must be one of: ${MCP_PUBLISH_STATES.join(', ')}.`
+    }
+    if (patch.newPageEditor !== undefined && !MCP_PAGE_EDITORS.includes(patch.newPageEditor)) {
+      return `The editor of new pages must be one of: ${MCP_PAGE_EDITORS.join(', ')}.`
     }
     for (const [field, { min, max }] of Object.entries(MCP_LIMITS)) {
       const value = patch[field as keyof typeof MCP_LIMITS]

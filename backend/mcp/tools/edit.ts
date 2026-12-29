@@ -7,9 +7,11 @@ import { BASE_EDITOR, PAGE_ICON_COLORS, SOURCE_SYNTAX } from '../../models/pages
 import { mayOnPage, pageUrl } from '../context.ts'
 import { loadPageRef, loadReadablePage, PAGE_REF_PROPERTIES, pageFields } from '../content.ts'
 import { jsonResult, ToolError } from '../tool.ts'
+import { MCP_PAGE_EDITORS } from '../../models/mcp.ts'
 import type { McpContext } from '../context.ts'
 import type { PageRef } from '../content.ts'
 import type { McpTool } from '../tool.ts'
+import type { McpPageEditor } from '../../models/mcp.ts'
 import type { Page, PageActor } from '../../models/pages.ts'
 
 /** The editors whose source an assistant writes: prose, which a person can then read in a diff. */
@@ -328,7 +330,38 @@ export async function createPageAs(
   return { page, versionId, actor }
 }
 
-const createPage: McpTool<NewPageArgs & { content: string }> = {
+/** The editors `create_page` may use on a site: those storing markdown that it has turned on. */
+function pageEditorsOf(siteId: string): McpPageEditor[] {
+  const editors = WIKI.sites[siteId]?.config?.editors
+  return MCP_PAGE_EDITORS.filter((editor) => editors?.[editor]?.isActive === true)
+}
+
+/**
+ * The editor a new page is written with: the one asked for, or else the administrator's default.
+ *
+ * The default is instance-wide and which editors are on is each site's, so on a site without it the
+ * other one is used. One that was asked for by name is refused instead of being swapped.
+ *
+ * @throws ToolError when the site has turned off the one asked for, or both
+ */
+export function newPageEditor(siteId: string, requested?: McpPageEditor): McpPageEditor {
+  const available = pageEditorsOf(siteId)
+  if (available.length < 1) {
+    throw new ToolError('This site has no editor turned on that a markdown page can be made with.')
+  }
+  if (requested) {
+    if (!available.includes(requested)) {
+      throw new ToolError(
+        `The ${requested} editor is turned off on this site. Leave \`editor\` out, or use: ${available.join(', ')}.`
+      )
+    }
+    return requested
+  }
+  const preferred = WIKI.models.mcp.getConfig().newPageEditor
+  return available.includes(preferred) ? preferred : available[0]
+}
+
+const createPage: McpTool<NewPageArgs & { content: string; editor?: McpPageEditor }> = {
   name: 'create_page',
   title: 'Create a page',
   description:
@@ -336,6 +369,7 @@ const createPage: McpTool<NewPageArgs & { content: string }> = {
   group: 'edit',
   category: 'pages',
   readOnly: false,
+  isAvailable: (ctx) => pageEditorsOf(ctx.siteId).length > 0,
   inputSchema: {
     type: 'object',
     properties: {
@@ -347,21 +381,28 @@ const createPage: McpTool<NewPageArgs & { content: string }> = {
         description:
           "The page's markdown. Do not repeat the title as a level-1 heading: the page shows it already."
       },
+      editor: {
+        type: 'string',
+        enum: [...MCP_PAGE_EDITORS],
+        description:
+          'The editor people are given when they edit the page: `markdown` shows them the source, `visual` the formatted page. `content` is markdown either way. Leave this out for the default of this wiki, unless the person you are working for asked for one.'
+      },
       reason: REASON_SCHEMA
     },
     required: ['path', 'title', 'content', 'reason'],
     additionalProperties: false
   },
   async run(ctx, args) {
+    const editor = newPageEditor(ctx.siteId, args.editor)
     await assertCanRender()
     const { page, versionId, actor } = await createPageAs(ctx, args, {
-      editor: 'markdown',
+      editor,
       content: args.content,
       updateWith:
         'Read it with get_page and change it with update_page rather than creating another.'
     })
     await WIKI.models.pages.queueRerender(ctx.siteId, page.id, actor)
-    return writeAnswer(ctx, page, versionId, args.content, { queued: true })
+    return writeAnswer(ctx, page, versionId, args.content, { queued: true, editor: page.editor })
   }
 }
 
@@ -381,7 +422,7 @@ const updatePage: McpTool<
   name: 'update_page',
   title: 'Update a page',
   description:
-    'Changes an existing page: corrects what is wrong, updates what is out of date, adds what is missing. Read the page with get_page first and pass its `versionId` as `baseVersionId`; if the page has changed since, nothing is written and you are told the current version, so read it again. Prefer `edits` (exact find-and-replace on the source) over sending the whole `content`. Change only what you mean to. If you may not edit the page, suggest_edit sends the change to its reviewers instead, and post_comment flags the problem. For a base (a page of tables), only the title, description, icon and tags are changed here. The answer lists any links that reach no page.',
+    'Changes an existing page: corrects what is wrong, updates what is out of date, adds what is missing. Read the page with get_page first and pass its `versionId` as `baseVersionId`; if the page has changed since, nothing is written and you are told the current version, so read it again. Prefer `edits` (exact find-and-replace on the source) over sending the whole `content`. The source of a page in the `visual` editor is markdown, as in the `markdown` one, and the page keeps its editor. Change only what you mean to. If you may not edit the page, suggest_edit sends the change to its reviewers instead, and post_comment flags the problem. For a base (a page of tables), only the title, description, icon and tags are changed here. The answer lists any links that reach no page.',
   group: 'edit',
   category: 'pages',
   readOnly: false,

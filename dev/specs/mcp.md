@@ -685,9 +685,13 @@ the right one:
   its color, tags and markdown. A path that is already taken is refused **with the page that holds it** — its URL and
   id, where the caller may read it — so the agent updates that instead of inventing `runbook-2`. The
   create route's checks follow: `write:pages` on the page as it is about to be, and `write:tags` for
-  any tags it arrives with. It is created in the `markdown` editor and in the publish state the
-  administrator chose for agent pages ([§6.5](#65-locked-and-unpublished-pages)), then queued for
-  rendering (`pages.queueRerender`).
+  any tags it arrives with. It is created in the publish state the administrator chose for agent pages
+  ([§6.5](#65-locked-and-unpublished-pages)), then queued for rendering (`pages.queueRerender`).
+- **A new page is a Markdown or a Visual one.** Both store markdown, so `editor` decides only what a
+  person editing the page afterwards is given. Left out, it is the administrator's default
+  (`mcp.newPageEditor`, `markdown` unless set), or the other one on a site that has that editor turned
+  off. One named by the agent that the site has turned off is refused, and `create_page` is not listed on
+  a site with neither. The answer says which editor was used.
 - **An icon is checked the way the icon picker stores one** (`icons.materializeIcons`), on both
   write tools: a reference the wiki cannot show — malformed, from a set that is not enabled, unknown
   upstream — is refused rather than saved as a blank, and one that can be shown is stored so it is
