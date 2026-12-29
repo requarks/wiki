@@ -567,6 +567,10 @@ const overlays = {
     loader: () => import('../components/ImportMediawikiOverlay.vue'),
     loadingComponent: LoadingGeneric
   }),
+  ImportUsersOverlay: defineAsyncComponent({
+    loader: () => import('../components/ImportUsersOverlay.vue'),
+    loadingComponent: LoadingGeneric
+  }),
   ImportWikijs2Overlay: defineAsyncComponent({
     loader: () => import('../components/ImportWikijs2Overlay.vue'),
     loadingComponent: LoadingGeneric

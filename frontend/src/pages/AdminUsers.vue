@@ -51,6 +51,14 @@
         </w-btn>
         <w-btn
           class="max-sm:grow"
+          v-if="canImport"
+          icon="la:file-import"
+          unelevated
+          color="secondary"
+          :label="t(`admin.users.import`)"
+          @click="importUsers" />
+        <w-btn
+          class="max-sm:grow"
           v-if="canCreate"
           unelevated
           icon="la:plus"
@@ -363,6 +371,9 @@ const canManage = computed(() => userStore.can('manage:users'))
 */
 const canCreate = computed(() => canManage.value || userStore.can('write:users'))
 
+/** An import is `manage:system`'s alone, as every import is. See `POST /users/import`. */
+const canImport = computed(() => userStore.can('manage:system'))
+
 /** Whether this user may be shown the accounts that already exist. */
 const canList = computed(() => canManage.value || userStore.can('read:users'))
 
@@ -460,6 +471,9 @@ watch(
   (newValue, oldValue) => {
     if (newValue === '' && oldValue === 'UserEditOverlay') {
       router.push('/_admin/users')
+      load()
+    }
+    if (newValue === '' && oldValue === 'ImportUsersOverlay') {
       load()
     }
   }
@@ -563,6 +577,10 @@ function checkOverlay() {
       overlay: ''
     })
   }
+}
+
+function importUsers() {
+  adminStore.$patch({ overlay: 'ImportUsersOverlay' })
 }
 
 function createUser() {

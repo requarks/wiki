@@ -32,6 +32,13 @@ export interface MailTemplateData {
      * does.
      */
     verifyUrl?: string
+    /**
+     * Where to choose a password, for an account created without anybody being told one. Stands for
+     * 7 days or until it is used. Never together with `verifyUrl`: following it confirms the address.
+     */
+    setPasswordUrl?: string
+    /** With `setPasswordUrl`: whether the login page would send another link once this one expires. */
+    canRequestReset?: boolean
   }
   resetPwd: {
     name: string
@@ -723,6 +730,22 @@ class Mail {
               t('mail.welcome.verify.expiry')
             ],
             action: { label: t('mail.welcome.verify.action'), url: d.verifyUrl },
+            footer: t('mail.welcome.footer', { siteName })
+          }
+        }
+        if (d.setPasswordUrl) {
+          return {
+            subject: t('mail.welcome.subject', { siteName }),
+            title: t('mail.welcome.subject', { siteName }),
+            body: [
+              t('mail.common.greeting', { name: d.name }),
+              t('mail.welcome.invite.body', { siteName }),
+              t('mail.welcome.invite.expiry'),
+              d.canRequestReset
+                ? t('mail.welcome.invite.expiredReset')
+                : t('mail.welcome.invite.expiredContact', { siteName })
+            ],
+            action: { label: t('mail.welcome.invite.action'), url: d.setPasswordUrl },
             footer: t('mail.welcome.footer', { siteName })
           }
         }

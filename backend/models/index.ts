@@ -24,6 +24,7 @@ import { confluenceImporter } from './importConfluence.ts'
 import { dokuwikiImporter } from './importDokuwiki.ts'
 import { xwikiImporter } from './importXwiki.ts'
 import { mediawikiImporter } from './importMediawiki.ts'
+import { usersImporter } from './importUsers.ts'
 import { jobs } from './jobs.ts'
 import { liveNotes } from './liveNotes.ts'
 import { dataRooms } from './dataRooms.ts'
@@ -88,6 +89,7 @@ export default {
   dokuwikiImporter,
   xwikiImporter,
   mediawikiImporter,
+  usersImporter,
   jobs,
   liveNotes,
   dataRooms,

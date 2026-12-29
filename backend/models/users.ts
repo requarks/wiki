@@ -290,6 +290,12 @@ function strategyEnrollGroups(strategy: AuthStrategy): string[] {
 const LOGIN_TOKEN_KINDS = ['tfa', 'tfaSetup', 'tfaSetupProfile', 'changePwd', 'resetPwd']
 
 /**
+ * How long the link in an invitation stands: 7 days, where a reset link has 24 hours. Nobody asked for
+ * this one, so it has to survive a weekend and a holiday unread. `mail.welcome.invite.expiry` says so.
+ */
+const INVITE_VALIDITY_HOURS = 7 * 24
+
+/**
  * Turn 2FA off and forget the secret under every strategy of a user's `auth`, in place — a
  * half-finished setup (a secret never activated) included.
  *
@@ -709,11 +715,14 @@ class Users {
     password,
     groups = [],
     mustChangePassword = false,
+    tfaRequired = false,
     isVerified = true,
     isProvisioned = false,
     externalId,
     strategyId,
-    locale = ''
+    locale = '',
+    timezone,
+    meta = {}
   }: {
     name: string
     email: string
@@ -728,6 +737,8 @@ class Users {
     password?: string
     groups?: string[]
     mustChangePassword?: boolean
+    /** Whether the account has to set up 2FA at its first local login. Means nothing without a password. */
+    tfaRequired?: boolean
     /**
      * Defaults to true: an administrator creating the account vouches for the address. Login rejects
      * an unverified user with `ERR_USER_NOT_VERIFIED`, which is cleared either by the link in the
@@ -755,6 +766,10 @@ class Users {
      * the site's own language until they pick one on their profile.
      */
     locale?: string
+    /** An IANA time zone, checked by the caller. The instance-wide user default when left out. */
+    timezone?: string
+    /** Profile fields already known about them, checked by the caller. Empty when left out. */
+    meta?: { location?: string; jobTitle?: string; pronouns?: string }
   }): Promise<string> {
     const localStrategyId = strategyId ?? WIKI.data.systemIds.localAuthId
     const result = await WIKI.db
@@ -769,7 +784,7 @@ class Users {
                 mustChangePwd: mustChangePassword,
                 restrictLogin: false,
                 tfaIsActive: false,
-                tfaRequired: false,
+                tfaRequired,
                 tfaSecret: ''
               }
             }
@@ -780,14 +795,14 @@ class Users {
         isProvisioned,
         externalId: externalId ?? null,
         meta: {
-          location: '',
-          jobTitle: '',
-          pronouns: ''
+          location: meta.location ?? '',
+          jobTitle: meta.jobTitle ?? '',
+          pronouns: meta.pronouns ?? ''
         },
         prefs: {
           locale,
           // -> Seeded from the instance-wide user defaults, which an administrator can change
-          timezone: WIKI.config.userDefaults?.timezone ?? '',
+          timezone: timezone || (WIKI.config.userDefaults?.timezone ?? ''),
           dateFormat: WIKI.config.userDefaults?.dateFormat ?? '',
           timeFormat: WIKI.config.userDefaults?.timeFormat ?? '',
           appearance: 'site',
@@ -3109,6 +3124,10 @@ class Users {
    * account an administrator created is verified by definition, and no password, because the mail is
    * not the place for one. What it carries is the wiki's name and where to sign in.
    *
+   * With `invite`, it carries a link to choose a password instead, for an account whose password
+   * nobody was told (`models/importUsers.ts`). That link is a password reset under another name -- the
+   * same token, consumed by `resetPassword` -- and only stands for longer.
+   *
    * @param siteId Which site to welcome them to. Defaults to whichever one the request was addressed
    *               to, since an instance with one site has no choice to make.
    * @throws `ERR_INVALID_USER`, `ERR_MAIL_NOT_CONFIGURED`, one saying there is no base URL to link to
@@ -3117,10 +3136,12 @@ class Users {
   async sendWelcomeEmail({
     userId,
     siteId,
+    invite = false,
     req
   }: {
     userId: string
     siteId?: string
+    invite?: boolean
     req?: any
   }): Promise<void> {
     const user = await this.getById(userId)
@@ -3138,6 +3159,20 @@ class Users {
         'The site answers to any hostname and no base URL is set under Admin → Mail, so the email would have no address to link to.'
       )
     }
+    let setPasswordUrl: string | undefined
+    let canRequestReset = false
+    if (invite) {
+      const strategyId = WIKI.data.systemIds.localAuthId
+      const token = await this.generateToken({
+        kind: 'resetPwd',
+        userId,
+        meta: { strategyId, siteId: targetSiteId },
+        validForHours: INVITE_VALIDITY_HOURS
+      })
+      setPasswordUrl = `${baseUrl}/login?reset=${token}`
+      const strategy = await WIKI.models.authentication.getSiteStrategy(targetSiteId, strategyId)
+      canRequestReset = strategy?.config?.allowForgotPassword === true
+    }
     await WIKI.models.mail.send({
       site: WIKI.models.mail.siteFor(targetSiteId, baseUrl),
       to: user.email,
@@ -3146,7 +3181,8 @@ class Users {
       locale: (user.prefs as Record<string, any>)?.locale,
       data: {
         name: user.name,
-        baseUrl
+        baseUrl,
+        ...(setPasswordUrl && { setPasswordUrl, canRequestReset })
       }
     })
   }
@@ -3383,11 +3419,13 @@ class Users {
   async generateToken({
     userId,
     kind,
-    meta = {}
+    meta = {},
+    validForHours = 24
   }: {
     userId: string
     kind: string
     meta?: Record<string, any>
+    validForHours?: number
   }): Promise<string> {
     WIKI.logger.debug(`Generating ${kind} token for user ${userId}...`)
     const token = await nanoid()
@@ -3396,10 +3434,10 @@ class Users {
       token,
       meta,
       // NOTE: ISO string rather than a Date, for the same UTC-vs-local reason as models/jobs.ts.
-      //       24 hours rather than 1 day: Temporal.Instant takes exact time units only, and in UTC
-      //       a calendar day is exactly 24 hours.
+      //       Hours rather than days: Temporal.Instant takes exact time units only, and in UTC a
+      //       calendar day is exactly 24 hours.
       validUntil: Temporal.Now.instant()
-        .add({ hours: 24 })
+        .add({ hours: validForHours })
         .toString({ smallestUnit: 'millisecond' }) as any,
       userId
     })

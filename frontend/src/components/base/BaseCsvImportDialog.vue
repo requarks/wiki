@@ -93,7 +93,7 @@ import {
 
 import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
 import { newId, useFieldContext } from '@/composables/baseRecords'
-import { parseDelimited } from '@/helpers/baseClipboard'
+import { detectDelimiter, parseDelimited } from '@/helpers/baseClipboard'
 
 import { useBaseStore } from '@/stores/base'
 
@@ -190,12 +190,9 @@ watch(hasHeader, initialMapping)
 async function readFile(file) {
   fileName.value = file.name
   const text = await file.text()
-  const firstLine = text.split(/\r?\n/, 1)[0] ?? ''
-  // -> The delimiter is whichever of the usual three the first line has most of
-  const delimiter = [',', ';', '\t']
-    .map((d) => [d, firstLine.split(d).length])
-    .sort((a, b) => b[1] - a[1])[0][0]
-  rows.value = parseDelimited(text, delimiter).filter((row) => row.some((cell) => cell.trim()))
+  rows.value = parseDelimited(text, detectDelimiter(text)).filter((row) =>
+    row.some((cell) => cell.trim())
+  )
   initialMapping()
 }
 

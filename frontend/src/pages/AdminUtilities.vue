@@ -65,6 +65,22 @@
             </w-item-section>
           </w-item>
           <w-item>
+            <blueprint-icon icon="user-groups" :hue-rotate="45" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.utilities.importUsers`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.utilities.importUsersHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section side>
+              <w-btn
+                class="acrylic-btn"
+                flat
+                icon="la:arrow-circle-right"
+                color="primary"
+                @click="openUsersImport"
+                :label="t(`common.actions.proceed`)" />
+            </w-item-section>
+          </w-item>
+          <w-item>
             <blueprint-icon icon="matches" :hue-rotate="45" />
             <w-item-section>
               <w-item-label>{{ t(`admin.utilities.invalidApiCertificates`) }}</w-item-label>
@@ -626,6 +642,10 @@ function openHedgedocImport() {
 
 function openMediawikiImport() {
   adminStore.$patch({ overlay: 'ImportMediawikiOverlay' })
+}
+
+function openUsersImport() {
+  adminStore.$patch({ overlay: 'ImportUsersOverlay' })
 }
 
 function openXwikiImport() {

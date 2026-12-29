@@ -61,6 +61,14 @@ export function parseDelimited(text, delimiter = '\t') {
   return rows
 }
 
+/** What separates the cells of a text: whichever of the usual three its first line has most of. */
+export function detectDelimiter(text) {
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? ''
+  return [',', ';', '\t']
+    .map((d) => [d, firstLine.split(d).length])
+    .sort((a, b) => b[1] - a[1])[0][0]
+}
+
 /** Rows of cells as text, quoting a cell only where it has to be. */
 export function toDelimited(rows, delimiter = '\t') {
   const needsQuotes = new RegExp(`["\\n\\r${delimiter === '\t' ? '\\t' : delimiter}]`)

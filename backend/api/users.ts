@@ -8,8 +8,10 @@ import {
   systemUserGuard
 } from '../helpers/userGuards.ts'
 import { LIST_USERS_PERMISSIONS } from '../models/groups.ts'
+import { MAX_IMPORT_ROWS } from '../models/importUsers.ts'
 import { USER_SORTS } from '../models/users.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { UserImportOptions, UserImportResult, UserImportRow } from '../models/importUsers.ts'
 import type { UserPatch, UserProfilePatch, UserSort } from '../models/users.ts'
 
 interface UserUpdateBody {
@@ -1742,6 +1744,176 @@ async function routes(app: FastifyInstance) {
         WIKI.logger.warn(err)
         return reply.internalServerError()
       }
+    }
+  )
+
+  /**
+   * IMPORT USERS
+   */
+  app.post<{
+    Body: Partial<UserImportOptions> & { users: UserImportRow[]; dryRun?: boolean }
+  }>(
+    '/import',
+    {
+      config: {
+        // -> Every import takes this, for the reason `api/import.ts` gives: it puts accounts into groups
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Create several users at once',
+        description: `Creates up to ${MAX_IMPORT_ROWS} accounts, answering with what became of each in the order given. A row that cannot be imported is reported and the others go ahead. With \`dryRun\`, nothing is written and the answer says what would happen.\n\nAn address that already has an account is never changed, except that \`existing: addGroups\` adds it to the groups. Sending the same rows again is therefore safe.\n\nWhen several emails in a row cannot be sent, the import stops and \`isHalted\` is true: the rows missing from \`results\` were not imported.`,
+        tags: ['Users'],
+        body: {
+          type: 'object',
+          required: ['users'],
+          properties: {
+            users: {
+              type: 'array',
+              minItems: 1,
+              maxItems: MAX_IMPORT_ROWS,
+              items: {
+                type: 'object',
+                required: ['email'],
+                properties: {
+                  email: { type: 'string' },
+                  name: {
+                    type: 'string',
+                    description: 'What precedes the `@` of the address when left out.'
+                  },
+                  password: { type: 'string' },
+                  groups: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description:
+                      'Group names, matched ignoring case, on top of the groups everybody is put into. A name no group has is an error.'
+                  },
+                  location: { type: 'string' },
+                  jobTitle: { type: 'string' },
+                  pronouns: { type: 'string' },
+                  locale: { type: 'string', description: 'The language to write to them in.' },
+                  timezone: { type: 'string', description: 'An IANA time zone.' }
+                }
+              }
+            },
+            dryRun: { type: 'boolean', default: false },
+            groups: {
+              type: 'array',
+              items: { type: 'string', format: 'uuid' },
+              default: [],
+              description: 'The groups everybody is put into.'
+            },
+            withoutPassword: {
+              type: 'string',
+              enum: ['invite', 'none'],
+              default: 'none',
+              description:
+                'What a user whose row has no password gets: `invite` emails them a link to choose one, valid for 7 days; `none` leaves the account without one, to be signed in to through an identity provider using the same address.'
+            },
+            mustChangePassword: { type: 'boolean', default: false },
+            tfaRequired: { type: 'boolean', default: false },
+            sendWelcomeEmail: {
+              type: 'boolean',
+              default: false,
+              description: 'Tell those who are not invited that their account exists.'
+            },
+            existing: { type: 'string', enum: ['skip', 'addGroups'], default: 'skip' },
+            siteId: {
+              type: 'string',
+              format: 'uuid',
+              description: 'The site the emails are about. Required when any may be sent.'
+            }
+          },
+          examples: [
+            {
+              users: [{ email: 'jane@example.com', name: 'Jane Doe', groups: ['Editors'] }],
+              withoutPassword: 'none',
+              dryRun: true
+            }
+          ]
+        },
+        response: {
+          200: {
+            description: 'What became of each row',
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              isHalted: { type: 'boolean' },
+              results: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', enum: ['created', 'updated', 'skipped', 'error'] },
+                    email: { type: 'string' },
+                    name: { type: 'string' },
+                    id: { type: 'string', format: 'uuid' },
+                    reason: { type: 'string', description: 'Why it was skipped or failed.' },
+                    detail: { type: 'string', description: 'What the reason is about.' },
+                    mailError: {
+                      type: 'string',
+                      description: 'What the mail server said. The account was still created.'
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req) => {
+      const options: UserImportOptions = {
+        groups: req.body.groups ?? [],
+        withoutPassword: req.body.withoutPassword ?? 'none',
+        mustChangePassword: req.body.mustChangePassword ?? false,
+        tfaRequired: req.body.tfaRequired ?? false,
+        sendWelcomeEmail: req.body.sendWelcomeEmail ?? false,
+        existing: req.body.existing ?? 'skip',
+        siteId: req.body.siteId
+      }
+      await WIKI.models.usersImporter.assertOptions(options, req.protocol)
+      const plans = await WIKI.models.usersImporter.plan(req.body.users, options)
+
+      // -> Adding is all an import does to a membership, so what it adds is all there is to ask about
+      const elevatedRefusal = await elevatedMembershipGuard(
+        req,
+        [],
+        [...new Set(plans.flatMap((plan) => plan.addedGroupIds))]
+      )
+      if (elevatedRefusal) {
+        throw elevatedRefusal
+      }
+      if (req.body.dryRun) {
+        return { ok: true, isHalted: false, results: plans.map((plan) => plan.result) }
+      }
+
+      const results: UserImportResult[] = []
+      for await (const { plan, result } of WIKI.models.usersImporter.run(plans, options, req)) {
+        results.push(result)
+        // -> One entry an account, under the actions doing it by hand is recorded as
+        if (result.status === 'created') {
+          const isMailed =
+            options.sendWelcomeEmail || (!plan.row.password && options.withoutPassword === 'invite')
+          await audit(req, 'admin', 'createUser', {
+            targetUserId: result.id,
+            name: result.name,
+            email: result.email,
+            groups: plan.groupIds,
+            welcomeEmailSent: isMailed && !result.mailError,
+            isImport: true
+          })
+        } else if (result.status === 'updated') {
+          await audit(req, 'admin', 'updateUser', {
+            targetUserId: result.id,
+            targetName: result.name,
+            targetEmail: result.email,
+            changedFields: ['groups'],
+            groups: plan.groupIds,
+            isImport: true
+          })
+        }
+      }
+      return { ok: true, isHalted: results.length < plans.length, results }
     }
   )
 

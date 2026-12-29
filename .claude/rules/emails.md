@@ -11,7 +11,8 @@ paths:
 
 # Emails
 
-The wiki sends a registration confirmation, a forgotten password, the admin area's test, and
+The wiki sends a registration confirmation, an invitation to choose a password (see
+[Import users](./user-import.md)), a forgotten password, the admin area's test, and
 notifications (one at a time or as a digest — see [Notifications](./notifications.md)), and
 `models/mail.ts` is the only place nodemailer is used. `send()` takes a `MailSite` from its caller
 (`mail.siteFor(siteId, baseUrl)`) rather than a site id, because the notification mails are sent from
