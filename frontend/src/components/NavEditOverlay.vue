@@ -998,13 +998,24 @@ function addItem(type) {
   state.current = newItem
 }
 
+/** Deletes a row, moving the selection on to the one that followed it, if any. */
 function removeItem(item) {
+  const idx = state.items.findIndex((it) => it.id === item.id)
+  if (idx < 0) {
+    return
+  }
   state.items = state.items.filter((it) => it.id !== item.id)
-  // -> Only the row that went gives up the panel: a delete from another row's context menu leaves
-  //    whatever was being edited on screen
+  // -> Only the row that went gives up the panel: deleting any other row leaves whatever was being
+  //    edited on screen
   if (state.selected === item.id) {
-    state.selected = null
-    state.current = {}
+    // -> What followed the deleted row now sits at its index; nothing does if it was the last one
+    const next = state.items[idx]
+    if (next) {
+      setItem(next)
+    } else {
+      state.selected = null
+      state.current = {}
+    }
   }
 }
 
