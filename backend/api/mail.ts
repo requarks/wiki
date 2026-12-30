@@ -22,6 +22,7 @@ const MAIL_CONFIG_KEYS = [
   'port',
   'name',
   'secure',
+  'startTLS',
   'verifySSL',
   'authType',
   'user',
@@ -83,6 +84,7 @@ async function routes(app: FastifyInstance) {
       port?: number
       name?: string
       secure?: boolean
+      startTLS?: boolean
       verifySSL?: boolean
       authType?: MailAuthType
       user?: string

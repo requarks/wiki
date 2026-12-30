@@ -36,6 +36,12 @@ address when it is empty. Every credential — the password, the client secret, 
 key and the DKIM key — is masked by `api/mail.ts` (`SECRET_KEYS`), and missing credentials fail at
 send time with a message the test button shows, rather than making `isConfigured` false.
 
+**Encryption is two settings**: `secure` is implicit TLS (port 465), and `startTLS`, read only while
+`secure` is off, is whether to upgrade when the server offers STARTTLS (nodemailer's `ignoreTLS`,
+inverted). Never derive `ignoreTLS` from `secure`: port 587 is `secure: false` and depends on the
+upgrade, Microsoft 365 included. Neither one *requires* encryption — a server that offers no STARTTLS
+is sent to in plaintext.
+
 **No mail is written in English in the code.** Every string lives in `locales/en.json` under
 `mail.*` and is translated by the same CrowdIn pipeline the interface uses, so a locale somebody
 translates arrives in the mails without anything here changing. Adding a template therefore means

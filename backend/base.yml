@@ -78,7 +78,10 @@ defaults:
       host: ''
       port: 465
       name: ''
+      # Whether the connection is encrypted from the start (port 465)
       secure: true
+      # With `secure` off, whether to upgrade the connection when the server offers STARTTLS
+      startTLS: true
       verifySSL: true
       # How to sign in to the SMTP server: basic (user + pass), microsoft or google (OAuth2)
       authType: 'basic'

@@ -210,7 +210,10 @@ interface MailConfig {
   host?: string
   port?: number
   name?: string
+  /** Encrypted from the start (implicit TLS), as opposed to upgraded with STARTTLS. */
   secure?: boolean
+  /** With `secure` off, whether to upgrade the connection when the server offers STARTTLS. */
+  startTLS?: boolean
   verifySSL?: boolean
   /** How the wiki signs in to the SMTP server. See `MailAuthType`. */
   authType?: MailAuthType
@@ -520,6 +523,7 @@ class Mail {
       conf.port,
       conf.name,
       conf.secure,
+      conf.startTLS,
       conf.verifySSL,
       conf.authType,
       conf.user,
@@ -616,6 +620,9 @@ class Mail {
       host: conf.host,
       port: conf.port ?? 465,
       secure: conf.secure ?? true,
+      // -> `secure: false` alone still upgrades whenever the server offers STARTTLS, and fails if
+      //    that upgrade does
+      ignoreTLS: conf.startTLS === false,
       // -> The name this client identifies itself as in EHLO. Left off, nodemailer sends the machine
       //    hostname, which is what most relays expect.
       ...(conf.name?.trim() && { name: conf.name.trim() }),

@@ -140,6 +140,21 @@
               <w-toggle v-model="state.config.secure" :aria-label="t(`admin.mail.smtpTLS`)" />
             </w-item-section>
           </w-item>
+          <template v-if="!state.config.secure">
+            <w-separator class="my-2" inset />
+            <w-item tag="label">
+              <blueprint-icon icon="lock" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.mail.smtpStartTLS`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.mail.smtpStartTLSHint`) }}</w-item-label>
+              </w-item-section>
+              <w-item-section avatar>
+                <w-toggle
+                  v-model="state.config.startTLS"
+                  :aria-label="t(`admin.mail.smtpStartTLS`)" />
+              </w-item-section>
+            </w-item>
+          </template>
           <w-separator class="my-2" inset />
           <w-item tag="label">
             <blueprint-icon icon="security-ssl" />
@@ -471,6 +486,7 @@ function defaultConfig() {
     port: 465,
     name: '',
     secure: true,
+    startTLS: true,
     verifySSL: true,
     authType: 'basic',
     user: '',
@@ -507,7 +523,7 @@ const isOAuth = computed(() => state.config.authType !== 'basic')
  * yet. Exchange Online only takes OAuth2 over STARTTLS on 587; Gmail takes it on 465 as well.
  */
 const AUTH_TYPE_SERVERS = {
-  microsoft: { host: 'smtp.office365.com', port: 587, secure: false },
+  microsoft: { host: 'smtp.office365.com', port: 587, secure: false, startTLS: true },
   google: { host: 'smtp.gmail.com', port: 465, secure: true }
 }
 
@@ -556,6 +572,7 @@ async function save() {
         port: Number.parseInt(state.config.port, 10) || 465,
         name: state.config.name || '',
         secure: state.config.secure ?? false,
+        startTLS: state.config.startTLS ?? true,
         verifySSL: state.config.verifySSL ?? false,
         authType: state.config.authType || 'basic',
         user: state.config.user || '',

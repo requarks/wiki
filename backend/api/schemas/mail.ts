@@ -35,7 +35,14 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         maxLength: 255
       },
       secure: {
-        type: 'boolean'
+        type: 'boolean',
+        description:
+          'Whether the connection is encrypted from the start (implicit TLS), as port 465 expects. When off, see `startTLS`.'
+      },
+      startTLS: {
+        type: 'boolean',
+        description:
+          'Whether to upgrade the connection to TLS when the server offers STARTTLS. Has no effect while `secure` is on. With both off, mail and credentials are sent unencrypted.'
       },
       verifySSL: {
         type: 'boolean'
