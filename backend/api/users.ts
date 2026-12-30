@@ -544,7 +544,7 @@ async function routes(app: FastifyInstance) {
       },
       schema: {
         summary: "Replace the logged in user's own avatar",
-        description: `The body is the raw image, not a multipart form — send the file itself with its \`Content-Type\`. At most ${avatarUploadLimit / 1024 / 1024} MB, and it must really be one of the accepted formats: the bytes are checked, not the declared type. Resized to a 180x180 JPEG when the Sharp extension is installed, otherwise stored as uploaded. Requires profile editing to be enabled on this wiki (Administration → Authentication).`,
+        description: `The body is the raw image, not a multipart form — send the file itself with its \`Content-Type\`. At most ${avatarUploadLimit / 1024 / 1024} MB, and it must really be one of the accepted formats: the bytes are checked, not the declared type. Resized to a 180x180 JPEG when the Sharp extension is installed, which refuses an image that is damaged; otherwise stored as uploaded. Requires profile editing to be enabled on this wiki (Administration → Authentication).`,
         tags: ['Users'],
         consumes: [...imageMimeTypes],
         response: {

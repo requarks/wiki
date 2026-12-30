@@ -1,14 +1,21 @@
 /**
  * What an icon body from upstream may hold, since it is drawn into pages after they were sanitized;
- * and that the rules it shares with uploaded SVGs still leave those what they are meant to keep.
+ * and that the rules it shares with uploaded SVGs still leave those what they are meant to keep. Also
+ * that an image Sharp cannot read is not taken for Sharp being broken.
  *
  * `npm test` from `backend/`.
  */
 
 import assert from 'node:assert/strict'
-import { describe, test } from 'node:test'
+import { after, before, describe, test } from 'node:test'
 
-import { sanitizeIconBody, sanitizeSvg } from './images.ts'
+import {
+  detectImageMime,
+  isImageEditingAvailable,
+  resizeImageToSquareJpeg,
+  sanitizeIconBody,
+  sanitizeSvg
+} from './images.ts'
 
 const PATH = '<path fill="currentColor" d="M0 0h24v24H0z"/>'
 
@@ -79,5 +86,56 @@ describe('sanitizeSvg', () => {
       sanitizeSvg(Buffer.from(svg))?.toString(),
       '<svg xmlns="http://www.w3.org/2000/svg"><a><path d="M0 0"/></a></svg>'
     )
+  })
+})
+
+// -> Sharp is an optional dependency, so an install that skipped it has nothing to test here
+const specifier = 'sharp'
+const sharp: any = await import(specifier).then(
+  (m) => m.default,
+  () => null
+)
+
+describe('resizeImageToSquareJpeg', { skip: !sharp && 'Sharp is not installed' }, () => {
+  let previous: unknown
+  const loadFailures = new Set<string>()
+
+  before(() => {
+    previous = (globalThis as any).WIKI
+    ;(globalThis as any).WIKI = {
+      logger: { debug() {}, warn() {} },
+      models: {
+        extensions: {
+          getDefinition: (key: string) => ({ key }),
+          isInstalled: async () => true,
+          noteLoadFailure: (name: string) => loadFailures.add(name),
+          hasLoadFailed: () => loadFailures.has('sharp')
+        }
+      }
+    }
+  })
+
+  after(() => {
+    ;(globalThis as any).WIKI = previous
+  })
+
+  test('refuses a malformed image, and leaves image editing available', async () => {
+    const malformed = Buffer.from('ffd8ffe000104a464946000101000001', 'hex')
+    assert.equal(detectImageMime(malformed), 'image/jpeg')
+    await assert.rejects(resizeImageToSquareJpeg(malformed, 180), {
+      name: 'imageUnreadable',
+      statusCode: 400
+    })
+    assert.equal(await isImageEditingAvailable(), true)
+  })
+
+  test('makes a square JPEG of a readable image', async () => {
+    const png = await sharp({ create: { width: 40, height: 20, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer()
+    const resized = await resizeImageToSquareJpeg(png, 180)
+    assert.ok(resized)
+    const { format, width, height } = await sharp(resized).metadata()
+    assert.deepEqual({ format, width, height }, { format: 'jpeg', width: 180, height: 180 })
   })
 })

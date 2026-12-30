@@ -1066,6 +1066,8 @@ class Users {
    * uploaded bytes are stored as they came in, which is why reading one sniffs the type.
    *
    * @param data The uploaded image, already known to be one of the supported formats
+   * @throws `imageUnreadable` (400) if Sharp is there and cannot read the image, in which case the
+   *         avatar already stored is kept
    */
   async setAvatar(userId: string, data: Buffer): Promise<void> {
     const normalized = (await resizeImageToSquareJpeg(data, avatarSize)) ?? data
@@ -1129,8 +1131,13 @@ class Users {
       )
       return false
     }
-    await this.setAvatar(userId, data)
-    return true
+    try {
+      await this.setAvatar(userId, data)
+      return true
+    } catch (err: any) {
+      WIKI.logger.warn(`Could not store the avatar for user ${userId}: ${err.message}`)
+      return false
+    }
   }
 
   /**

@@ -612,6 +612,8 @@ function webpHasManyFrames(data: Buffer): boolean {
  * the original bytes will do; the admin area's extensions view is where it gets (re)installed.
  *
  * @returns The resized JPEG, or null if Sharp is not usable on this system
+ * @throws `imageUnreadable` (400) if Sharp is usable but these bytes are not an image it can read, which
+ *         no caller should answer by keeping them
  */
 export async function resizeImageToSquareJpeg(data: Buffer, size: number): Promise<Buffer | null> {
   const definition = WIKI.models.extensions.getDefinition('sharp')
@@ -621,20 +623,28 @@ export async function resizeImageToSquareJpeg(data: Buffer, size: number): Promi
   // -> The specifier is held in a variable on purpose: Sharp is an *optional* dependency, so a literal
   //    `import('sharp')` would be a type error wherever the optional install was skipped.
   const specifier = 'sharp'
+  // -> Loading Sharp and running it are kept apart, as everywhere else here: anybody with an account can
+  //    upload bytes Sharp cannot read, which must not be recorded as Sharp being broken for everyone
+  let sharp: any
   try {
-    const { default: sharp } = await import(specifier)
-    return await sharp(data)
-      .resize(size, size, { fit: 'cover', position: 'centre' })
-      .jpeg({ quality: 90 })
-      .toBuffer()
+    ;({ default: sharp } = await import(specifier))
   } catch (err: any) {
     // -> Present but unusable, which is what a native binary built for another platform looks like. The
     //    caller falls back to the original bytes rather than refusing the upload; the failure is
     //    recorded because Node will keep replaying it until the server restarts, so reinstalling Sharp
     //    from the admin area cannot help this process.
     WIKI.models.extensions.noteLoadFailure(specifier)
-    WIKI.logger.warn(`Could not resize an image with Sharp: ${err.message}`)
+    WIKI.logger.warn(`Could not load Sharp to resize an image: ${err.message}`)
     return null
+  }
+  try {
+    return await sharp(data)
+      .resize(size, size, { fit: 'cover', position: 'centre' })
+      .jpeg({ quality: 90 })
+      .toBuffer()
+  } catch (err: any) {
+    WIKI.logger.debug(`Could not resize an uploaded image: ${err.message}`)
+    throw new CustomError('imageUnreadable', 'The image is damaged or could not be read.')
   }
 }
 
@@ -734,9 +744,9 @@ export async function makeImageThumbnail(
     return null
   }
   const specifier = 'sharp'
-  // -> Loading Sharp and running it are kept apart here, unlike above: whatever a user uploaded may
-  //    simply not be an image Sharp can read, and that must not be recorded as Sharp itself being
-  //    broken for the rest of the process
+  // -> Loading Sharp and running it are kept apart here too: whatever a user uploaded may simply
+  //    not be an image Sharp can read, and that must not be recorded as Sharp itself being broken for
+  //    the rest of the process
   let sharp: any
   try {
     ;({ default: sharp } = await import(specifier))
