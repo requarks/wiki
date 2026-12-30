@@ -5929,7 +5929,7 @@
   "profile.pages.title": "Pages",
   "profile.passkeys": "Passkeys",
   "profile.passkeysAdd": "Add Passkey",
-  "profile.passkeysDeactivateConfirm": "Are you sure you want to deactivate this passkey?",
+  "profile.passkeysDeactivateConfirm": "Are you sure you want to deactivate this passkey? You will be signed out everywhere else.",
   "profile.passkeysDeactivateFailed": "Failed to deactivate the passkey.",
   "profile.passkeysDeactivateSuccess": "Passkey deactivated successfully. You may still need to remove the passkey from your device.",
   "profile.passkeysDisabled": "Passkeys are turned off on this wiki. Any you have registered are kept, and work again if an administrator turns them back on.",

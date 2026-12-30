@@ -1326,7 +1326,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Remove one of the logged in user’s passkeys',
         description:
-          'Only this instance forgets it — the credential itself lives on the user’s device and has to be deleted there too.',
+          'Only this instance forgets it — the credential itself lives on the user’s device and has to be deleted there too. Every other session of the user is ended.',
         tags: ['Users'],
         params: {
           type: 'object',
@@ -1350,7 +1350,12 @@ async function routes(app: FastifyInstance) {
       if (!userId) {
         return reply.unauthorized()
       }
-      if (!(await WIKI.models.passkeys.remove(userId, req.params.passkeyId))) {
+      const isRemoved = await WIKI.models.passkeys.remove({
+        userId,
+        passkeyId: req.params.passkeyId,
+        keepSessionId: req.session.sessionStoreId
+      })
+      if (!isRemoved) {
         return reply.notFound('You have no passkey with this ID.')
       }
 

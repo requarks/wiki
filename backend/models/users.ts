@@ -33,6 +33,7 @@ import { fetchPublic } from '../helpers/publicFetch.ts'
 import { withoutControls } from '../helpers/text.ts'
 import { HANDLE_PATTERN } from './comments.ts'
 import type { AuthStrategy, ProviderProfile } from './authentication.ts'
+import type { PasskeyStore, StoredPasskey } from './passkeys.ts'
 import type { RateLimitPolicy } from './rateLimits.ts'
 import type { SystemIds } from './types.ts'
 import type { FastifyRequest } from 'fastify'
@@ -126,6 +127,13 @@ export interface UserProfileAuthMethod {
     /** Whether the strategy lets a user change this password from their own profile. */
     canChangePassword: boolean
   }
+}
+
+/** What a user signs in with, as `updateCredentials()` hands it over to be edited in place. */
+export interface UserCredentials {
+  /** One entry per linked strategy, keyed by its ID. */
+  auth: Record<string, any>
+  passkeys: StoredPasskey[]
 }
 
 /** The subset of user fields that may be modified. `isSystem` is deliberately absent. */
@@ -367,15 +375,11 @@ async function claimTfaAttempt(token: string): Promise<number | null> {
  * that do count are counted whichever host they were registered against: on a multi-site instance one
  * bound to another site still leaves the account reachable, which is what this guards against.
  */
-function countAlternativeLogins(user: any, strategyId: string): number {
-  const auth = (user.auth ?? {}) as Record<string, any>
+function countAlternativeLogins({ auth, passkeys }: UserCredentials, strategyId: string): number {
   const otherProviders = Object.entries(auth).filter(
     ([id, config]) => id !== strategyId && !config?.restrictLogin
   ).length
-  const passkeys = WIKI.models.authentication.arePasskeysAllowed()
-    ? ((user.passkeys ?? {}).authenticators ?? []).length
-    : 0
-  return otherProviders + passkeys
+  return otherProviders + (WIKI.models.authentication.arePasskeysAllowed() ? passkeys.length : 0)
 }
 
 /** Selection shared by the list / detail queries. Never includes `auth` or `passkeys`. */
@@ -462,6 +466,58 @@ class Users {
   async getById(id: string) {
     const res = await WIKI.db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1)
     return res?.[0] ?? null
+  }
+
+  /**
+   * Change what a user signs in with: the `auth` and `passkeys` columns.
+   *
+   * Each holds several credentials in one value, so writing back a copy read earlier undoes whatever
+   * was done to the others since: a login storing its counter would restore a passkey removed in the
+   * meantime, or bring back the password an administrator has just replaced. The row is therefore
+   * locked and read again here, and `change` is applied to what is stored NOW. Nothing else may write
+   * either column from a copy; a single merge made by the database itself (`setUserAuthFlags`) is the
+   * other safe way.
+   *
+   * `change` is synchronous on purpose, since the row stays locked while it runs: hash, verify and
+   * fetch before calling this. Whatever was decided from an earlier read has to be checked again
+   * against the credentials it is handed.
+   *
+   * @param change Edits the credentials in place. Returning false, or throwing, leaves them as they are
+   * @param values Other columns to set in the same write
+   * @returns Whether the change was written: false if the user does not exist, or `change` said so
+   */
+  async updateCredentials(
+    userId: string,
+    change: (credentials: UserCredentials) => boolean | void,
+    values: Partial<Pick<typeof usersTable.$inferInsert, 'isVerified' | 'meta'>> = {}
+  ): Promise<boolean> {
+    return WIKI.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ auth: usersTable.auth, passkeys: usersTable.passkeys })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId))
+        .for('update')
+      if (rows.length < 1) {
+        return false
+      }
+      const credentials: UserCredentials = {
+        auth: (rows[0].auth ?? {}) as Record<string, any>,
+        passkeys: ((rows[0].passkeys ?? {}) as PasskeyStore).authenticators ?? []
+      }
+      if (change(credentials) === false) {
+        return false
+      }
+      await tx
+        .update(usersTable)
+        .set({
+          ...values,
+          auth: credentials.auth,
+          passkeys: { authenticators: credentials.passkeys },
+          updatedAt: sql`now()`
+        })
+        .where(eq(usersTable.id, userId))
+      return true
+    })
   }
 
   /**
@@ -1381,23 +1437,18 @@ class Users {
     mustChangePassword?: boolean
     keepSessionId?: string
   }): Promise<boolean> {
-    const user = await this.getById(id)
-    if (!user) {
+    const localStrategyId = WIKI.data.systemIds.localAuthId
+    const password = await bcrypt.hash(newPassword, 12)
+    const isUpdated = await this.updateCredentials(id, ({ auth }) => {
+      auth[localStrategyId] = {
+        ...auth[localStrategyId],
+        password,
+        mustChangePwd: mustChangePassword
+      }
+    })
+    if (!isUpdated) {
       return false
     }
-
-    const localStrategyId = WIKI.data.systemIds.localAuthId
-    const auth = (user.auth ?? {}) as Record<string, any>
-    auth[localStrategyId] = {
-      ...auth[localStrategyId],
-      password: await bcrypt.hash(newPassword, 12),
-      mustChangePwd: mustChangePassword
-    }
-
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, id))
     await this.revokeLoginTokens(id)
     await WIKI.models.sessions.clearSessionsFromUser(id, keepSessionId)
     return true
@@ -1433,30 +1484,28 @@ class Users {
     id: string
     newPassword: string
   }): Promise<{ tfaDisabled: boolean; passkeysRemoved: number } | null> {
-    const user = await this.getById(id)
-    if (!user) {
+    const localStrategyId = WIKI.data.systemIds.localAuthId
+    const password = await bcrypt.hash(newPassword, 12)
+    let tfaDisabled = false
+    let passkeysRemoved = 0
+    const isUpdated = await this.updateCredentials(id, (credentials) => {
+      const { auth, passkeys } = credentials
+      tfaDisabled = clearTfa(auth)
+      auth[localStrategyId] = {
+        tfaRequired: false,
+        ...auth[localStrategyId],
+        password,
+        mustChangePwd: true,
+        restrictLogin: false,
+        tfaIsActive: false,
+        tfaSecret: ''
+      }
+      passkeysRemoved = passkeys.length
+      credentials.passkeys = []
+    })
+    if (!isUpdated) {
       return null
     }
-
-    const localStrategyId = WIKI.data.systemIds.localAuthId
-    const auth = (user.auth ?? {}) as Record<string, any>
-    const tfaDisabled = clearTfa(auth)
-    auth[localStrategyId] = {
-      tfaRequired: false,
-      ...auth[localStrategyId],
-      password: await bcrypt.hash(newPassword, 12),
-      mustChangePwd: true,
-      restrictLogin: false,
-      tfaIsActive: false,
-      tfaSecret: ''
-    }
-    const passkeysRemoved = (((user.passkeys ?? {}) as Record<string, any>).authenticators ?? [])
-      .length
-
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, passkeys: { authenticators: [] }, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, id))
     await this.revokeLoginTokens(id)
     await WIKI.models.sessions.clearSessionsFromUser(id)
     return { tfaDisabled, passkeysRemoved }
@@ -1480,12 +1529,13 @@ class Users {
       return null
     }
 
-    const auth = (user.auth ?? {}) as Record<string, any>
-    const tfaDisabled = clearTfa(auth)
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, id))
+    let tfaDisabled = false
+    const isUpdated = await this.updateCredentials(id, ({ auth }) => {
+      tfaDisabled = clearTfa(auth)
+    })
+    if (!isUpdated) {
+      return null
+    }
     WIKI.models.flags.authDebug(`User ${id} <${user.email}> had 2FA reset by an administrator`)
     return { tfaDisabled }
   }
@@ -1512,9 +1562,11 @@ class Users {
     const strategies = await WIKI.models.authentication.getActiveStrategies()
     const isTfaRequiredByGroup = await this.isTfaRequiredByGroup(userId)
     const methods: UserProfileAuthMethod[] = []
-    for (const [strategyId, rawConfig] of Object.entries(
-      (user.auth ?? {}) as Record<string, any>
-    )) {
+    const credentials: UserCredentials = {
+      auth: (user.auth ?? {}) as Record<string, any>,
+      passkeys: ((user.passkeys ?? {}) as PasskeyStore).authenticators ?? []
+    }
+    for (const [strategyId, rawConfig] of Object.entries(credentials.auth)) {
       const strategy = strategies.find((s: any) => s.id === strategyId)
       const definition = WIKI.data.authentication?.find((d: any) => d.key === strategy?.module)
       const config = rawConfig ?? {}
@@ -1532,7 +1584,7 @@ class Users {
             (strategy?.config as Record<string, any>)?.enforceTfa
           ),
           isPasswordLoginEnabled: !config.restrictLogin,
-          canDisablePasswordLogin: countAlternativeLogins(user, strategyId) > 0,
+          canDisablePasswordLogin: countAlternativeLogins(credentials, strategyId) > 0,
           // -> `!== false` rather than `=== true`, so a module that declares no such prop at all is
           //    not read as forbidding something it has no opinion about
           canChangePassword:
@@ -1592,15 +1644,17 @@ class Users {
       throw new Error('ERR_INCORRECT_CURRENT_PASSWORD')
     }
 
-    auth[strategyId] = {
-      ...auth[strategyId],
-      password: await bcrypt.hash(newPassword, 12),
-      mustChangePwd: false
+    const password = await bcrypt.hash(newPassword, 12)
+    const isUpdated = await this.updateCredentials(userId, (current) => {
+      // -> Replaced since it was checked above, so what was given is not the current password any more
+      if (current.auth[strategyId]?.password !== auth[strategyId].password) {
+        throw new Error('ERR_INCORRECT_CURRENT_PASSWORD')
+      }
+      current.auth[strategyId] = { ...current.auth[strategyId], password, mustChangePwd: false }
+    })
+    if (!isUpdated) {
+      throw new Error('ERR_INVALID_USER')
     }
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, userId))
     await this.revokeLoginTokens(userId)
     await WIKI.models.sessions.clearSessionsFromUser(userId, keepSessionId)
   }
@@ -1642,15 +1696,18 @@ class Users {
       throw new Error('ERR_PASSWORD_LOGIN_NOT_APPLICABLE')
     }
 
-    if (!isEnabled && countAlternativeLogins(user, strategyId) < 1) {
-      throw new Error('ERR_NO_OTHER_LOGIN_METHOD')
+    const isUpdated = await this.updateCredentials(userId, (current) => {
+      if (!current.auth[strategyId]?.password) {
+        throw new Error('ERR_PASSWORD_LOGIN_NOT_APPLICABLE')
+      }
+      if (!isEnabled && countAlternativeLogins(current, strategyId) < 1) {
+        throw new Error('ERR_NO_OTHER_LOGIN_METHOD')
+      }
+      current.auth[strategyId] = { ...current.auth[strategyId], restrictLogin: !isEnabled }
+    })
+    if (!isUpdated) {
+      throw new Error('ERR_INVALID_USER')
     }
-
-    auth[strategyId] = { ...auth[strategyId], restrictLogin: !isEnabled }
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, userId))
 
     WIKI.models.flags.authDebug(
       `User ${userId} <${user.email}> turned password login ${isEnabled ? 'on' : 'off'}`
@@ -1668,6 +1725,9 @@ class Users {
    * @param siteId The site being logged into, which names the entry in the authenticator app
    * @returns The QR code as an SVG document, and the secret it encodes — which is shown as text too,
    *          for a user who would rather type it into an authenticator app than scan anything
+   * @throws `ERR_INVALID_USER`, or, when the account changed since `user` was read,
+   *         `ERR_INVALID_STRATEGY` for a login that was taken away and `ERR_TFA_ALREADY_ACTIVE` for 2FA
+   *         that was turned on
    */
   async startTfaSetup(
     user: any,
@@ -1682,18 +1742,25 @@ class Users {
     const issuer = (site as any)?.config?.title || 'Wiki'
 
     const secret = generateTotpSecret()
-    user.auth = (user.auth ?? {}) as Record<string, any>
-    user.auth[strategyId] = {
-      ...user.auth[strategyId],
-      tfaSecret: secret,
-      tfaIsActive: false,
-      // -> Steps used up against the old secret say nothing about the new one
-      tfaLastStep: null
+    const isUpdated = await this.updateCredentials(user.id, ({ auth }) => {
+      if (!auth[strategyId]) {
+        throw new Error('ERR_INVALID_STRATEGY')
+      }
+      if (auth[strategyId].tfaIsActive && auth[strategyId].tfaSecret) {
+        throw new Error('ERR_TFA_ALREADY_ACTIVE')
+      }
+      auth[strategyId] = {
+        ...auth[strategyId],
+        tfaSecret: secret,
+        tfaIsActive: false,
+        // -> Steps used up against the old secret say nothing about the new one
+        tfaLastStep: null
+      }
+      user.auth = auth
+    })
+    if (!isUpdated) {
+      throw new Error('ERR_INVALID_USER')
     }
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth: user.auth, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, user.id))
 
     return {
       secret,
@@ -1707,13 +1774,23 @@ class Users {
   /**
    * Mark a user's stored 2FA secret as active, i.e. required from now on. Called once the user has
    * proven it produces the codes this server expects.
+   *
+   * @param user The user row the code was checked against, whose `auth` is updated in place as well
+   * @throws `ERR_INVALID_USER`, or `ERR_TFA_INCORRECT_TOKEN` when the secret the code was for has been
+   *         replaced or cleared since
    */
   async enableTfa(user: any, strategyId: string): Promise<void> {
-    user.auth[strategyId] = { ...user.auth[strategyId], tfaIsActive: true }
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth: user.auth, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, user.id))
+    const isUpdated = await this.updateCredentials(user.id, ({ auth }) => {
+      const provenSecret = user.auth[strategyId]?.tfaSecret
+      if (!provenSecret || auth[strategyId]?.tfaSecret !== provenSecret) {
+        throw new Error('ERR_TFA_INCORRECT_TOKEN')
+      }
+      auth[strategyId] = { ...auth[strategyId], tfaIsActive: true }
+      user.auth = auth
+    })
+    if (!isUpdated) {
+      throw new Error('ERR_INVALID_USER')
+    }
     WIKI.models.flags.authDebug(`User ${user.id} <${user.email}> enabled 2FA`)
   }
 
@@ -1746,11 +1823,23 @@ class Users {
       throw new Error('ERR_TFA_ENFORCED')
     }
 
-    auth[strategyId] = { ...auth[strategyId], tfaIsActive: false, tfaSecret: '', tfaLastStep: null }
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, userId))
+    const isUpdated = await this.updateCredentials(userId, (current) => {
+      if (!current.auth[strategyId]?.tfaIsActive) {
+        throw new Error('ERR_TFA_NOT_ACTIVE')
+      }
+      if (current.auth[strategyId].tfaRequired) {
+        throw new Error('ERR_TFA_ENFORCED')
+      }
+      current.auth[strategyId] = {
+        ...current.auth[strategyId],
+        tfaIsActive: false,
+        tfaSecret: '',
+        tfaLastStep: null
+      }
+    })
+    if (!isUpdated) {
+      throw new Error('ERR_INVALID_USER')
+    }
     WIKI.models.flags.authDebug(`User ${userId} <${user.email}> disabled 2FA`)
   }
 
@@ -1764,8 +1853,7 @@ class Users {
    * code cannot both get through; the secret is part of the condition too, so a code checked against
    * a secret that a restarted setup has just replaced does not count.
    *
-   * `user.auth` is updated in place as well, because callers go on to save the whole blob
-   * (`enableTfa()`) and would otherwise write the step back out.
+   * `user.auth` is updated in place as well, for the callers that go on with the login it belongs to.
    *
    * @returns False for a wrong code and for one already used — the two are not told apart to the
    *          caller, who refuses both the same way
@@ -2291,8 +2379,8 @@ class Users {
       account at the provider this is, and it is what tells the profile page that this user signs in
       through this strategy.
     */
-    const auth = (user.auth ?? {}) as Record<string, any>
-    const link = { ...auth[strategy.id], id: profile.id, email }
+    const knownPicture = ((user.auth ?? {}) as Record<string, any>)[strategy.id]?.picture
+    const link: Record<string, any> = { id: profile.id, email }
 
     /*
       The avatar is stored only when this link has not already been given the same one. An avatar is a
@@ -2305,7 +2393,7 @@ class Users {
     const pictureRef = profile.pictureData
       ? `sha256:${createHash('sha256').update(profile.pictureData).digest('hex')}`
       : profile.picture
-    if (pictureRef && pictureRef !== link.picture) {
+    if (pictureRef && pictureRef !== knownPicture) {
       const stored = profile.pictureData
         ? await this.setAvatarFromBytes(user.id, profile.pictureData)
         : await this.setAvatarFromUrl(user.id, profile.picture!)
@@ -2315,9 +2403,6 @@ class Users {
         user.hasAvatar = true
       }
     }
-
-    auth[strategy.id] = link
-    user.auth = auth
 
     /*
       Profile fields the provider was mapped to fill in replace the person's own, every login — once an
@@ -2337,10 +2422,19 @@ class Users {
       )
     }
 
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, ...(metaChanged ? { meta: user.meta } : {}), updatedAt: sql`now()` })
-      .where(eq(usersTable.id, user.id))
+    // -> Only this strategy's own entry: the picture above may have taken seconds to fetch, and a
+    //    password or 2FA changed meanwhile has to stay changed
+    const isLinked = await this.updateCredentials(
+      user.id,
+      ({ auth }) => {
+        auth[strategy.id] = { ...auth[strategy.id], ...link }
+        user.auth = auth
+      },
+      metaChanged ? { meta: user.meta } : {}
+    )
+    if (!isLinked) {
+      throw new Error('ERR_LOGIN_FAILED')
+    }
 
     await this.applyProviderHandle(user, profile, strategy)
 
@@ -2392,18 +2486,23 @@ class Users {
     context: { ip?: string; siteId: string }
   ): Promise<NonNullable<Awaited<ReturnType<Users['getById']>>>> {
     const localStrategyId = WIKI.data.systemIds.localAuthId
-    const auth = { ...((user.auth ?? {}) as Record<string, any>) }
-    const hadLocalLogin = Boolean(auth[localStrategyId]?.password)
-    delete auth[localStrategyId]
-    const tfaDisabled = clearTfa(auth)
-    const passkeysRemoved = (((user.passkeys ?? {}) as Record<string, any>).authenticators ?? [])
-      .length
     const sessionsEnded = (await WIKI.models.sessions.getByUser(user.id)).length
 
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, passkeys: { authenticators: [] }, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, user.id))
+    let auth: Record<string, any> = {}
+    let hadLocalLogin = false
+    let tfaDisabled = false
+    let passkeysRemoved = 0
+    const isUpdated = await this.updateCredentials(user.id, (credentials) => {
+      auth = credentials.auth
+      hadLocalLogin = Boolean(auth[localStrategyId]?.password)
+      delete auth[localStrategyId]
+      tfaDisabled = clearTfa(auth)
+      passkeysRemoved = credentials.passkeys.length
+      credentials.passkeys = []
+    })
+    if (!isUpdated) {
+      throw new Error('ERR_LOGIN_FAILED')
+    }
     await this.revokeLoginTokens(user.id)
     await WIKI.models.sessions.clearSessionsFromUser(user.id)
     const patsRevoked = await WIKI.models.personalTokens.removeAllForUser(user.id)
@@ -2954,9 +3053,18 @@ class Users {
       if (!user.isActive) {
         throw new Error('ERR_INACTIVE_USER')
       }
-      user.auth[strategyId].password = await bcrypt.hash(newPassword, 12)
-      user.auth[strategyId].mustChangePwd = false
-      await WIKI.db.update(usersTable).set({ auth: user.auth }).where(eq(usersTable.id, user.id))
+      const password = await bcrypt.hash(newPassword, 12)
+      const isUpdated = await this.updateCredentials(user.id, ({ auth }) => {
+        // -> A password set since the token was read revokes it, as `revokeLoginTokens()` would have
+        if (!auth[strategyId] || auth[strategyId].password !== user.auth[strategyId]?.password) {
+          throw new Error('ERR_INVALID_VALIDATION_TOKEN')
+        }
+        auth[strategyId] = { ...auth[strategyId], password, mustChangePwd: false }
+        user.auth = auth
+      })
+      if (!isUpdated) {
+        throw new Error('ERR_INVALID_USER')
+      }
       // -> As for any other new password, except that the one being signed in here is kept
       await this.revokeLoginTokens(user.id)
       await WIKI.models.sessions.clearSessionsFromUser(user.id, req?.session?.sessionStoreId)
@@ -3427,15 +3535,21 @@ class Users {
     if (!auth[strategyId]?.password) {
       throw new Error('ERR_INVALID_STRATEGY')
     }
-    auth[strategyId] = {
-      ...auth[strategyId],
-      password: await bcrypt.hash(newPassword, 12),
-      mustChangePwd: false
+    const password = await bcrypt.hash(newPassword, 12)
+    const isUpdated = await this.updateCredentials(
+      user.id,
+      (current) => {
+        // -> A password set since the token was read revokes it, as `revokeLoginTokens()` would have
+        if (current.auth[strategyId]?.password !== auth[strategyId].password) {
+          throw new Error('ERR_INVALID_VALIDATION_TOKEN')
+        }
+        current.auth[strategyId] = { ...current.auth[strategyId], password, mustChangePwd: false }
+      },
+      { isVerified: true }
+    )
+    if (!isUpdated) {
+      throw new Error('ERR_INVALID_USER')
     }
-    await WIKI.db
-      .update(usersTable)
-      .set({ auth, isVerified: true, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, user.id))
     await this.revokeLoginTokens(user.id)
     await WIKI.models.sessions.clearSessionsFromUser(user.id)
     WIKI.models.flags.authDebug(`User ${user.id} <${user.email}> reset their password`)
@@ -3553,8 +3667,9 @@ class Users {
 
   /**
    * Revoke every outstanding sign-in token of a user (`LOGIN_TOKEN_KINDS`): called wherever a password
-   * is set, next to ending the user's sessions. A token issued before the change would otherwise
-   * outlive it by up to a day, and finish a login, or a password change, for whoever held it then.
+   * is set or a passkey removed, next to ending the user's sessions. A token issued before the change
+   * would otherwise outlive it by up to a day, and finish a login, or a password change, for whoever
+   * held it then.
    */
   async revokeLoginTokens(userId: string): Promise<void> {
     await WIKI.db

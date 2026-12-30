@@ -169,6 +169,13 @@ Conventions established during the conversion, worth following in new code:
 - **Errors** via `@fastify/sensible` helpers (`reply.notFound()`, `reply.badRequest()`,
   `reply.unauthorized()`, `reply.forbidden()`). The `setErrorHandler` in `index.ts` shapes `/_api/`
   failures into `{ ok, error, statusCode, message }` JSON.
+- **A user's `auth` and `passkeys` are changed through `users.updateCredentials()`**, never by reading
+  the user, editing the value and writing it back. Each column holds several credentials in one value,
+  so a stale copy written back restores a password that was just replaced or a passkey that was just
+  removed. It locks the row and hands over what is stored now; hash and verify before calling it, and
+  check again inside it whatever an earlier read decided. Removing or replacing a credential also ends
+  the user's other sessions (`sessions.clearSessionsFromUser`) and unfinished logins
+  (`users.revokeLoginTokens`).
 - **Schema changes**: edit `db/schema.ts`, then `npm run db-generate` and commit the generated
   migration. Never hand-edit an existing migration. **Always pass a name that says what the migration
   does** — `npm run db-generate -- --name=comment-handles`, kebab-case, one or two terms. The script

@@ -5,9 +5,7 @@ import {
   verifyRegistrationResponse
 } from '@simplewebauthn/server'
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
-import { eq, sql } from 'drizzle-orm'
 import { validate as uuidValidate } from 'uuid'
-import { users as usersTable } from '../db/schema.ts'
 import type {
   AuthenticationResponseJSON,
   PublicKeyCredentialCreationOptionsJSON,
@@ -20,7 +18,7 @@ import type { AfterLoginResult } from './users.ts'
  * One registered authenticator, as stored in the user's `passkeys` blob. Every binary value is held
  * base64url-encoded, since this lives in a JSONB column.
  */
-interface StoredPasskey {
+export interface StoredPasskey {
   /** The credential ID, which is also what the browser sends back to identify it. */
   id: string
   name: string
@@ -51,7 +49,7 @@ export interface PasskeyChallenge {
 }
 
 /** What a user's `passkeys` column holds: the credentials themselves, and nothing transient. */
-interface PasskeyStore {
+export interface PasskeyStore {
   authenticators?: StoredPasskey[]
 }
 
@@ -244,7 +242,6 @@ class Passkeys {
     if (!pending) {
       throw new Error('ERR_PASSKEY_NOT_SETUP')
     }
-    const store = (user.passkeys ?? {}) as PasskeyStore
     const trimmedName = (name ?? '').trim()
     if (trimmedName.length < 1 || trimmedName.length > 255) {
       throw new Error('ERR_PK_NAME_MISSING_OR_INVALID')
@@ -272,11 +269,6 @@ class Passkeys {
     }
 
     const { credential } = verification.registrationInfo
-    const authenticators = store.authenticators ?? []
-    if (authenticators.some((pk) => pk.id === credential.id)) {
-      throw new Error('ERR_PK_ALREADY_REGISTERED')
-    }
-
     const passkey: StoredPasskey = {
       id: credential.id,
       name: trimmedName,
@@ -288,7 +280,15 @@ class Passkeys {
       rpId: pending.rpId
     }
 
-    await this.saveStore(user.id, { authenticators: [...authenticators, passkey] })
+    const isStored = await WIKI.models.users.updateCredentials(user.id, ({ passkeys }) => {
+      if (passkeys.some((pk) => pk.id === passkey.id)) {
+        throw new Error('ERR_PK_ALREADY_REGISTERED')
+      }
+      passkeys.push(passkey)
+    })
+    if (!isStored) {
+      throw new Error('ERR_INVALID_USER')
+    }
 
     WIKI.models.flags.authDebug(
       `User ${user.id} <${user.email}> registered passkey "${trimmedName}" on ${pending.rpId}`
@@ -306,16 +306,34 @@ class Passkeys {
    * Forget a passkey. The credential itself lives on the user's device and has to be removed there
    * too, which is what the client says when this succeeds.
    *
-   * @returns False if the user has no such passkey
+   * Every other session the user holds is ended, as when they change their password: a passkey is
+   * removed because the device it lives on is lost or in somebody else's hands, and whoever has it may
+   * already be signed in with it.
+   *
+   * @param keepSessionId The session making the change, which stays signed in
+   * @returns False if the user has no such passkey, in which case no session is ended either
    */
-  async remove(userId: string, passkeyId: string): Promise<boolean> {
-    const store = await this.getStore(userId)
-    const authenticators = store.authenticators ?? []
-    const remaining = authenticators.filter((pk) => pk.id !== passkeyId)
-    if (remaining.length === authenticators.length) {
+  async remove({
+    userId,
+    passkeyId,
+    keepSessionId
+  }: {
+    userId: string
+    passkeyId: string
+    keepSessionId: string
+  }): Promise<boolean> {
+    const isRemoved = await WIKI.models.users.updateCredentials(userId, (credentials) => {
+      const remaining = credentials.passkeys.filter((pk) => pk.id !== passkeyId)
+      if (remaining.length === credentials.passkeys.length) {
+        return false
+      }
+      credentials.passkeys = remaining
+    })
+    if (!isRemoved) {
       return false
     }
-    await this.saveStore(userId, { ...store, authenticators: remaining })
+    await WIKI.models.users.revokeLoginTokens(userId)
+    await WIKI.models.sessions.clearSessionsFromUser(userId, keepSessionId)
     WIKI.models.flags.authDebug(`User ${userId} removed a passkey`)
     return true
   }
@@ -451,12 +469,26 @@ class Passkeys {
       throw new Error('ERR_LOGIN_FAILED')
     }
 
-    // -> The counter has to be stored for the replay check to mean anything next time
-    await this.saveStore(user.id, {
-      authenticators: (store.authenticators ?? []).map((pk) =>
-        pk.id === passkey.id ? { ...pk, counter: verification.authenticationInfo.newCounter } : pk
-      )
+    /*
+      The counter has to be stored for the replay check to mean anything next time. Both halves of
+      what was just verified are asked again of the passkey as it is stored now: it may have been
+      removed since it was read, which refuses the login, and another login may have moved its counter
+      on, which the check above did not see. An authenticator that keeps no counter always reports 0.
+    */
+    const { newCounter } = verification.authenticationInfo
+    const isCurrent = await WIKI.models.users.updateCredentials(user.id, ({ passkeys }) => {
+      const stored = passkeys.find((pk) => pk.id === passkey.id)
+      if (!stored || ((newCounter > 0 || stored.counter > 0) && newCounter <= stored.counter)) {
+        return false
+      }
+      stored.counter = newCounter
     })
+    if (!isCurrent) {
+      WIKI.models.flags.authDebug(
+        `Passkey login rejected: credential ${passkey.id} of user ${userId} was removed or used again while it was being verified`
+      )
+      throw new Error('ERR_LOGIN_FAILED')
+    }
 
     // -> Checks the password strategy would have made, which a passkey login would otherwise skip
     if (!user.isActive) {
@@ -487,16 +519,6 @@ class Passkeys {
   async getStore(userId: string): Promise<PasskeyStore> {
     const user = await WIKI.models.users.getById(userId)
     return (user?.passkeys ?? {}) as PasskeyStore
-  }
-
-  /**
-   * Replace a user's stored passkey blob.
-   */
-  async saveStore(userId: string, store: PasskeyStore): Promise<void> {
-    await WIKI.db
-      .update(usersTable)
-      .set({ passkeys: { authenticators: store.authenticators ?? [] }, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, userId))
   }
 }
 
