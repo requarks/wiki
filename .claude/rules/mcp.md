@@ -32,6 +32,8 @@ The wiki as a Model Context Protocol server at `/_mcp`, so that an AI assistant 
 - **`/_mcp` never reads the session cookie.** Tools ask their access questions of `McpContext`
   (`mcp/context.ts`), built from the token alone — not through `mayOnPage(req, …)` and friends in
   `api/pages.ts`, which fall back on the session when there is no key. A new tool asks the context.
+- **An `Origin` has to name a hostname a site is configured with**, not only match the request's own
+  host: under DNS rebinding a page sends its own hostname as both. The catch-all `*` never counts.
 - **A tool declares `group`, `category` and `readOnly`**, and the registry (`mcp/tools/index.ts`)
   refuses to load one without a valid category or group. `readOnly` is both the scope level and the
   `readOnlyHint`. `tools/list` and `tools/call` share one `mayCall`, so a tool is never listed that

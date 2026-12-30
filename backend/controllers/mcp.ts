@@ -93,9 +93,13 @@ async function routes(app: FastifyInstance) {
       Required by the MCP specification against DNS rebinding: a page on another origin that has
       resolved its own hostname to this server must not be able to drive it from a browser. A request
       with no Origin at all is not a browser's, and is what every MCP client sends.
+
+      Matching the request's own host is not enough: a rebound page sends its hostname as both. So the
+      hostname has to be one a site is configured with as well, and never one that only the catch-all
+      `*` answers to -- on a wiki with nothing but a catch-all site, every Origin is refused.
     */
     const origin = req.headers.origin
-    if (origin && origin !== originOf(req)) {
+    if (origin && (origin !== originOf(req) || !Object.hasOwn(WIKI.sitesMappings, req.hostname))) {
       return refuse(reply, 403, 'Requests from another origin are refused.')
     }
 

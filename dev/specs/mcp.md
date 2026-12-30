@@ -994,7 +994,9 @@ The rest:
 - **Bearer only, never the session cookie.** `/_mcp` ignores cookies, which also removes CSRF from
   the picture.
 - **Origin validation** is required by the MCP spec against DNS rebinding: a request carrying an
-  `Origin` that is not the site's is refused. CORS is added for the MCP headers only if browser-based
+  `Origin` that is not the site's is refused, and so is one whose hostname no site is configured with,
+  since a rebound page sends its own hostname as both `Host` and `Origin`. A wiki with only a catch-all
+  `*` site therefore refuses every `Origin`. CORS is added for the MCP headers only if browser-based
   clients are to be supported.
 - **Anonymous access** is the `mcp.allowAnonymous` setting ([§4.4](#44-one-new-global-permission)),
   which suits a public documentation site: no token, the guests group's page rules, read tools only.
