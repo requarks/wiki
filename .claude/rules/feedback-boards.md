@@ -30,7 +30,9 @@ frontend `PageFeedback.vue` (the listing), `PageFeedbackIdea.vue` (an idea's hea
   recycle bin holds a page deleted from at or under. `ruleRefFor` would otherwise void every rule
   already written for those pages, for every account, on nothing but `write:pages` at the board's
   own path. Ideas come after the board; an existing page is moved in, which asks `manage:pages` at
-  the page.
+  the page. A board arriving INSIDE a folder that is renamed or moved never reaches
+  `guardBoardFolder`, so `tree.renameFolder` and `tree.moveFolder` ask `guardBoardsInFolder` for the
+  recycle bin half of it.
 - **Access is the board's, all or nothing** — see [Permissions](../../CLAUDE.md#permissions). `feedback.ruleRefFor`
   reads an in-memory list of every board (`reloadBoards`), which is why it costs `checkAccess` no
   query. Anything that creates, moves, retags or deletes a board's front page has to reload it:

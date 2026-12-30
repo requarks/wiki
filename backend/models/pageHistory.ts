@@ -564,7 +564,9 @@ class PageHistory {
    * Asked of a feedback board about to arrive at the path: a page in the bin has its page rules
    * resolved where it was (`delete:pages` there opens it), which under a board is the board.
    * Matched as `listDeleted` matches — the newest version per page, across every locale, then
-   * filtered — and the prefix compared literally rather than with `LIKE`, where `_` is a wildcard.
+   * filtered — and the prefix compared literally rather than with `LIKE`, where `_` is a wildcard. By
+   * `starts_with` rather than a `left()` of the prefix's length, which Postgres counts in characters
+   * and `.length` in UTF-16 code units: a path with a character outside the BMP would never match.
    *
    * @param path Slash-separated path, without leading or trailing slashes
    */
@@ -594,7 +596,6 @@ class PageHistory {
       )
       .as('latest')
 
-    const prefix = `${path}/`
     const rows = await WIKI.db
       .select({ action: latest.action })
       .from(latest)
@@ -602,7 +603,7 @@ class PageHistory {
         and(
           eq(latest.action, 'deleted'),
           eq(latest.locale, locale),
-          sql`(${latest.path} = ${path} OR left(${latest.path}, ${prefix.length}) = ${prefix})`
+          sql`(${latest.path} = ${path} OR starts_with(${latest.path}, ${`${path}/`}))`
         )
       )
       .limit(1)

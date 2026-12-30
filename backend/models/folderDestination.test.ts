@@ -43,7 +43,10 @@ describe('a destination is written as it was checked', () => {
     ;(globalThis as any).WIKI = {
       db: { select: () => rows },
       logger: { debug() {} },
-      models: { tree, feedback: { refuseNonIdea() {}, refuseAsBoardFolder() {} } }
+      models: {
+        tree,
+        feedback: { refuseNonIdea() {}, refuseAsBoardFolder() {}, async guardBoardsInFolder() {} }
+      }
     }
     mock.method(tree, 'getFolderById', async () => row as any)
     mock.method(tree, 'getById', async () => ({ ...row, type: 'asset' }) as any)
@@ -70,7 +73,10 @@ describe('a destination is written as it was checked', () => {
       const getFolder = mock.method(tree, 'getFolder', async () => {
         throw new Refused()
       })
-      await assert.rejects(tree.moveFolder({ folderId: ID, folderPath }), Refused)
+      await assert.rejects(
+        tree.moveFolder({ folderId: ID, folderPath, adoptPages: false }),
+        Refused
+      )
       assert.equal((getFolder.mock.calls[0].arguments as any)[0].path, folderPath)
     })
 

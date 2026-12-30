@@ -1548,13 +1548,16 @@ class Tree {
     folderId,
     pathName,
     title,
-    actorId
+    actorId,
+    adoptPages
   }: {
     folderId: string
     pathName: string
     title: string
     /** Who is renaming it, for a target that records who moved a file. */
     actorId?: string
+    /** Whether they hold `manage:system` — see `feedback.guardBoardsInFolder`. */
+    adoptPages: boolean
   }): Promise<TreeRow> {
     const folder = await this.getFolderById(folderId)
     if (!folder) {
@@ -1592,9 +1595,13 @@ class Tree {
 
     // -> Only now: a change of title alone moves nothing, and is allowed over a locked page
     await this.assertNoLockedPages(folder)
-    await this.assertPagePathsFit(
-      folder,
-      [decodeTreePath(folder.folderPath), name].filter(Boolean).join('/')
+    const destinationPath = [decodeTreePath(folder.folderPath), name].filter(Boolean).join('/')
+    await this.assertPagePathsFit(folder, destinationPath)
+    await WIKI.models.feedback.guardBoardsInFolder(
+      folder.siteId,
+      { locale: folder.locale, path: decodeTreePath(childPathOf(folder)) },
+      { locale: folder.locale, path: destinationPath },
+      { adoptPages }
     )
 
     // -> As on the way in: a page may share the name, an asset may not
@@ -2068,13 +2075,16 @@ class Tree {
     folderId,
     folderPath,
     locale,
-    actorId
+    actorId,
+    adoptPages
   }: {
     folderId: string
     folderPath: string
     locale?: string
     /** Who is moving it, for a target that records who moved a file. */
     actorId?: string
+    /** Whether they hold `manage:system` — see `feedback.guardBoardsInFolder`. */
+    adoptPages: boolean
   }): Promise<TreeRow> {
     const folder = await this.getFolderById(folderId)
     if (!folder) {
@@ -2106,16 +2116,19 @@ class Tree {
       kind: 'folder',
       parentPath: requested
     })
-    WIKI.models.feedback.refuseAsBoardFolder(
-      siteId,
-      destinationLocale,
-      [requested, folder.fileName].filter(Boolean).join('/')
-    )
+    const destinationPath = [requested, folder.fileName].filter(Boolean).join('/')
+    WIKI.models.feedback.refuseAsBoardFolder(siteId, destinationLocale, destinationPath)
 
     // -> Before the destination is resolved as well, which may create folders on the way
     await this.assertNoLockedPages(folder)
     // -> Before the destination's folders are created below, which a refusal would leave behind
-    await this.assertPagePathsFit(folder, [requested, folder.fileName].filter(Boolean).join('/'))
+    await this.assertPagePathsFit(folder, destinationPath)
+    await WIKI.models.feedback.guardBoardsInFolder(
+      siteId,
+      { locale: folder.locale, path: ownPath },
+      { locale: destinationLocale, path: destinationPath },
+      { adoptPages }
+    )
 
     const parent = requested
       ? await this.getFolder({

@@ -495,6 +495,53 @@ class Feedback {
   }
 
   /**
+   * Refuse to rename or move a folder when a board anywhere under it would arrive where the recycle
+   * bin holds a page that was at or under the board's new path — the half of `guardBoardFolder` a
+   * board arriving with its folder can still run into, for the same reason. The other half cannot
+   * happen: the destination has no folder of that name, so nothing live is under it.
+   *
+   * Read from the database rather than from the in-memory list, which on another instance may not
+   * have heard yet of a board created a moment ago.
+   *
+   * A folder copied asks nothing here, since each of its pages goes through `pages.createPage`.
+   *
+   * @param from Where the folder is, as a slash-separated path ending in its own name
+   * @param to Where it would be, likewise
+   * @param adoptPages As for `guardBoardFolder`: whether whoever is moving it holds `manage:system`
+   * @throws `feedbackIdeasOnly`
+   */
+  async guardBoardsInFolder(
+    siteId: string,
+    from: { locale: string; path: string },
+    to: { locale: string; path: string },
+    { adoptPages }: { adoptPages: boolean }
+  ): Promise<void> {
+    if (adoptPages || (from.locale === to.locale && from.path === to.path)) {
+      return
+    }
+    const boards = await WIKI.db
+      .select({ path: pagesTable.path })
+      .from(pagesTable)
+      .where(
+        and(
+          eq(pagesTable.siteId, siteId),
+          eq(pagesTable.locale, from.locale),
+          eq(pagesTable.editor, FEEDBACK_EDITOR),
+          sql`starts_with(${pagesTable.path}, ${`${from.path}/`})`
+        )
+      )
+    for (const board of boards) {
+      const path = `${to.path}${board.path.slice(from.path.length)}`
+      if (await WIKI.models.pageHistory.hasDeletedAtOrUnder(siteId, to.locale, path)) {
+        throw new CustomError(
+          'feedbackIdeasOnly',
+          `This folder holds a feedback board that would be placed at /${path}, and the recycle bin holds pages deleted from there.`
+        )
+      }
+    }
+  }
+
+  /**
    * Whether somebody may edit or withdraw an idea through the submission form: they created it, it is
    * still open, and they hold `write:feedback` (asked at the board, like everything in it). Once a
    * maintainer has moved an idea on, its wording is what they answered, and it is no longer only its

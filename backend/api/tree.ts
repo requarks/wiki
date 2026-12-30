@@ -875,7 +875,8 @@ async function routes(app: FastifyInstance) {
         folderId: req.params.folderId,
         pathName: req.body.pathName,
         title: req.body.title,
-        actorId: requestUserId(req) ?? undefined
+        actorId: requestUserId(req) ?? undefined,
+        adoptPages: WIKI.models.groups.holdsSystemPermission(req)
       })
       await audit(req, 'page', 'updateFolder', {
         folderId: req.params.folderId,
@@ -999,7 +1000,8 @@ async function routes(app: FastifyInstance) {
         folderId: req.params.folderId,
         folderPath: destination,
         locale: destinationLocale,
-        actorId: requestUserId(req) ?? undefined
+        actorId: requestUserId(req) ?? undefined,
+        adoptPages: WIKI.models.groups.holdsSystemPermission(req)
       })
       // -> One entry for a move that took a whole branch with it. The pages underneath moved rather
       //    than changed, so they have no history versions of their own to point at.

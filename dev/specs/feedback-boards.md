@@ -173,6 +173,9 @@ ever being listed by it. The models refuse it wherever something is put somewher
   it, which asks `manage:pages` at the page itself. An actor holding `manage:system` is above every
   rule and may still bring a board over ordinary pages (a sub-folder, a file or a bodyless page
   remains refused) — which is how a board deleted with its ideas left behind is restored.
+- **`feedback.guardBoardsInFolder`**, for a folder renamed or moved with a board somewhere under it:
+  the same recycle bin check, asked at the path each of those boards would have. Nothing live can be
+  there, since the destination has no folder of that name.
 
 Anything placed under a board before this rule existed is left where it is: it is still under the
 board's access and still not listed, and moving or deleting it is allowed.
