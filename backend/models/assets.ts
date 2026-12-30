@@ -10,7 +10,6 @@ import {
   encodeTreePath,
   internalDataPath,
   MAX_PATH_SEGMENT_BYTES,
-  normalizeFolderPath,
   splitLocalePath
 } from '../helpers/common.ts'
 import {
@@ -1962,7 +1961,8 @@ class Assets {
    *
    * @param fileName What to call it, sanitized. Keeps its current name when absent.
    * @param folderPath Which folder to put it in, from the site root, empty for the root itself.
-   *                   Created if it does not exist. Stays where it is when absent.
+   *                   Created if it does not exist. Stays where it is when absent. Already as the tree
+   *                   files it (`tree.folderPathAsFiled`), and written exactly as given.
    * @param locale Which locale's tree to put it in. Stays in its own when absent.
    * @returns The updated metadata, or null if there is no such asset on this site
    */
@@ -1985,8 +1985,9 @@ class Assets {
     if (!fileExt) {
       throw new CustomError('assetInvalidFileName', 'The file name must keep a file extension.')
     }
-    const destination =
-      folderPath === undefined ? asset.folderPath : normalizeFolderPath(folderPath)
+    // -> Taken as given: this is the path the caller's permission check was asked of, and normalizing it
+    //    again here could write somewhere that check never saw
+    const destination = folderPath === undefined ? asset.folderPath : folderPath
     const destinationLocale = locale || entry.locale
     const isRenamed = safeName !== asset.fileName
     // -> One question rather than two: a file in another locale's tree is somewhere else as surely as
@@ -2053,10 +2054,20 @@ class Assets {
           409
         )
       }
+      // -> Resolved, and created, while the entry is still in place: a path no folder can be created at
+      //    is refused here, and refused any later would leave the file with no entry at all
+      const folder = destination
+        ? await WIKI.models.tree.getFolder({
+            path: destination,
+            locale: destinationLocale,
+            siteId,
+            createIfMissing: true
+          })
+        : null
       await WIKI.models.tree.deleteEntry(id)
       const moved = await WIKI.models.tree.addAsset({
         id,
-        parentPath: destination,
+        parentId: folder?.id,
         fileName: safeName,
         title: safeName,
         locale: destinationLocale,

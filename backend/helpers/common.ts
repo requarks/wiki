@@ -586,13 +586,17 @@ export function pagePathToWrite(input: string, current?: string): string {
  * called `etc` and never for somewhere outside the site. Which is what makes this safe to hand a path
  * that came from a request.
  *
+ * Each segment is trimmed BEFORE it is judged, so that ` . ` is dropped as `.` is and a blank one as an
+ * empty one is. Judged as given, they survived here only to become `.` or nothing in whatever read the
+ * path next. It also makes the result settled: normalizing it again changes nothing.
+ *
  * Case is left alone: `encodeTreePath` lowercases on the way into the database, so the lookup does not
  * care, and the tree is what decides what a new folder ends up called.
  */
 export function normalizeFolderPath(input?: string | null): string {
   return (input ?? '')
-    .trim()
     .split('/')
+    .map((segment) => segment.trim())
     .filter((segment) => segment && segment !== '.' && segment !== '..')
     .join('/')
 }

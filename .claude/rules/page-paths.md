@@ -48,7 +48,9 @@ concatenated into a link or a file path without escaping.
   route normalizes first — `pagePathToWrite` for a page (the model's own normalizer), the tree's own
   resolution for a folder (`tree.folderPathAsFiled`, or the lowercased spelling `createFolder` gives a
   parent), `sanitizeFileName` / `renamedFileName` for an asset's name — checks that, and passes that
-  same value to the model. The same goes for a
+  same value to the model, which writes it as given: a model normalizing it a second time writes
+  somewhere the check never saw (`docs/-./private` is filed as `docs/./private`, which a second
+  `normalizeFolderPath` turns into `docs/private`). The same goes for a
   locale the model would default. Rule paths are stored in page-path spelling for the same reason
   (`normalizeRulePath` in `helpers/pageRules.ts`, on every group save).
 - **A file's address names its locale too, unless that is the primary one**: `/_files/ja/docs/a.png`,

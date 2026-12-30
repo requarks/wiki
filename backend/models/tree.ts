@@ -14,7 +14,6 @@ import {
   isValidPathSegment,
   MAX_PAGE_PATH_LENGTH,
   MAX_PATH_SEGMENT_BYTES,
-  normalizeFolderPath,
   normalizeNewPagePath,
   normalizePagePath,
   pathLength,
@@ -1812,6 +1811,7 @@ class Tree {
    * Folder colours ARE carried across, since they are how somebody has arranged their tree.
    *
    * @param folderPath Slash-separated path of the folder to copy into, empty for the site root.
+   *                   Already in its stored spelling, and written exactly as given.
    * @param pathName What to call the copy. The name it collides on, and the one that must be free.
    * @param title The copy's title.
    * @param locale The locale to copy into. The source's own when absent.
@@ -1838,7 +1838,9 @@ class Tree {
     }
     const siteId = source.siteId
     const destinationLocale = locale || source.locale
-    const requested = normalizeFolderPath(folderPath)
+    // -> Taken as given: this is the path the caller's permission check was asked of, and normalizing it
+    //    again here could write somewhere that check never saw
+    const requested = folderPath
     const sourcePath = childPathOf(source)
     const ownPath = decodeTreePath(sourcePath)
 
@@ -2058,7 +2060,8 @@ class Tree {
    * folder itself fits, every descendant does.
    *
    * @param folderPath Slash-separated path of the folder to move into, empty for the site root.
-   *                   Created if it does not exist.
+   *                   Created if it does not exist. Already as the tree files it
+   *                   (`folderPathAsFiled`), and written exactly as given.
    * @param locale The locale to move it to. Stays in its own when absent.
    */
   async moveFolder({
@@ -2081,7 +2084,9 @@ class Tree {
     const destinationLocale = locale || folder.locale
     const oldParentPath = folder.folderPath ?? ''
     const oldPath = childPathOf(folder)
-    const requested = normalizeFolderPath(folderPath)
+    // -> Taken as given: this is the path the caller's permission check was asked of, and normalizing it
+    //    again here could write somewhere that check never saw
+    const requested = folderPath
     const ownPath = decodeTreePath(oldPath)
 
     // -> Decided on the paths, before the destination is resolved: resolving it would create it, and
