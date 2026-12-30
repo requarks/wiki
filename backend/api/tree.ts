@@ -402,7 +402,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get the page graph',
         description:
-          'Every page of one locale the caller may read, the folders they sit in, and the links between them — what the Visualize Pages tool draws.\n\nA page that is not live — a draft, or a scheduled page outside its publishing window — is included only for a signed-in caller who may also edit it (`write:pages` or `manage:pages`), and is marked with `isPublished: false`. A link is included only when the caller may see both of its ends. Links reaching a page in another locale bring that page along, so the far end can be named. A password-protected page is drawn with no link leaving it until this session has unlocked it (`POST …/unlock`), unless the caller may edit it.',
+          'Every page of one locale the caller may read, the folders they sit in, and the links between them — what the Visualize Pages tool draws.\n\nA page that is not live — a draft, or a scheduled page outside its publishing window — is included only for a signed-in caller who may also edit it (`write:pages` or `manage:pages`), and is marked with `isPublished: false`. A link is included only when the caller may see both of its ends. Links reaching a page in another locale bring that page along, so the far end can be named. A password-protected page is drawn with no link leaving it until this session has unlocked it (`POST …/unlock`), unless the caller may edit it. A folder the caller may not read is left out of `folders`, even when a page in it is drawn.',
         tags: ['Tree'],
         params: siteIdParam,
         querystring: {
@@ -422,13 +422,14 @@ async function routes(app: FastifyInstance) {
     },
     async (req) => {
       const siteId = req.params.siteId
+      const locale = req.query.locale || defaultLocale(siteId)
       const actor = WIKI.models.groups.actorForRequest(req)
       // -> A page that is not live belongs to the people working on it, and an API key is answered as
       //    the public is -- the same line the page route draws
       const unpublished = unpublishedFor(req)
       return WIKI.models.pageGraph.graphFor({
         siteId,
-        locale: req.query.locale || defaultLocale(siteId),
+        locale,
         visibility: (page) => {
           const ref = { siteId, path: page.path, locale: page.locale, tags: page.tags }
           if (!WIKI.models.groups.checkAccess(actor, 'read:pages', ref)) {
@@ -448,7 +449,8 @@ async function routes(app: FastifyInstance) {
             path: page.path,
             locale: page.locale,
             tags: page.tags
-          })
+          }),
+        folderVisible: (path) => mayOnFolder(req, 'read:pages', path, locale)
       })
     }
   )

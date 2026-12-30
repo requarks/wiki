@@ -275,7 +275,7 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       folders: {
         type: 'array',
         description:
-          'The folders holding at least one of the pages, in the locale asked for. A path segment with no folder of its own is absent, and is named after the segment.',
+          'The folders holding at least one of the pages, in the locale asked for. A path segment with no folder of its own is absent, and is named after the segment; so is one whose folder the requester may not read.',
         items: {
           type: 'object',
           properties: {

@@ -133,17 +133,21 @@ class PageGraphModel {
    *                   asked only of such a page that is drawn. One it refuses is still drawn — a
    *                   password does not hide a page — but with no link leaving it: what it links to
    *                   comes out of its body and its relations, which is what the password withholds.
+   * @param folderVisible Whether the requester may be told about the folder at a path of this locale,
+   *                      asked of the folders above the drawn pages. See `foldersAbove`.
    */
   async graphFor({
     siteId,
     locale,
     visibility,
-    unlocked
+    unlocked,
+    folderVisible
   }: {
     siteId: string
     locale: string
     visibility: (page: GraphPageRef) => GraphVisibility
     unlocked: (page: GraphPageRef) => boolean
+    folderVisible: (path: string) => boolean
   }): Promise<PageGraph> {
     let truncated = false
 
@@ -365,7 +369,7 @@ class PageGraphModel {
     return {
       locale,
       pages,
-      folders: await this.foldersAbove(siteId, locale, pages),
+      folders: await this.foldersAbove(siteId, locale, pages, folderVisible),
       links: [...edges.values()],
       truncated
     }
@@ -378,11 +382,16 @@ class PageGraphModel {
    * in the graph at all — the file manager's own tree cannot afford that question, but here every page
    * has already been decided. A path with no folder row above a page (a page created at a deep path
    * before its folders existed) still gets drawn by the client, named after its segment.
+   *
+   * A folder the reader may not see is left out the same way, though a page in it is drawn: a rule can
+   * open one page of a branch it closes. That page's own path already names the segment, but the
+   * folder's title and colour are the folder's, and are what a rule hiding it hides.
    */
   private async foldersAbove(
     siteId: string,
     locale: string,
-    pages: GraphPage[]
+    pages: GraphPage[],
+    folderVisible: (path: string) => boolean
   ): Promise<GraphFolder[]> {
     const wanted = new Set<string>()
     for (const page of pages) {
@@ -418,7 +427,7 @@ class PageGraphModel {
     for (const row of rows) {
       const parent = decodeTreePath(row.folderPath)
       const path = parent ? `${parent}/${row.fileName}` : row.fileName
-      if (!wanted.has(path)) {
+      if (!wanted.has(path) || !folderVisible(path)) {
         continue
       }
       const hue = (row.meta as { hue?: number } | null)?.hue

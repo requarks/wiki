@@ -79,11 +79,13 @@ on the left, the selected tool on the right.
   the page's own render already carries, so the answer tells nobody anything their render does not.
 - **Visualize Pages** (`ToolPageGraph.vue`) is `GET /sites/:siteId/tree/graph`
   (`pageGraph.graphFor`): every page of a locale the caller holds `read:pages` on, drafts only where
-  they may also edit, and a link only when both ends are visible. So it is open to everyone, guests
-  included, with no `available` gate — the server's answer is the reader's own view of the wiki. The
-  drawing is `src/graph/` (d3), imported by the tool and nothing else, so d3 is fetched by whoever
-  opens it. It used to be a view of the File Manager, which a guest cannot open. The layout last
-  picked is remembered per browser under `tools.pageGraph.view`.
+  they may also edit, a link only when both ends are visible, and a folder's title and colour only
+  where they hold `read:pages` on the folder's own path (the client names it after its segment
+  otherwise). So it is open to everyone, guests included, with no `available` gate — the server's
+  answer is the reader's own view of the wiki. The drawing is `src/graph/` (d3), imported by the
+  tool and nothing else, so d3 is fetched by whoever opens it. It used to be a view of the File
+  Manager, which a guest cannot open. The layout last picked is remembered per browser under
+  `tools.pageGraph.view`.
 - **Libraries match the backend's where both sides do the same thing**: `bcryptjs` and `cron-parser`
   are the versions the server uses, so a hash or a schedule worked out here agrees with the wiki's.
   The QR code generator uses `uqr`, pinned to the version the QR code block (`blocks/`) uses -- not
