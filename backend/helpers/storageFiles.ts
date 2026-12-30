@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { trimEnd } from 'es-toolkit/string'
 import { dump as dumpYaml, load as loadYaml } from 'js-yaml'
 import { pageEditorForExtension, pageFileExtension } from '../models/pages.ts'
 import type { StoragePageContent, StoragePageRef, StorageTarget } from '../models/storage.ts'
@@ -33,14 +34,14 @@ const MARKDOWN_EXTENSION = 'md'
 /** The extension an AsciiDoc page is filed under. */
 const ASCIIDOC_EXTENSION = 'adoc'
 
-/** An ATX H1 on the first line, without the optional closing run of `#`. */
-const LEADING_ATX_H1 = /^#[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/
+/** An ATX H1 on the first line, with its closing run of `#` still on it: see `withoutClosingHashes`. */
+const LEADING_ATX_H1 = /^#(?=[ \t])(.*)(?:\r?\n|$)/
 
 /** A setext H1 on the first two lines: the text, then a line of `=`. */
 const LEADING_SETEXT_H1 = /^([^\r\n]+)\r?\n=+[ \t]*(?:\r?\n|$)/
 
 /** An AsciiDoc document title on the first line: one `=`, where a section has two or more. */
-const LEADING_ASCIIDOC_TITLE = /^=[ \t]+(.*?)[ \t]*(?:\r?\n|$)/
+const LEADING_ASCIIDOC_TITLE = /^=(?=[ \t])(.*)(?:\r?\n|$)/
 
 /** An AsciiDoc attribute entry, `:toc:` or `:imagesdir: images` or `:sectnums!:`. */
 const ASCIIDOC_ATTRIBUTE_ENTRY = /^:!?\w[\w-]*!?:/
@@ -358,6 +359,19 @@ function pageMeta(page: StoragePageContent): Record<string, any> {
 }
 
 /**
+ * An ATX heading's text without the run of `#` that may close it, which only counts as one after a
+ * space: `Title ##` is `Title`, `C#` is itself, and so is a heading of nothing but `#`.
+ *
+ * Trimmed from the end rather than matched along with the heading, where the spaces before the run
+ * and after it make a pattern that rescans a long run of spaces from each of them.
+ */
+function withoutClosingHashes(heading: string): string {
+  const text = heading.trim()
+  const open = trimEnd(text, '#')
+  return open !== text && /[ \t]$/.test(open) ? open.trimEnd() : text
+}
+
+/**
  * Take the H1 a body opens with off it, as the site's `stripLeadingH1` setting asks.
  *
  * Only the very first block counts, and only a non-empty one: a heading further down is a section of
@@ -377,16 +391,19 @@ function pageMeta(page: StoragePageContent): Record<string, any> {
  */
 function takeLeadingH1(content: string, ext: string): { title: string; content: string } | null {
   let match: RegExpExecArray | null = null
+  let title: string | undefined
   if (ext === MARKDOWN_EXTENSION) {
-    match = LEADING_ATX_H1.exec(content) ?? LEADING_SETEXT_H1.exec(content)
+    const atx = LEADING_ATX_H1.exec(content)
+    match = atx ?? LEADING_SETEXT_H1.exec(content)
+    title = atx ? withoutClosingHashes(atx[1]) : match?.[1].trim()
   } else if (ext === ASCIIDOC_EXTENSION) {
     match = LEADING_ASCIIDOC_TITLE.exec(content)
+    title = match?.[1].trim()
     const nextLine = match ? content.slice(match[0].length).split(/\r?\n/, 1)[0] : ''
     if (nextLine.trim() && !ASCIIDOC_ATTRIBUTE_ENTRY.test(nextLine)) {
       return null
     }
   }
-  const title = match?.[1].trim()
   if (!match || !title) {
     return null
   }

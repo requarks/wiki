@@ -833,13 +833,13 @@ class Converter {
    */
   protect(text: string): string {
     const source = text
-      // -> The Translate extension's unit markers, and the space after one, which it strips as well
-      .replace(/<!--T:[^>]*?-->[ \t]?/g, '')
-      .replace(/<translate\b[^>]*>[ \t]*/gi, '')
+      // -> The Translate extension's unit markers, and the space after one, which it strips as well.
+      //    None of these tags is read past the next `<`, so that one left open costs only itself
+      .replace(/<!--T:[^<>]*-->[ \t]?/g, '')
+      .replace(/<translate\b[^<>]*>[ \t]*/gi, '')
       .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
       .replace(/<includeonly>[\s\S]*?(?:<\/includeonly>|$)/gi, '')
-      .replace(/<\/?(?:noinclude|onlyinclude|translate)\b[^>]*>/gi, '')
-      .replace(/<tvar\b[^>]*>([\s\S]*?)<\/tvar>/gi, '$1')
+      .replace(/<\/?(?:noinclude|onlyinclude|translate|tvar)\b[^<>]*>/gi, '')
     return source.replace(
       EXTENSION_TAGS,
       (match, rawName: string, rawAttrs: string | undefined, body: string | undefined) => {

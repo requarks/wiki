@@ -1040,7 +1040,9 @@ export function replyWithFile(reply: FastifyReply, filePath: string): FastifyRep
 export function markdownToPlainText(markdown: string): string {
   return (
     markdown
-      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      // -> Neither part may hold the bracket it opens with, but for one balanced pair in the
+      //    destination: a run of unclosed `[` or `[](` would otherwise be rescanned from each of them
+      .replace(/!?\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
       .replace(/[`*_~>#|]/g, '')
       // -> `[ \t]` rather than `\s` at the start of a line, which would reach back over the blank line
       //    before a list and run it into the paragraph above

@@ -1,3 +1,4 @@
+import { trimEnd } from 'es-toolkit/string'
 import { pathSegmentFromTitle } from './common.ts'
 import { slugifyHeading } from '../models/rendering.ts'
 
@@ -222,8 +223,23 @@ const URL_PATTERN = /\b(?:https?|ftps?|file|news|irc):\/\/[^\s<>"'[\]{}|\\^`]+/g
 
 const LIST_LINE = /^[ \t]*([*1]+)(\.?)[ \t]+(.*)$/s
 const DEFINITION_LINE = /^[ \t]*([;:]+)[ \t]+(.*)$/s
-const HEADING_LINE = /^[ \t]*(={1,6})(?!=)[ \t]*(.+?)[ \t]*=*[ \t]*$/s
+const HEADING_LINE = /^[ \t]*(={1,6})(?!=)(.+)$/s
 const TABLE_LINE = /^[ \t]*(?:\||!=|!!)/
+
+/**
+ * A heading line's level and text, without the closing run of `=`, or null for any other line.
+ *
+ * The end is trimmed here rather than matched: optional spaces, `=` and spaces again after a lazy
+ * group is a pattern that retries every split of a long run of spaces.
+ */
+function headingOf(line: string): { level: number; text: string } | null {
+  const match = HEADING_LINE.exec(line)
+  if (!match) {
+    return null
+  }
+  const text = trimEnd(match[2].trimEnd(), '=').trim()
+  return { level: match[1].length, text }
+}
 
 function escapeHtml(text: string): string {
   return text
@@ -529,9 +545,9 @@ class Converter {
     this.#name = parts.at(-1) ?? 'WebHome'
     // -> Read ahead: a link to a section is as often above the heading as below it
     for (const line of source.split('\n')) {
-      const heading = HEADING_LINE.exec(line)
+      const heading = headingOf(line)
       if (heading) {
-        const plain = plainHeading(heading[2])
+        const plain = plainHeading(heading.text)
         if (plain && !this.#anchors.has(xwikiAnchor(plain))) {
           this.#anchors.set(xwikiAnchor(plain), slugifyHeading(plain))
         }
@@ -836,11 +852,11 @@ class Converter {
         i++
         continue
       }
-      const heading = HEADING_LINE.exec(line)
+      const heading = headingOf(line)
       if (heading) {
         flush()
-        const level = heading[1].length
-        const html = this.#inline(heading[2].trim())
+        const { level } = heading
+        const html = this.#inline(heading.text)
         const plain = this.restore(html)
           .replace(/<[^>]*>/g, '')
           .replaceAll('&lt;', '<')

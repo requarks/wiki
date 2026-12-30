@@ -214,12 +214,16 @@ export function rewriteSourceLinks(
  * render yet.
  *
  * Bare URLs are not looked for. They are only ever links to somewhere else, never a path.
+ *
+ * A pattern whose closing mark can be missing has a second alternative with no group, which takes the
+ * same stretch without it. Nothing starting inside that stretch could have been closed either, so no
+ * link is lost, and a long line of `link:link:link:…` is read once rather than once per `link:`.
  */
 export function sourceLinkHrefs(source: string, syntax: SourceSyntax): string[] {
   const patterns = [/\b(?:href|src)\s*=\s*"([^"]*)"/g, /\b(?:href|src)\s*=\s*'([^']*)'/g]
   if (syntax === 'markdown') {
     patterns.push(
-      /\]\(\s*<([^>\n]+)>/g,
+      /\]\(\s*<(?:([^>\n]+)>|[^>\n]*)/g,
       // -> Read as markdown reads one: a backslash escapes the next character, and a parenthesis
       //    is part of the destination as long as it is balanced -- `/images/alpha_(1).png`, which
       //    is how 2.x named an upload called `Alpha (1).png`. One level of nesting, as the renderer
@@ -230,10 +234,10 @@ export function sourceLinkHrefs(source: string, syntax: SourceSyntax): string[] 
     )
   } else {
     patterns.push(
-      /\blink:\+\+(.+?)\+\+\[/g,
-      /\blink:([^\s[]+)\[/g,
+      /\blink:\+\+(?:(.+?)\+\+\[|.*)/g,
+      /\blink:(?:([^\s[]+)\[|[^\s[]+)/g,
       // -> Asciidoctor lets an image target hold spaces, as long as it neither starts nor ends with one
-      /\bimage::?([^\s[](?:[^\n[]*[^\s[])?)\[/g
+      /\bimage::?(?:([^\s[](?:[^\n[]*[^\s[])?)\[|[^\s[][^\n[]*)/g
     )
   }
   const found = new Set<string>()
@@ -243,7 +247,7 @@ export function sourceLinkHrefs(source: string, syntax: SourceSyntax): string[] 
     }
     for (const pattern of patterns) {
       for (const match of segment.text.matchAll(pattern)) {
-        found.add(match[1].trim())
+        found.add((match[1] ?? '').trim())
       }
     }
   }

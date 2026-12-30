@@ -309,8 +309,12 @@ export function collectDokuwikiRefs(text: string, pageId: string): DokuwikiRefs 
     }
   }
 
-  for (const match of text.matchAll(/\[\[([^\]\n|#]*)(#[^\]\n|]*)?(?:\|[^\n]*?)?\]\]/g)) {
-    const target = match[1].trim()
+  // -> The second alternative of each takes a link or a file left open whole, so that a line of them is
+  //    read once rather than once from each: nothing starting inside one could have been closed either
+  for (const match of text.matchAll(
+    /\[\[(?:([^\]\n|#]*)(?:#[^\]\n|]*)?(?:\|[^\n]*?)?\]\]|[^\]\n|#]*(?:#[^\]\n|]*)?(?:\|[^\n]*)?)/g
+  )) {
+    const target = (match[1] ?? '').trim()
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(target) || target.startsWith('\\\\') || /@/.test(target)) {
       continue
     }
@@ -323,8 +327,11 @@ export function collectDokuwikiRefs(text: string, pageId: string): DokuwikiRefs 
       addPage(target)
     }
   }
-  for (const match of text.matchAll(/\{\{([^}\n]*)\}\}/g)) {
+  for (const match of text.matchAll(/\{\{(?:([^}\n]*)\}\}|[^}\n]*)/g)) {
     const body = match[1]
+    if (body === undefined) {
+      continue
+    }
     const plugin = /^\s*(\w+)\s*>\s*([^|#\s]*)/.exec(body)
     if (plugin) {
       const pluginName = plugin[1].toLowerCase()
@@ -367,7 +374,8 @@ function mediaRefOf(body: string): string {
   }
   if (
     query >= 0 &&
-    /^(?:\d+(?:x\d+)?|nolink|direct|linkonly|details|nocache|recache|&)+$/.test(
+    // -> `(?!\d)` so that a run of digits is one number, not every way of cutting it into several
+    /^(?:\d+(?:x\d+)?(?!\d)|nolink|direct|linkonly|details|nocache|recache|&)+$/.test(
       source.slice(query + 1)
     )
   ) {
