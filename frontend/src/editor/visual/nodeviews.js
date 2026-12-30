@@ -4,7 +4,7 @@ import { BUNDLED_ICONS } from '@/assets/icons.generated'
 import { twemojiHtml } from '@/renderers/markdown'
 import { columnAlignClass } from '@/renderers/modules/markdown-it-columns'
 import { fileSrc } from '@/renderers/shared'
-import { sanitizeRender } from '@/helpers/sanitizeRender'
+import { drawBlock, sanitizeRender } from '@/helpers/sanitizeRender'
 
 import { imageClasses } from './images'
 import { schema } from './schema'
@@ -140,29 +140,14 @@ class BlockComponentView {
 
   render() {
     const tag = `block-${this.node.attrs.name}`
-    /*
-      Assembled in a document of its own, which has no window: nothing put into it loads or runs. Both
-      halves of the element are the author's -- the attributes and the body -- and an `<img onerror>`
-      given to `innerHTML` here would fire even detached, so the whole of it is sanitized before any
-      of it reaches this one.
-    */
-    const scratch = document.implementation.createHTMLDocument('')
-    const element = scratch.createElement(tag)
-    for (const [name, value] of Object.entries(this.node.attrs.blockAttrs ?? {})) {
-      // -> An attribute name a block declares is not necessarily a valid one to set; a block with a
-      //    malformed parameter should draw as a block with a missing parameter, not take the page down
-      try {
-        element.setAttribute(name, String(value))
-      } catch {
-        /* ignored */
-      }
-    }
-    if (this.node.attrs.body) {
-      element.innerHTML = this.context.renderMarkdown(this.node.attrs.body)
-    }
-    const template = document.createElement('template')
-    template.innerHTML = this.context.sanitize(element.outerHTML)
-    this.preview.replaceChildren(template.content)
+    // -> The attributes and the body are both the author's, and are sanitized together
+    this.preview.replaceChildren(
+      drawBlock(tag, this.node.attrs.blockAttrs, this.context.sanitize, (element) => {
+        if (this.node.attrs.body) {
+          element.innerHTML = this.context.renderMarkdown(this.node.attrs.body)
+        }
+      })
+    )
 
     if (this.context.isDisabled(tag)) {
       this.dom.dataset.blockDisabled = ''
@@ -1474,17 +1459,11 @@ class InlineBlockView {
 
   render() {
     const tag = `block-${this.node.attrs.name}`
-    const element = document.createElement(tag)
-    for (const [name, value] of Object.entries(this.node.attrs.blockAttrs ?? {})) {
-      // -> As for a block on its own line: a malformed attribute name is a missing prop, not a crash
-      try {
-        element.setAttribute(name, String(value))
-      } catch {
-        /* ignored */
-      }
-    }
-    element.textContent = this.node.attrs.value
-    this.dom.replaceChildren(element)
+    this.dom.replaceChildren(
+      drawBlock(tag, this.node.attrs.blockAttrs, this.context.sanitize, (element) => {
+        element.textContent = this.node.attrs.value
+      })
+    )
 
     if (this.context.isDisabled(tag)) {
       this.dom.dataset.blockDisabled = ''

@@ -26,7 +26,9 @@ import { useI18n } from 'vue-i18n'
 
 import * as monaco from 'monaco-editor'
 import { debounce } from 'es-toolkit/function'
+import { pickBy } from 'es-toolkit/object'
 
+import { drawBlock, sanitizeRender } from '@/helpers/sanitizeRender'
 import { useCommonStore } from '@/stores/common'
 
 /**
@@ -138,34 +140,33 @@ function renderPreview() {
     return
   }
   const tag = `block-${name}`
-  const element = document.createElement(tag)
   /*
     Only the parameters that are actually set, which is what the page itself carries: `blockValues`
     fills in a blank for every prop the author left alone, and handing those to the element as empty
     attributes is not the same as leaving them off.
   */
-  for (const [key, value] of Object.entries(props.params ?? {})) {
-    if (value === undefined || value === null || value === '') {
-      continue
-    }
-    // -> A prop name a block declares is not necessarily a valid attribute name; a malformed one
-    //    should cost its own parameter and not the whole preview
-    try {
-      element.setAttribute(key, String(value))
-    } catch {
-      /* ignored */
-    }
-  }
-  /*
-    The `<pre>` is not decoration: every one of these blocks takes its source from
-    `querySelector('pre')` and falls back to its own text, and the fallback is the path that means
-    "this was not fenced" — `block-diagram` says so in its error message. So the preview hands it the
-    same shape the renderer does.
-  */
-  const pre = document.createElement('pre')
-  pre.textContent = source
-  element.append(pre)
-  previewEl.value.replaceChildren(element)
+  const params = pickBy(
+    props.params ?? {},
+    (value) => value !== undefined && value !== null && value !== ''
+  )
+  previewEl.value.replaceChildren(
+    drawBlock(
+      tag,
+      params,
+      (html) => sanitizeRender(html, { blocks: [props.block] }),
+      (element) => {
+        /*
+          The `<pre>` is not decoration: every one of these blocks takes its source from
+          `querySelector('pre')` and falls back to its own text, and the fallback is the path that
+          means "this was not fenced" — `block-diagram` says so in its error message. So the preview
+          hands it the same shape the renderer does.
+        */
+        const pre = element.ownerDocument.createElement('pre')
+        pre.textContent = source
+        element.append(pre)
+      }
+    )
+  )
 
   // -> Nothing draws until the element is upgraded, and a block is only fetched when a page uses it
   if (!customElements.get(tag)) {

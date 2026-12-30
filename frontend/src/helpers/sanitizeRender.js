@@ -42,3 +42,36 @@ export function renderPermissionsOf(pagePermissions) {
     styles: pagePermissions.includes('write:styles')
   }
 }
+
+/**
+ * A block's element, drawn from what its author wrote and safe to put on screen.
+ *
+ * The one way an editor makes a block out of its attributes. They are the author's -- or whatever was
+ * pasted, or typed by a collaborator -- and an `onanimationstart` set on an element of this document
+ * is a handler that runs. So the element is assembled in a document of its own, which has no window:
+ * nothing put into it loads or runs, and it is sanitized before any of it reaches this one.
+ *
+ * @param {string} tag The element's name, `block-…`.
+ * @param {Record<string, unknown> | null} attrs Its attributes, as the author wrote them.
+ * @param {(html: string) => string} sanitize `sanitizeRender` with the options of the caller. A block
+ *   it is not given is dropped, leaving its text, as saving the page would.
+ * @param {(element: HTMLElement) => void} [fill] Put the block's body in the element, before it is
+ *   sanitized.
+ * @returns {DocumentFragment}
+ */
+export function drawBlock(tag, attrs, sanitize, fill) {
+  const element = document.implementation.createHTMLDocument('').createElement(tag)
+  for (const [name, value] of Object.entries(attrs ?? {})) {
+    // -> An attribute name a block declares is not necessarily a valid one to set; a block with a
+    //    malformed parameter should draw as a block with a missing parameter, not take the page down
+    try {
+      element.setAttribute(name, String(value))
+    } catch {
+      /* ignored */
+    }
+  }
+  fill?.(element)
+  const template = document.createElement('template')
+  template.innerHTML = sanitize(element.outerHTML)
+  return template.content
+}
