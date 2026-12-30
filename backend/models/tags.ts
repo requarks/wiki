@@ -362,9 +362,12 @@ class Tags {
   }
 }
 
-/** Tags as a rule compares them. */
+/**
+ * Tags as a rule compares them. Not trimmed, since `ruleMatchesPage` does not trim a page's tags: an
+ * older page may carry `"vip "`, which a rule naming `vip` only matches once it is renamed.
+ */
 function lowercased(tags: string[]): string[] {
-  return tags.map((tag) => tag.trim().toLowerCase())
+  return tags.map((tag) => tag.toLowerCase())
 }
 
 export const tags = new Tags()
