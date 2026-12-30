@@ -32,6 +32,7 @@ import { CustomError } from '../helpers/common.ts'
 import { fetchPublic } from '../helpers/publicFetch.ts'
 import { HANDLE_PATTERN } from './comments.ts'
 import type { AuthStrategy, ProviderProfile } from './authentication.ts'
+import type { RateLimitPolicy } from './rateLimits.ts'
 import type { SystemIds } from './types.ts'
 import type { FastifyRequest } from 'fastify'
 
@@ -313,45 +314,48 @@ function clearTfa(auth: Record<string, any>): boolean {
 }
 
 /**
- * Count a wrong 2FA code against a continuation token, destroying the token once `maxTfaAttempts`
- * have been used up — the client then has nothing left to continue with and has to start over.
- *
- * A token that has already been destroyed, or never existed, is not an error here: the caller is
- * about to reject the attempt either way.
- */
-async function countTfaFailure(token: string): Promise<void> {
-  const rows = await WIKI.db
-    .select({ id: userKeys.id, meta: userKeys.meta, userId: userKeys.userId })
-    .from(userKeys)
-    .where(eq(userKeys.token, token))
-    .limit(1)
-  const row = rows[0]
-  if (!row) {
-    return
-  }
-
-  const meta = (row.meta ?? {}) as Record<string, any>
-  const attempts = (meta.attempts ?? 0) + 1
-  if (attempts >= maxTfaAttempts) {
-    await WIKI.db.delete(userKeys).where(eq(userKeys.id, row.id))
-    WIKI.models.flags.authDebug(
-      `Discarded the 2FA continuation token of user ${row.userId} after ${attempts} incorrect codes`
-    )
-    return
-  }
-  await WIKI.db
-    .update(userKeys)
-    .set({ meta: { ...meta, attempts } })
-    .where(eq(userKeys.id, row.id))
-}
-
-/**
- * How many wrong 2FA codes a continuation token survives before it is destroyed and the user has to
+ * How many 2FA codes may be tried on a continuation token before it is destroyed and the user has to
  * start the login over. Retries have to be allowed — six digits get mistyped, and a code that rotates
  * every 30 seconds is regularly entered a moment too late — but an unlimited number of them against a
  * token that lives for 24 hours is a code space small enough to walk through.
  */
 const maxTfaAttempts = 5
+
+/**
+ * The limit on trying 2FA codes on one account at login, from anywhere, on top of the limit on each
+ * address and on each token.
+ *
+ * Neither of those bounds what is tried on an account: whoever has the password gets a new token by
+ * signing in again, and may do it from any number of addresses. Ten codes an hour is two whole logins
+ * mistyped to the end, and leaves a guesser at 240 tries a day in a space of a million. Only somebody
+ * with the password can reach it, and so shut the account's own holder out for the hour.
+ */
+const TFA_ACCOUNT_LIMIT: RateLimitPolicy = {
+  max: 10,
+  windowSeconds: 3600,
+  banSeconds: 3600
+}
+
+/**
+ * Use up one of a continuation token's `maxTfaAttempts`, BEFORE the code it is for is looked at.
+ *
+ * One conditional update, so that requests sent at once each take an attempt of their own. Counting
+ * afterwards, however atomically, would not hold the limit: every request that had read the token
+ * before it was destroyed would still have its code checked.
+ *
+ * @returns How many attempts are used up now, this one included, or null when none was left (or the
+ *          token is gone), in which case the code must not be checked
+ */
+async function claimTfaAttempt(token: string): Promise<number | null> {
+  const attempts = sql<number>`coalesce((${userKeys.meta} ->> 'attempts')::int, 0)`
+  const rows = await WIKI.db
+    .update(userKeys)
+    .set({ meta: sql`${userKeys.meta} || jsonb_build_object('attempts', ${attempts} + 1)` })
+    .where(and(eq(userKeys.token, token), sql`${attempts} < ${maxTfaAttempts}`))
+    // -> The row as updated, so the count already includes this attempt
+    .returning({ attempts })
+  return rows[0]?.attempts ?? null
+}
 
 /**
  * How many ways into the account remain if the given provider stops working: the other providers
@@ -2666,20 +2670,50 @@ class Users {
   }
 
   /**
+   * Check a 2FA code against a continuation token that has been validated, and destroy the token once
+   * the code is correct or the last attempt has been spent.
+   *
+   * @throws `ERR_TFA_INCORRECT_TOKEN` for a wrong code, `ERR_INVALID_VALIDATION_TOKEN` when the token
+   *         had no attempt left
+   */
+  async redeemTfaToken(
+    user: any,
+    strategyId: string,
+    securityCode: string,
+    token: string
+  ): Promise<void> {
+    const attempts = await claimTfaAttempt(token)
+    if (attempts === null) {
+      throw new Error('ERR_INVALID_VALIDATION_TOKEN')
+    }
+    if (!(await this.acceptTfaCode(user, strategyId, securityCode))) {
+      WIKI.models.flags.authDebug(`User ${user.id} <${user.email}> submitted an incorrect 2FA code`)
+      if (attempts >= maxTfaAttempts) {
+        await this.destroyToken({ token })
+        WIKI.models.flags.authDebug(
+          `Discarded the 2FA continuation token of user ${user.id} after ${attempts} attempts`
+        )
+      }
+      throw new Error('ERR_TFA_INCORRECT_TOKEN')
+    }
+    await this.destroyToken({ token })
+  }
+
+  /**
    * Finish a login that stopped for 2FA — either to ask for a code, or to have the user set 2FA up
    * because the strategy or the account requires it.
    *
    * The continuation token identifies the half-finished login, and is kept rather than consumed while
-   * codes are being tried: a mistyped or just-expired code has to be retryable. It is destroyed here
-   * as soon as one is correct, and by `countTfaFailure()` once too many have not been.
+   * codes are being tried: a mistyped or just-expired code has to be retryable. `redeemTfaToken()`
+   * destroys it as soon as one is correct, or once too many have not been.
    *
    * @param setup True when the token came from a required setup, in which case a correct code also
    *              activates the secret that was generated for it. Only a login's own `tfaSetup` token
    *              is accepted: one from the profile page (`tfaSetupProfile`) was issued to a session,
    *              not to a password, and finishing it here would be a login without one
-   * @throws `ERR_TFA_INVALID_REQUEST`, `ERR_INVALID_USER`, `ERR_INVALID_STRATEGY` or
-   *         `ERR_TFA_INCORRECT_TOKEN`, plus whatever `validateToken()` raises for a token that is
-   *         unknown or expired
+   * @throws `ERR_TFA_INVALID_REQUEST`, `ERR_INVALID_USER`, `ERR_INVALID_STRATEGY`,
+   *         `ERR_TFA_TOO_MANY_ATTEMPTS` or `ERR_TFA_INCORRECT_TOKEN`, plus what `validateToken()`
+   *         raises for a token that is unknown or expired
    */
   async loginTFA(
     {
@@ -2714,13 +2748,25 @@ class Users {
     if (strategyId !== expectedStrategyId) {
       throw new Error('ERR_INVALID_STRATEGY')
     }
-    if (!(await this.acceptTfaCode(user, strategyId, securityCode))) {
-      await countTfaFailure(continuationToken)
-      WIKI.models.flags.authDebug(`User ${user.id} <${user.email}> submitted an incorrect 2FA code`)
-      throw new Error('ERR_TFA_INCORRECT_TOKEN')
+
+    // -> Not on setup: the login has just shown the secret to whoever holds the token, so there is
+    //    nothing to guess
+    const isAccountLimited = !setup && WIKI.config.security?.authRateLimitEnabled !== false
+    const accountKey = `tfa:${user.id}`
+    if (isAccountLimited) {
+      const verdict = await WIKI.models.rateLimits.consume(accountKey, TFA_ACCOUNT_LIMIT)
+      if (!verdict.allowed) {
+        WIKI.models.flags.authDebug(
+          `Rate limit: refused a 2FA code for user ${user.id} <${user.email}>, ${verdict.retryAfter}s left of its ban.`
+        )
+        throw new Error('ERR_TFA_TOO_MANY_ATTEMPTS')
+      }
     }
 
-    await this.destroyToken({ token: continuationToken })
+    await this.redeemTfaToken(user, strategyId, securityCode, continuationToken)
+    if (isAccountLimited) {
+      await WIKI.models.rateLimits.reset(accountKey)
+    }
     if (setup) {
       await this.enableTfa(user, strategyId)
     }
@@ -2807,12 +2853,7 @@ class Users {
     if (strategyId !== expectedStrategyId) {
       throw new Error('ERR_INVALID_STRATEGY')
     }
-    if (!(await this.acceptTfaCode(user, strategyId, securityCode))) {
-      await countTfaFailure(continuationToken)
-      throw new Error('ERR_TFA_INCORRECT_TOKEN')
-    }
-
-    await this.destroyToken({ token: continuationToken })
+    await this.redeemTfaToken(user, strategyId, securityCode, continuationToken)
     await this.enableTfa(user, strategyId)
   }
 

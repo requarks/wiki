@@ -161,7 +161,7 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       authRateLimitEnabled: {
         type: 'boolean',
         description:
-          'Whether the authentication endpoints — signing in, second factors, password changes from the login screen, passkey ceremonies and page unlocks — refuse a client that has attempted too often. Counted per client address, in the database, so the limit holds across instances.'
+          'Whether the authentication endpoints — signing in, second factors, password changes from the login screen, passkey ceremonies and page unlocks — refuse a client that has attempted too often. Counted per client address, in the database, so the limit holds across instances. Second factors at login are also limited per account, to 10 attempts an hour.'
       },
       authRateLimitMax: {
         type: 'integer',
