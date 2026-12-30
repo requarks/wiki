@@ -1,5 +1,7 @@
 import * as Y from 'yjs'
 import {
+  defaultCursorBuilder,
+  defaultSelectionBuilder,
   prosemirrorToYXmlFragment,
   redo as yRedo,
   undo as yUndo,
@@ -7,6 +9,8 @@ import {
   ySyncPlugin,
   yUndoPlugin
 } from 'y-prosemirror'
+
+import { participantColor } from '@/composables/collab'
 
 /**
  * Collaborative editing for the Visual editor.
@@ -102,9 +106,20 @@ export function seedIfEmpty(ydoc, doc) {
  * reads better and is what the newer examples show, but here it left the binding and the document
  * disagreeing: the first click emptied the page. Letting the plugin be the one to produce the
  * document keeps the two in step by construction.
+ *
+ * The cursors are y-prosemirror's own, but for the colour: it writes whatever was announced into a
+ * `style` attribute, and only warns about one that is no colour.
  */
 export function collabPlugins({ ydoc, awareness }) {
-  return [ySyncPlugin(collabFragment(ydoc)), yCursorPlugin(awareness), yUndoPlugin()]
+  const withColor = (user) => ({ ...user, color: participantColor(user) })
+  return [
+    ySyncPlugin(collabFragment(ydoc)),
+    yCursorPlugin(awareness, {
+      cursorBuilder: (user) => defaultCursorBuilder(withColor(user)),
+      selectionBuilder: (user) => defaultSelectionBuilder(withColor(user))
+    }),
+    yUndoPlugin()
+  ]
 }
 
 /** Undo and redo, as the collaborative document means them. */

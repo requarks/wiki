@@ -1,5 +1,7 @@
 import * as Y from 'yjs'
 
+import { participantColor } from '@/composables/collab'
+
 import { toLiveUrl, toStoredPath } from './index.js'
 
 /**
@@ -223,6 +225,7 @@ export function collabParticipants(awareness) {
     if (clientId === awareness.clientID || !state?.user) {
       continue
     }
+    const color = participantColor(state.user)
     collaborators.set(String(clientId), {
       id: state.user.id,
       username: state.user.name,
@@ -230,7 +233,7 @@ export function collabParticipants(awareness) {
       //    header are the same person. Absent where there is none: Excalidraw draws initials then,
       //    where an `<img>` at a URL answering 404 would draw a broken one
       ...(state.user.hasAvatar && { avatarUrl: `/_user/${state.user.id}/avatar` }),
-      color: { background: state.user.color, stroke: state.user.color },
+      color: { background: color, stroke: color },
       ...(state.pointer && { pointer: { ...state.pointer, tool: 'pointer' } }),
       ...(state.button && { button: state.button })
     })

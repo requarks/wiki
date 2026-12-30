@@ -73,7 +73,14 @@ import type { WebSocket } from 'ws'
  * message — and where their presence travels, as awareness. So it never syncs, never seeds and never
  * persists: a client loads the base over REST and joins the room to hear what changes after. Its
  * messages are JSON in a frame of their own type ({@link MESSAGE_NOTICE}). Everybody joins read-only,
- * since nothing a client sends of a document is wanted; only a signed-in member's awareness is kept.
+ * since nothing a client sends of a document is wanted.
+ *
+ * ## Presence
+ *
+ * **The server says who somebody is**, in every kind of room. What a browser announces about itself is
+ * whatever it likes, and it is drawn in everybody else's: a member's {@link RoomIdentity} is written
+ * over what they send, and of the colour only a colour is kept ({@link stampAwareness}). A guest of the
+ * wiki has no identity and so shares no presence — except in a data room, where the room gives them one.
  *
  * ## Data rooms
  *
@@ -81,9 +88,6 @@ import type { WebSocket } from 'ws'
  * notice that something in it changed, and holds no document, like a base's. `dataRoomFile:<id>` is
  * one per open document, which stores itself like a live note's. What sets both apart:
  *
- * - **The server says who somebody is.** Everywhere else a browser announces its own name, which is
- *   fine among colleagues; here an external person could announce a colleague's. A member with a
- *   {@link RoomIdentity} has it written over whatever they send ({@link stampAwareness}).
  * - **What is relayed is encrypted** with the data room's key, since a NOTIFY is a SQL statement and
  *   can be logged like one (`RoomTarget.relayKey`). A notice carries nothing, and is not.
  * - **Rights can run out by themselves**, when the room or a pass expires, so the keepalive checks
@@ -158,7 +162,7 @@ const MAX_SOCKETS_PER_PERSON = 40
  */
 const MAX_SOCKETS_PER_PASS = 200
 
-/** In a data room: the largest presence message and single state, and the client ids of one socket. */
+/** The largest presence message and single state, and the client ids of one socket. */
 const MAX_AWARENESS_BYTES = 64 * 1024
 const MAX_AWARENESS_STATE_LENGTH = 4096
 const MAX_AWARENESS_CLIENTS = 8
@@ -182,7 +186,7 @@ const RELAYED = Symbol('collabRelayed')
 interface CollabConn {
   /** Awareness client ids this socket is responsible for, so a disconnect can retract exactly those. */
   clients: Set<number>
-  /** Every client id it ever brought into a data room. See {@link stampAwareness}. */
+  /** Every client id it ever brought into the room. See {@link stampAwareness}. */
   claimed: Set<number>
   /** Answered the last keepalive ping. */
   alive: boolean
@@ -203,7 +207,7 @@ interface CollabConn {
   author: string | null
   /** May read the discussions of a base's records. See `baseCommentsChanged`. */
   readsComments: boolean
-  /** Who the server says this is, in a data room. Null where a browser speaks for itself. */
+  /** Who the server says this is. Null for a guest of the wiki, whose awareness is dropped. */
   identity: RoomIdentity | null
   /** When the rights this socket was opened with run out by themselves. */
   validUntil: Date | null
@@ -222,7 +226,7 @@ interface MemberBudget {
   refilledAt: number
 }
 
-/** A participant as the others are shown them: what a browser announces as `user` in its awareness. */
+/** A participant as the others are shown them: what the server writes as `user` in their awareness. */
 export interface RoomIdentity {
   id: string
   name: string
@@ -239,7 +243,8 @@ export interface RoomMember {
   readsComments?: boolean
   /** Defaults to `userId`. */
   author?: string | null
-  identity?: RoomIdentity
+  /** Who the others are shown. Null for somebody who shares no presence. */
+  identity: RoomIdentity | null
   validUntil?: Date | null
   /** Whether they could still open this socket as they did. Asked at every keepalive. */
   isStillAllowed?: () => Promise<boolean>
@@ -434,9 +439,9 @@ function noteStore(noteId: string): RoomStore {
 }
 
 /**
- * An awareness update as a member with an identity may send it: their own identity written over the
- * one it claims, and only states that are theirs — a client id already held by somebody else is left
- * out, since sending one with a later clock is how a cursor would be taken over or made to vanish.
+ * An awareness update as a member may send it: their own identity written over the one it claims, and
+ * only states that are theirs — a client id already held by somebody else is left out, since sending
+ * one with a later clock is how a cursor would be taken over or made to vanish.
  *
  * And no more of them than a browser has: a state too large to be a cursor, a client id past the first
  * few, or the removal of one that is not there is left out as well. Every id ever announced is
@@ -794,10 +799,10 @@ export default {
       manager: member.manager ?? false,
       readsComments: member.readsComments ?? false,
       author: member.author === undefined ? member.userId : member.author,
-      identity: member.identity ?? null,
+      identity: member.identity,
       validUntil: member.validUntil ?? null,
       isStillAllowed: member.isStillAllowed ?? null,
-      budget: member.identity ? { ...MEMBER_BURST, refilledAt: Date.now() } : null,
+      budget: target.dataRoomId ? { ...MEMBER_BURST, refilledAt: Date.now() } : null,
       passId: member.passId ?? null
     }
     room.conns.set(conn, state)
@@ -1071,20 +1076,18 @@ export default {
           break
         }
         case MESSAGE_AWARENESS: {
-          // -> In a base, somebody signed in is somebody: a guest following along shares no presence
-          if (room.target.kind === 'base' && !room.conns.get(conn)?.userId) {
+          const state = room.conns.get(conn)
+          // -> A guest following along shares no presence
+          if (!state?.identity) {
             break
           }
           const update = decoding.readVarUint8Array(decoder)
-          const state = room.conns.get(conn)
-          if (state?.identity && update.byteLength > MAX_AWARENESS_BYTES) {
+          if (update.byteLength > MAX_AWARENESS_BYTES) {
             break
           }
           awarenessProtocol.applyAwarenessUpdate(
             room.awareness,
-            state?.identity
-              ? stampAwareness(room.awareness, update, state.identity, state.claimed)
-              : update,
+            stampAwareness(room.awareness, update, state.identity, state.claimed),
             conn
           )
           break

@@ -7,7 +7,7 @@ import { effectiveMaintenance } from '../helpers/maintenance.ts'
 import { MAX_DOCUMENT_STATE_BYTES } from '../models/dataRooms.ts'
 
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { RoomMember } from '../core/collab.ts'
+import type { RoomIdentity, RoomMember } from '../core/collab.ts'
 import type { DataRoomRights, DataRoomRow } from '../models/dataRooms.ts'
 import type { WebSocket } from 'ws'
 
@@ -79,7 +79,8 @@ async function routes(app: FastifyInstance) {
       }
 
       await WIKI.collab.join(socket, { kind: 'page', id: pageId, siteId }, session, {
-        userId: req.session.user!.id
+        userId: req.session.user!.id,
+        identity: accountIdentity(req)
       })
     }
   )
@@ -136,6 +137,7 @@ async function routes(app: FastifyInstance) {
       const userId = req.session?.authenticated && req.session.user?.id ? req.session.user.id : null
       await WIKI.collab.join(socket, { kind: 'base', id: base.id, siteId }, session, {
         userId,
+        identity: accountIdentity(req),
         readOnly: true,
         readsComments: mayOnPage(req, 'read:comments', page)
       })
@@ -197,6 +199,7 @@ async function routes(app: FastifyInstance) {
       //    guest, or on a site in read-only maintenance: the room drops what they send
       await WIKI.collab.join(socket, { kind: 'note', id: note.id, siteId }, session, {
         userId,
+        identity: accountIdentity(req),
         readOnly: !rights.write || maintenance === 'readonly',
         manager: rights.manage
       })
@@ -209,8 +212,7 @@ async function routes(app: FastifyInstance) {
     access control (`dataRooms.rightsFor`), and the one place an external person may write.
 
     Everything that goes wrong is 4404, whether the room does not exist or the visitor is not in it:
-    the difference is not for them to know. And the server says who they are to the others, since what
-    a browser announces about itself is whatever it likes.
+    the difference is not for them to know.
   */
   app.get<{ Params: { siteId: string; key: string } }>(
     '/:siteId/datarooms/:key',
@@ -278,6 +280,17 @@ async function routes(app: FastifyInstance) {
       )
     }
   )
+}
+
+/**
+ * Who a requester is to the others in a room: their account, or nobody for a guest, who shares no
+ * presence. A data room has its own answer, since its guests are somebody -- see `dataRoomVisitor`.
+ */
+function accountIdentity(req: FastifyRequest): RoomIdentity | null {
+  const user = req.session?.authenticated ? req.session.user : null
+  return user?.id
+    ? { id: user.id, name: user.name, hasAvatar: Boolean(user.hasAvatar), isGuest: false }
+    : null
 }
 
 /**

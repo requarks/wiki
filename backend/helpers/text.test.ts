@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { cutPoint, splitsPair } from './text.ts'
+import { cutPoint, splitsPair, withoutControls } from './text.ts'
 
 describe('cutPoint', () => {
   const text = 'a😀😀b'
@@ -22,5 +22,12 @@ describe('cutPoint', () => {
   test('takes a lone surrogate for a character of its own', () => {
     assert.equal(splitsPair('a\ud83db', 2), false)
     assert.equal(splitsPair('a\ude00b', 1), false)
+  })
+})
+
+describe('withoutControls', () => {
+  test('puts a space for each control character, and leaves everything else alone', () => {
+    assert.equal(withoutControls('a\fb\r\nc\u0000d\u0085e'), 'a b  c d e')
+    assert.equal(withoutControls("Zoë O'Neil 😀"), "Zoë O'Neil 😀")
   })
 })

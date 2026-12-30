@@ -13,6 +13,7 @@ import {
 import { patchApply, patchFromText } from '../helpers/diffMatchPatch.ts'
 import { convertHedgedocSyntax } from '../helpers/hedgedocSyntax.ts'
 import { fetchPublic } from '../helpers/publicFetch.ts'
+import { withoutControls } from '../helpers/text.ts'
 import { titleOf } from './liveNotes.ts'
 
 import type { LiveNoteAccess, LiveNoteSummary } from './liveNotes.ts'
@@ -599,7 +600,7 @@ class HedgedocImport {
           .insert(usersTable)
           .values({
             email,
-            name: entry.name,
+            name: withoutControls(entry.name),
             auth: {},
             isSystem: false,
             isActive: true,

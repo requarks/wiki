@@ -118,6 +118,18 @@ export function collabUserColor(userId) {
 }
 
 /**
+ * The colour to draw a participant in: the one they announced, if a colour is what it is.
+ *
+ * It is written into stylesheets and `style` attributes, by us and by y-prosemirror, where anything
+ * else would be CSS of somebody else's making.
+ *
+ * @param {{ id: string, color?: string }} user `user` of an awareness state.
+ */
+export function participantColor(user) {
+  return /^#[0-9a-f]{6}$/i.test(user.color) ? user.color : collabUserColor(`${user.id}`)
+}
+
+/**
  * Have everybody's presence there again as soon as a socket is back, rather than within the 15 seconds
  * in which each browser repeats its own.
  *
@@ -783,9 +795,9 @@ function refreshParticipants() {
     participants.push({
       clientId,
       id: state.user.id,
-      name: state.user.name || '',
+      name: `${state.user.name ?? ''}`,
       hasAvatar: Boolean(state.user.hasAvatar),
-      color: state.user.color || collabUserColor(state.user.id),
+      color: participantColor(state.user),
       typing: Boolean(state.typing),
       isSelf: clientId === doc.clientID
     })
@@ -872,10 +884,12 @@ function renderCursorStyles(participants) {
   styleEl.textContent = shared + perParticipant
 }
 
-/** A user-supplied name, safe to sit inside a single-quoted CSS string. */
+/**
+ * A user-supplied name, safe to sit inside a single-quoted CSS string.
+ *
+ * Every control character goes, not only `\r` and `\n`: a form feed is a line break to CSS as well,
+ * and a line break ends the string.
+ */
 function cssString(value) {
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, "\\'")
-    .replace(/[\r\n]+/g, ' ')
+  return value.replace(/\p{Cc}+/gu, ' ').replace(/[\\']/g, '\\$&')
 }

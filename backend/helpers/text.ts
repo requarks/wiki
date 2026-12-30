@@ -1,4 +1,12 @@
 /**
+ * A text on one line and with nothing unprintable in it: each control character, line breaks and form
+ * feeds included, becomes a space. For a value shown in many places, not all of them HTML.
+ */
+export function withoutControls(text: string): string {
+  return text.replaceAll(/\p{Cc}/gu, ' ')
+}
+
+/**
  * Whether `at` falls between the two halves of a surrogate pair — an emoji, or anything else outside
  * the BMP. Text cut there holds half a character, which has no UTF-8 encoding, which strict JSON
  * parsers and Postgres's json types refuse, and which matches nothing it is later looked for in.

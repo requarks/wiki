@@ -33,6 +33,7 @@ import {
 import { htmlToMarkdown, type ConversionLosses } from '../helpers/htmlToMarkdown.ts'
 import { normalizeRulePath } from '../helpers/pageRules.ts'
 import { rewriteSourceLinks, sourceLinkHrefs } from '../helpers/linkRewrite.ts'
+import { withoutControls } from '../helpers/text.ts'
 import { sanitizeFileName } from './assets.ts'
 import { SOURCE_SYNTAX } from './pages.ts'
 import { GLOBAL_PERMISSIONS, PAGE_PERMISSIONS } from './groups.ts'
@@ -1692,7 +1693,7 @@ class Import {
         location: stringOf(record?.location),
         timezone: stringOf(record?.timezone)
       }
-      const name = stringOf(record?.name, email)
+      const name = withoutControls(stringOf(record?.name, email))
 
       const existing = await WIKI.db
         .select({ id: usersTable.id, isSystem: usersTable.isSystem })

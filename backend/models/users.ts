@@ -30,6 +30,7 @@ import { detectImageMime, resizeImageToSquareJpeg } from '../helpers/images.ts'
 import { buildTotpUri, generateTotpSecret, matchTotpStep } from '../helpers/totp.ts'
 import { CustomError } from '../helpers/common.ts'
 import { fetchPublic } from '../helpers/publicFetch.ts'
+import { withoutControls } from '../helpers/text.ts'
 import { HANDLE_PATTERN } from './comments.ts'
 import type { AuthStrategy, ProviderProfile } from './authentication.ts'
 import type { RateLimitPolicy } from './rateLimits.ts'
@@ -780,7 +781,7 @@ class Users {
       .insert(usersTable)
       .values({
         email: email.toLowerCase(),
-        name,
+        name: withoutControls(name),
         auth: password
           ? {
               [localStrategyId]: {
@@ -849,6 +850,9 @@ class Users {
     const values: Record<string, any> = { ...patch, updatedAt: sql`now()` }
     if (typeof values.email === 'string') {
       values.email = values.email.toLowerCase()
+    }
+    if (typeof values.name === 'string') {
+      values.name = withoutControls(values.name)
     }
     try {
       const result = await WIKI.db.update(usersTable).set(values).where(eq(usersTable.id, id))

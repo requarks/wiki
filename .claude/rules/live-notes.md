@@ -33,7 +33,7 @@ Reader is `MarkdownReader.vue`, shared with [data rooms](data-rooms.md)). The si
   frontend learns them from `GET /sites/:siteId/notes/_access` (`liveNoteStore.ensureAccess`) — `_`
   because `access` is a key somebody could pick. A guest holding `read:notes` reads through the same
   routes and joins the room as a reader, with no awareness state of its own (every guest shares one
-  placeholder id); a guest is never handed the Editor, Publish to Page, or an image upload.
+  placeholder id, and the server drops any it is sent); a guest is never handed the Editor, Publish to Page, or an image upload.
 
 - **Not a page.** No tree entry, no path for a page rule to match, no render, no save. The key is the credential: 24
   characters from `crypto` (~143 bits) for a note made at `/n` or with New Live Note (`composables/newLiveNote.js`), or whatever somebody typed — visiting

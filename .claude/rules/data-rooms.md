@@ -117,8 +117,8 @@ row by a startup check. `dataRooms.activeKeyId` says which one new rooms use, fo
 `core/collab.ts` holds two kinds of room: one per data room, for who is there and "something changed"
 notices, and one per open document, which stores itself.
 
-- **The server stamps who somebody is** over whatever their browser announces, so a guest cannot appear as
-  a colleague.
+- **The server stamps who somebody is** over whatever their browser announces, as in every room of
+  `core/collab.ts`, so a guest cannot appear as a colleague.
 - **4409 means "come back and be asked again"**: access changed, a pass or the room ran out, or the site
   switched data rooms off (`disconnectSite`). `y-websocket` takes any 44xx as final by itself, so both
   sockets are opened with `DATA_ROOM_SOCKET` from `composables/collab.js`. 4404 is out of the room.
