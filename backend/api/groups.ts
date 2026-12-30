@@ -8,8 +8,8 @@ import {
   samePermissions,
   sameRules
 } from '../models/groups.ts'
-import type { FastifyInstance } from 'fastify'
-import type { GroupPatch, GroupRule } from '../models/groups.ts'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { GroupPatch, GroupRule, StoredGroup } from '../models/groups.ts'
 
 interface GroupUpdateBody {
   name?: string
@@ -19,6 +19,105 @@ interface GroupUpdateBody {
   tfaRequired?: boolean
   permissions?: string[]
   rules?: GroupRule[]
+}
+
+/**
+ * Refuse a change to a group that this caller may not make, throwing the reason.
+ *
+ * Asked by `groups.updateGroup` of the locked row, never of a copy read earlier: every rule below
+ * compares what was sent with what the group holds, and says nothing about a group that has changed
+ * since. See `GroupGuard`.
+ */
+function assertMayUpdateGroup(req: FastifyRequest, group: StoredGroup, patch: GroupPatch): void {
+  // -> The root administrators group must keep its permissions, or the instance becomes
+  //    unmanageable with no way to grant `manage:system` back. Resending the current set is
+  //    allowed, so that a client editing other fields can still submit the whole group.
+  if (patch.permissions && group.id === WIKI.config.auth.rootAdminGroupId) {
+    if (!samePermissions(patch.permissions, group.permissions)) {
+      throw new CustomError(
+        'groupUpdateRootAdminPermissions',
+        'Cannot modify the permissions of the root administrators group.'
+      )
+    }
+  }
+
+  /*
+    Who may rewrite the global permission list of a group, which is the question the Permissions
+    tab asks and the one thing separating the two group-editing rungs.
+
+    `write:groups` may not touch it at all: it creates and arranges groups, names them, writes
+    their page rules and moves people in and out of the ordinary ones -- but what a group is
+    ALLOWED to do instance-wide is not its to decide, since granting `manage:users` to a group it
+    belongs to would be a way of granting itself anything. The list is compared rather than
+    merely refused when present, so a client that round-trips the whole group back unchanged --
+    which is exactly what the editor does on every save -- still saves the fields it may.
+
+    `manage:groups` may rewrite the list, except for `manage:system` itself: granting that hands
+    over the instance, and revoking it locks the real administrators out.
+  */
+  if (patch.permissions && !WIKI.models.groups.holdsSystemPermission(req)) {
+    const callerPermissions = req.apiKey?.permissions ?? req.session?.permissions ?? []
+    const unchanged = samePermissions(group.permissions, patch.permissions)
+    if (!callerPermissions.includes('manage:groups')) {
+      if (!unchanged) {
+        throw new CustomError(
+          'groupUpdatePermissionsForbidden',
+          'Only a user who holds manage:groups or manage:system can change what a group is allowed to do. Every other change to this group is allowed.',
+          403
+        )
+      }
+    } else {
+      const held = group.permissions.includes(SYSTEM_PERMISSION)
+      if (held !== patch.permissions.includes(SYSTEM_PERMISSION)) {
+        throw new CustomError(
+          'groupUpdateSystemPermission',
+          `Only a user who holds the ${SYSTEM_PERMISSION} permission can grant or revoke it. Every other change to this group is allowed.`,
+          403
+        )
+      }
+    }
+  }
+
+  /*
+    Lifting the 2FA requirement off a group that administers the wiki weakens the login of every
+    administrator in it, which is as much a question about who holds that group's power as
+    changing its membership is -- so it is held to the same line. Setting it is held there too,
+    since a requirement one rung may set is one the same rung may later lift. Compared rather
+    than refused when present, so the editor's round trip of the whole group still saves.
+  */
+  if (patch.tfaRequired !== undefined && patch.tfaRequired !== group.tfaRequired) {
+    const tfaRefusal = elevatedGroupGuard(
+      req,
+      group,
+      'change whether its members must use two-factor authentication'
+    )
+    if (tfaRefusal) {
+      throw tfaRefusal
+    }
+  }
+
+  /*
+    Everything else about a group that administers the wiki is held to the same line again, as
+    SCIM holds a rename. The name most of all: an identity provider's group claim is matched to
+    wiki groups by name (`users.applyProviderGroups`), so renaming an elevated group after a
+    directory group the caller belongs to is staffing it with themselves at their next sign-in.
+    The redirects send every administrator in the group somewhere at sign-in and sign-out, and
+    the rules decide what they may do on the pages -- none of it is the lower rung's to set for
+    the rung above it. Compared rather than refused when present, so the editor's round trip of the
+    whole group still saves.
+  */
+  const modified =
+    (patch.name !== undefined && patch.name.trim() !== group.name) ||
+    (['redirectOnLogin', 'redirectOnFirstLogin', 'redirectOnLogout'] as const).some(
+      (key) => patch[key] !== undefined && patch[key] !== group[key]
+    ) ||
+    (patch.rules !== undefined && !sameRules(patch.rules, group.rules))
+  if (modified) {
+    const modifyRefusal = elevatedGroupGuard(req, group, 'modify the group')
+    if (modifyRefusal) {
+      throw modifyRefusal
+    }
+  }
 }
 
 /**
@@ -399,96 +498,6 @@ async function routes(app: FastifyInstance) {
         }
       }
 
-      // -> The root administrators group must keep its permissions, or the instance becomes
-      //    unmanageable with no way to grant `manage:system` back. Resending the current set is
-      //    allowed, so that a client editing other fields can still submit the whole group.
-      if (patch.permissions && group.id === WIKI.config.auth.rootAdminGroupId) {
-        if (!samePermissions(patch.permissions, group.permissions)) {
-          throw new CustomError(
-            'groupUpdateRootAdminPermissions',
-            'Cannot modify the permissions of the root administrators group.'
-          )
-        }
-      }
-
-      /*
-        Who may rewrite the global permission list of a group, which is the question the Permissions
-        tab asks and the one thing separating the two group-editing rungs.
-
-        `write:groups` may not touch it at all: it creates and arranges groups, names them, writes
-        their page rules and moves people in and out of the ordinary ones -- but what a group is
-        ALLOWED to do instance-wide is not its to decide, since granting `manage:users` to a group it
-        belongs to would be a way of granting itself anything. The list is compared rather than
-        merely refused when present, so a client that round-trips the whole group back unchanged --
-        which is exactly what the editor does on every save -- still saves the fields it may.
-
-        `manage:groups` may rewrite the list, except for `manage:system` itself: granting that hands
-        over the instance, and revoking it locks the real administrators out.
-      */
-      if (patch.permissions && !WIKI.models.groups.holdsSystemPermission(req)) {
-        const callerPermissions = req.apiKey?.permissions ?? req.session?.permissions ?? []
-        const unchanged = samePermissions(group.permissions, patch.permissions)
-        if (!callerPermissions.includes('manage:groups')) {
-          if (!unchanged) {
-            throw new CustomError(
-              'groupUpdatePermissionsForbidden',
-              'Only a user who holds manage:groups or manage:system can change what a group is allowed to do. Every other change to this group is allowed.',
-              403
-            )
-          }
-        } else {
-          const held = group.permissions.includes(SYSTEM_PERMISSION)
-          if (held !== patch.permissions.includes(SYSTEM_PERMISSION)) {
-            throw new CustomError(
-              'groupUpdateSystemPermission',
-              `Only a user who holds the ${SYSTEM_PERMISSION} permission can grant or revoke it. Every other change to this group is allowed.`,
-              403
-            )
-          }
-        }
-      }
-
-      /*
-        Lifting the 2FA requirement off a group that administers the wiki weakens the login of every
-        administrator in it, which is as much a question about who holds that group's power as
-        changing its membership is -- so it is held to the same line. Setting it is held there too,
-        since a requirement one rung may set is one the same rung may later lift. Compared rather
-        than refused when present, so the editor's round trip of the whole group still saves.
-      */
-      if (patch.tfaRequired !== undefined && patch.tfaRequired !== group.tfaRequired) {
-        const tfaRefusal = elevatedGroupGuard(
-          req,
-          group,
-          'change whether its members must use two-factor authentication'
-        )
-        if (tfaRefusal) {
-          throw tfaRefusal
-        }
-      }
-
-      /*
-        Everything else about a group that administers the wiki is held to the same line again, as
-        SCIM holds a rename. The name most of all: an identity provider's group claim is matched to
-        wiki groups by name (`users.applyProviderGroups`), so renaming an elevated group after a
-        directory group the caller belongs to is staffing it with themselves at their next sign-in.
-        The redirects send every administrator in the group somewhere at sign-in and sign-out, and
-        the rules decide what they may do on the pages -- none of it is the lower rung's to set for
-        the rung above it. Compared rather than refused when present, so the editor's round trip of the
-        whole group still saves.
-      */
-      const modified =
-        (patch.name !== undefined && patch.name.trim() !== group.name) ||
-        (['redirectOnLogin', 'redirectOnFirstLogin', 'redirectOnLogout'] as const).some(
-          (key) => patch[key] !== undefined && patch[key] !== group[key]
-        ) ||
-        (patch.rules !== undefined && !sameRules(patch.rules, group.rules))
-      if (modified) {
-        const modifyRefusal = elevatedGroupGuard(req, group, 'modify the group')
-        if (modifyRefusal) {
-          throw modifyRefusal
-        }
-      }
-
       // -> Rule IDs must be unique within the group, as they address the rule client-side
       if (patch.rules) {
         const ruleIds = patch.rules.map((r) => r.id)
@@ -498,7 +507,13 @@ async function routes(app: FastifyInstance) {
       }
 
       try {
-        await WIKI.models.groups.updateGroup(group.id, patch, req)
+        const updated = await WIKI.models.groups.updateGroup(group.id, patch, {
+          req,
+          guard: (stored) => assertMayUpdateGroup(req, stored, patch)
+        })
+        if (!updated) {
+          return reply.notFound('Group does not exist.')
+        }
         /*
           The permissions and the rules are recorded in full rather than as "changed", because they
           ARE the answer to who may do what — and reconstructing the set somebody was granted at a
@@ -517,6 +532,10 @@ async function routes(app: FastifyInstance) {
           message: 'Group updated successfully.'
         }
       } catch (err: any) {
+        // -> A refusal from the guard, which is the caller's to read
+        if (err instanceof CustomError) {
+          throw err
+        }
         WIKI.logger.warn(err)
         return reply.internalServerError()
       }
@@ -563,19 +582,25 @@ async function routes(app: FastifyInstance) {
         return reply.conflict('Cannot delete a system group.')
       }
 
-      // -> Deleting the group removes every member from it, so it is the membership guard's question
-      const systemGroupRefusal = elevatedGroupGuard(req, group, 'delete the group')
-      if (systemGroupRefusal) {
-        throw systemGroupRefusal
-      }
-
       try {
-        await WIKI.models.groups.deleteGroup(group.id, req)
+        await WIKI.models.groups.deleteGroup(group.id, {
+          req,
+          // -> Deleting the group removes every member from it, so it is the membership guard's question
+          guard: (stored) => {
+            const refusal = elevatedGroupGuard(req, stored, 'delete the group')
+            if (refusal) {
+              throw refusal
+            }
+          }
+        })
 
         await audit(req, 'admin', 'deleteGroup', { groupId: group.id, name: group.name })
 
         return reply.code(204).send()
       } catch (err: any) {
+        if (err instanceof CustomError) {
+          throw err
+        }
         WIKI.logger.warn(err)
         return reply.internalServerError()
       }

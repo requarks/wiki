@@ -2052,21 +2052,35 @@ async function routes(app: FastifyInstance) {
         flags, among them whether it must use 2FA. On an account that administers the wiki those are
         `manage:system`'s alone -- see `elevatedUserGuard`. Compared rather than refused when
         present, because the user editor sends the whole user back on every save.
+
+        What compares equal is then left out of the write, not written again: the guard was not asked
+        about it, and an account disabled since it was read here would be enabled by a request that
+        was only ever allowed because it changed nothing.
       */
+      if (patch.email?.toLowerCase() === user.email.toLowerCase()) {
+        delete patch.email
+      }
+      for (const key of ['isActive', 'isVerified'] as const) {
+        if (patch[key] === user[key]) {
+          delete patch[key]
+        }
+      }
       const localAuth = ((user.auth ?? {}) as Record<string, any>)[
         WIKI.data.systemIds.localAuthId
       ] as Record<string, any> | undefined
+      const authFlags: Record<string, boolean> = {}
+      for (const key of ['mustChangePwd', 'restrictLogin', 'tfaRequired'] as const) {
+        const value = req.body.auth?.[key]
+        if (localAuth && value !== undefined && Boolean(value) !== Boolean(localAuth[key])) {
+          authFlags[key] = Boolean(value)
+        }
+      }
+      const hasAuthFlags = Object.keys(authFlags).length > 0
       const takeover =
-        (patch.email !== undefined && patch.email.toLowerCase() !== user.email.toLowerCase()) ||
-        (patch.isActive !== undefined && patch.isActive !== user.isActive) ||
-        (patch.isVerified !== undefined && patch.isVerified !== user.isVerified) ||
-        (localAuth !== undefined &&
-          req.body.auth !== undefined &&
-          (['mustChangePwd', 'restrictLogin', 'tfaRequired'] as const).some(
-            (key) =>
-              req.body.auth![key] !== undefined &&
-              Boolean(req.body.auth![key]) !== Boolean(localAuth[key])
-          ))
+        patch.email !== undefined ||
+        patch.isActive !== undefined ||
+        patch.isVerified !== undefined ||
+        hasAuthFlags
       if (takeover) {
         const elevatedUserRefusal = await elevatedUserGuard(
           req,
@@ -2079,7 +2093,7 @@ async function routes(app: FastifyInstance) {
       }
 
       // -> Email is unique, so a clash needs a clearer answer than a constraint violation
-      if (patch.email && patch.email.toLowerCase() !== user.email.toLowerCase()) {
+      if (patch.email) {
         if (await WIKI.models.users.getByEmail(patch.email.toLowerCase())) {
           throw new CustomError(
             'userUpdateDuplicateEmail',
@@ -2089,8 +2103,11 @@ async function routes(app: FastifyInstance) {
       }
 
       // -> Group membership is replaced wholesale here, which would otherwise be a way around the
-      //    guards on the groups endpoint.
+      //    guards on the groups endpoint. Read once: what the guards allow is a change FROM this list,
+      //    and that change is all that is written -- see `users.setUserGroups`.
+      let currentGroups: string[] = []
       if (req.body.groups !== undefined) {
+        currentGroups = await WIKI.models.users.getUserGroupIds(req.params.userId)
         // -> In the database's spelling from here on, so that every comparison below -- the guest
         //    account's, the elevated groups', the root admin group's -- is about the group the write
         //    will land in, not the string the request sent. See `groups.resolveGroupIds`.
@@ -2099,10 +2116,10 @@ async function routes(app: FastifyInstance) {
         // -> The guest account must stay in the guests group and nowhere else. Resending the
         //    membership unchanged is allowed, so that saving another field is not blocked.
         if (user.isSystem) {
-          const current = await WIKI.models.users.getUserGroupIds(req.params.userId)
           const requested = req.body.groups
           const unchanged =
-            current.length === requested.length && current.every((id) => requested.includes(id))
+            currentGroups.length === requested.length &&
+            currentGroups.every((id) => requested.includes(id))
           if (!unchanged) {
             return reply.conflict('Cannot change the group membership of a system user.')
           }
@@ -2120,11 +2137,7 @@ async function routes(app: FastifyInstance) {
           Groups this request leaves alone are not consulted, so a save that only renames the user
           still goes through whatever they belong to.
         */
-        const elevatedRefusal = await elevatedMembershipGuard(
-          req,
-          await WIKI.models.users.getUserGroupIds(req.params.userId),
-          req.body.groups
-        )
+        const elevatedRefusal = await elevatedMembershipGuard(req, currentGroups, req.body.groups)
         if (elevatedRefusal) {
           throw elevatedRefusal
         }
@@ -2146,15 +2159,18 @@ async function routes(app: FastifyInstance) {
           await WIKI.models.users.updateUser(req.params.userId, patch)
         }
         if (req.body.groups !== undefined) {
-          await WIKI.models.users.setUserGroups(req.params.userId, req.body.groups, req)
+          await WIKI.models.users.setUserGroups(req.params.userId, req.body.groups, {
+            req,
+            from: currentGroups
+          })
         }
         // -> Login refuses an inactive account, but nothing re-checks a session it already holds:
         //    without this, deactivating somebody leaves them signed in wherever they already were
-        if (patch.isActive === false) {
+        if (req.body.isActive === false) {
           await WIKI.models.sessions.clearSessionsFromUser(req.params.userId)
         }
-        if (req.body.auth !== undefined) {
-          await WIKI.models.users.setUserAuthFlags(req.params.userId, req.body.auth)
+        if (hasAuthFlags) {
+          await WIKI.models.users.setUserAuthFlags(req.params.userId, authFlags)
         }
 
         // -> Group membership is listed because who is in which group IS the permission model, so a
@@ -2166,7 +2182,7 @@ async function routes(app: FastifyInstance) {
           changedFields: [
             ...Object.keys(patch),
             ...(req.body.groups !== undefined ? ['groups'] : []),
-            ...(req.body.auth !== undefined ? ['auth'] : [])
+            ...(hasAuthFlags ? ['auth'] : [])
           ],
           ...(req.body.groups !== undefined ? { groups: req.body.groups } : {})
         })

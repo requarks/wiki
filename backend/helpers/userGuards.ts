@@ -2,7 +2,7 @@ import { CustomError } from './common.ts'
 import { requestUserId } from './requester.ts'
 import { ELEVATED_PERMISSIONS, SYSTEM_PERMISSION, isElevated } from '../models/groups.ts'
 import type { FastifyRequest } from 'fastify'
-import type { GroupWithUserCount } from '../models/groups.ts'
+import type { StoredGroup } from '../models/groups.ts'
 
 /**
  * The guards that stand between an administrator and the accounts that administer the wiki.
@@ -109,12 +109,15 @@ export async function elevatedUserGuard(
  *   permissions at all, their only route to an elevated group would be through the membership of one
  *   that already exists.
  *
+ * A write to the group itself asks this from inside `updateGroup` / `deleteGroup`, of the locked row —
+ * see `GroupGuard`.
+ *
  * @param action What the caller was trying to do, as the message reads it back to them
  * @returns The refusal to throw, or null when the caller may proceed
  */
 export function elevatedGroupGuard(
   req: FastifyRequest,
-  group: GroupWithUserCount,
+  group: Pick<StoredGroup, 'permissions'>,
   action = 'change who belongs to the group'
 ): CustomError | null {
   if (WIKI.models.groups.holdsSystemPermission(req)) {
@@ -160,7 +163,8 @@ export function elevatedGroupGuard(
  * the stored one — upper case, say — must not read as a different, ordinary group here while naming
  * the elevated one there.
  *
- * @param current The groups the user is in now, as stored — empty when the user is being created
+ * @param current The groups the user is in now, as stored — empty when the user is being created. What
+ *   is then written has to be the difference from this same list, so hand it to `users.setUserGroups`
  * @param requested The membership being asked for, in full, as the request spelled it
  * @returns The refusal to throw, or null when the caller may proceed
  */

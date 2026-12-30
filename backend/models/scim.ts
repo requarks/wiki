@@ -3,7 +3,7 @@ import { durationToSeconds } from '../helpers/common.ts'
 import { groups as groupsTable, userGroups, users as usersTable } from '../db/schema.ts'
 import { matchesIpRanges, parseIpRange } from '../helpers/network.ts'
 import type { RateLimitPolicy } from './rateLimits.ts'
-import type { GroupPatch } from './groups.ts'
+import type { GroupGuard, GroupPatch } from './groups.ts'
 import type { UserPatch } from './users.ts'
 
 /**
@@ -951,11 +951,27 @@ export class Scim {
    *
    * Marking it here is what adopts an account somebody created by hand: a connector finds it with a
    * filter, writes its own version of the record onto it, and from that moment the directory owns it.
+   *
+   * @param user The account as the caller read and checked it, which is what a change is a change from
    */
   async applyUser(user: Record<string, any>, resource: ScimResource): Promise<void> {
     const { patch, meta } = this.userValuesFrom(resource)
+    const isDeactivated = patch.isActive === false
 
-    if (patch.email && patch.email !== user.email.toLowerCase()) {
+    /*
+      What the resource only repeats is left out of the write. A connector resends the whole record on
+      every sync, and the guard that let this one through was asked about changes alone
+      (`guardElevatedUserWrite`): written again, an `active: true` that changed nothing when it was
+      checked would enable an account an administrator has disabled since.
+    */
+    if (patch.email === user.email.toLowerCase()) {
+      delete patch.email
+    }
+    if (patch.isActive === user.isActive) {
+      delete patch.isActive
+    }
+
+    if (patch.email) {
       const clash = await WIKI.models.users.getByEmail(patch.email)
       if (clash && clash.id !== user.id) {
         throw new ScimError(409, 'A user with this email address already exists.', 'uniqueness')
@@ -981,7 +997,7 @@ export class Scim {
       re-checks — thirty days of access after the person left. This is the single most important line
       in the file.
     */
-    if (values.isActive === false) {
+    if (isDeactivated) {
       await WIKI.models.sessions.clearSessionsFromUser(user.id)
     }
   }
@@ -1166,10 +1182,15 @@ export class Scim {
     return id
   }
 
-  /** Rename a group and record its external id, leaving its permissions and rules untouched. */
+  /**
+   * Rename a group and record its external id, leaving its permissions and rules untouched.
+   *
+   * @param guard Whether the change is allowed, asked of the locked group — see `GroupGuard`
+   */
   async applyGroup(
     group: Record<string, any>,
-    { displayName, externalId }: { displayName?: string; externalId?: string | null }
+    { displayName, externalId }: { displayName?: string; externalId?: string | null },
+    guard: GroupGuard
   ): Promise<void> {
     const patch: GroupPatch = { isProvisioned: true }
     if (displayName !== undefined && displayName.trim() !== group.name) {
@@ -1192,7 +1213,7 @@ export class Scim {
       }
       patch.externalId = externalId
     }
-    await WIKI.models.groups.updateGroup(group.id, patch)
+    await WIKI.models.groups.updateGroup(group.id, patch, { guard })
   }
 
   /** The ids currently in a group, which `add` and `remove` are relative to. */
@@ -1224,8 +1245,8 @@ export class Scim {
   }
 
   /** Delete a group the directory owns. Its memberships go with it, by the foreign key's cascade. */
-  async deleteGroup(groupId: string): Promise<void> {
-    await WIKI.models.groups.deleteGroup(groupId)
+  async deleteGroup(groupId: string, guard: GroupGuard): Promise<void> {
+    await WIKI.models.groups.deleteGroup(groupId, { guard })
   }
 
   private isUuid(value: string): boolean {

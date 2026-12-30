@@ -12,6 +12,7 @@ import {
   ScimError
 } from '../models/scim.ts'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { GroupGuard } from '../models/groups.ts'
 
 /**
  * SCIM 2.0, at `/_scim/v2`.
@@ -598,6 +599,16 @@ async function routes(app: FastifyInstance) {
     return group
   }
 
+  /** `elevatedGroupGuard` as the group's own write asks it, of the locked row — see `GroupGuard`. */
+  function guardGroupWrite(req: FastifyRequest, action: string): GroupGuard {
+    return (group) => {
+      const refusal = elevatedGroupGuard(req, group, action)
+      if (refusal) {
+        throw asScimError(refusal)
+      }
+    }
+  }
+
   /**
    * Refuse a membership change the caller may not make.
    *
@@ -734,19 +745,14 @@ async function routes(app: FastifyInstance) {
     const group = await requireGroup(req.params.id)
     const body = resourceBody(req)
 
-    const refusal = elevatedGroupGuard(
-      req,
-      (await WIKI.models.groups.getGroupById(group.id))!,
-      'modify the group'
+    await WIKI.models.scim.applyGroup(
+      group,
+      {
+        displayName: body.displayName,
+        externalId: body.externalId === undefined ? undefined : body.externalId
+      },
+      guardGroupWrite(req, 'modify the group')
     )
-    if (refusal) {
-      throw asScimError(refusal)
-    }
-
-    await WIKI.models.scim.applyGroup(group, {
-      displayName: body.displayName,
-      externalId: body.externalId === undefined ? undefined : body.externalId
-    })
     // -> A PUT states the membership in full, so anybody it does not name is out of the group
     const { added, removed } = await applyMembership(req, group.id, memberIdsFrom(body))
 
@@ -766,18 +772,14 @@ async function routes(app: FastifyInstance) {
     const ops = WIKI.models.scim.parseGroupPatch(resourceBody(req))
 
     if (ops.displayName !== undefined || ops.externalId !== undefined) {
-      const refusal = elevatedGroupGuard(
-        req,
-        (await WIKI.models.groups.getGroupById(group.id))!,
-        'modify the group'
+      await WIKI.models.scim.applyGroup(
+        group,
+        {
+          displayName: ops.displayName,
+          externalId: ops.externalId
+        },
+        guardGroupWrite(req, 'modify the group')
       )
-      if (refusal) {
-        throw asScimError(refusal)
-      }
-      await WIKI.models.scim.applyGroup(group, {
-        displayName: ops.displayName,
-        externalId: ops.externalId
-      })
     }
 
     let changed: { added: string[]; removed: string[] } = { added: [], removed: [] }
@@ -823,16 +825,7 @@ async function routes(app: FastifyInstance) {
         `The group '${group.name}' was not created by provisioning, so it cannot be removed by it.`
       )
     }
-    const refusal = elevatedGroupGuard(
-      req,
-      (await WIKI.models.groups.getGroupById(group.id))!,
-      'delete the group'
-    )
-    if (refusal) {
-      throw asScimError(refusal)
-    }
-
-    await WIKI.models.scim.deleteGroup(group.id)
+    await WIKI.models.scim.deleteGroup(group.id, guardGroupWrite(req, 'delete the group'))
 
     await audit(req, 'admin', 'deleteGroup', {
       source: 'scim',

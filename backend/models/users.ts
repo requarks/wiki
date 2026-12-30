@@ -25,7 +25,7 @@ import {
   sql
 } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { flatten, uniq } from 'es-toolkit/array'
+import { difference, flatten, uniq } from 'es-toolkit/array'
 import { detectImageMime, resizeImageToSquareJpeg } from '../helpers/images.ts'
 import { buildTotpUri, generateTotpSecret, matchTotpStep } from '../helpers/totp.ts'
 import { CustomError } from '../helpers/common.ts'
@@ -1198,9 +1198,20 @@ class Users {
    * A membership that comes out different ends the user's sessions — see `sessions.refreshAccess`.
    * The user editor sends the groups back on every save, so an unchanged set is left alone.
    *
+   * Only the difference between `from` and `groupIds` is written, never the whole list. Whoever decided
+   * the new membership did so looking at the old one, and may have been allowed to only because a
+   * group was in both: writing that group back would return it to a user who was taken out of it in
+   * the meantime.
+   *
    * @param req The request making the change, whose own session is kept
+   * @param from The membership `groupIds` was decided against. Read here when left out, which is right
+   *   only for a caller that did not look at it
    */
-  async setUserGroups(userId: string, groupIds: string[], req?: FastifyRequest): Promise<void> {
+  async setUserGroups(
+    userId: string,
+    groupIds: string[],
+    { req, from }: { req?: FastifyRequest; from?: string[] } = {}
+  ): Promise<void> {
     const user = await this.getById(userId)
     // -> Resolved before the guests group is looked for, so that it is recognised however the
     //    caller spelled its id — see `groups.resolveGroupIds`
@@ -1222,18 +1233,27 @@ class Users {
       return
     }
 
-    const current = await this.getUserGroupIds(userId)
-
-    await WIKI.db.delete(userGroups).where(eq(userGroups.userId, userId))
-    if (wantedIds.length > 0) {
-      await WIKI.db
-        .insert(userGroups)
-        .values(wantedIds.map((groupId: string) => ({ userId, groupId })))
+    const current = from ?? (await this.getUserGroupIds(userId))
+    const added = difference(wantedIds, current)
+    const removed = difference(current, wantedIds)
+    if (added.length < 1 && removed.length < 1) {
+      return
     }
 
-    if (wantedIds.length !== current.length || wantedIds.some((id) => !current.includes(id))) {
-      await WIKI.models.sessions.refreshAccess([userId], req)
-    }
+    await WIKI.db.transaction(async (tx) => {
+      if (removed.length > 0) {
+        await tx
+          .delete(userGroups)
+          .where(and(eq(userGroups.userId, userId), inArray(userGroups.groupId, removed)))
+      }
+      if (added.length > 0) {
+        await tx
+          .insert(userGroups)
+          .values(added.map((groupId) => ({ userId, groupId })))
+          .onConflictDoNothing()
+      }
+    })
+    await WIKI.models.sessions.refreshAccess([userId], req)
   }
 
   /**
@@ -1289,12 +1309,11 @@ class Users {
       ? uniq([...matched.map((grp) => grp.id), ...current.filter((id) => autoEnroll.includes(id))])
       : uniq([...current, ...matched.map((grp) => grp.id)])
 
-    // -> Every login goes through here, and most of them change nothing: `setUserGroups` replaces the
-    //    whole membership, which is not worth doing to arrive back where it started
+    // -> Every login goes through here, and most of them change nothing
     if (wanted.length === current.length && wanted.every((id) => current.includes(id))) {
       return
     }
-    await this.setUserGroups(userId, wanted, req)
+    await this.setUserGroups(userId, wanted, { req, from: current })
     WIKI.models.flags.authDebug(
       `Set user ${userId} to ${wanted.length} group(s) from strategy ${strategy.id}'s group claim`
     )
@@ -1305,34 +1324,29 @@ class Users {
    * provider untouched.
    *
    * @param flags Any of `mustChangePwd`, `restrictLogin`, `tfaRequired`
-   * @returns False if the user does not exist
+   * @returns False if the user does not exist or does not use local authentication
    */
   async setUserAuthFlags(id: string, flags: Record<string, any>): Promise<boolean> {
-    const user = await this.getById(id)
-    if (!user) {
-      return false
-    }
-
     const localStrategyId = WIKI.data.systemIds.localAuthId
-    const auth = (user.auth ?? {}) as Record<string, any>
-    const current = auth[localStrategyId]
-    if (!current) {
-      // -> The user does not use local authentication, so there are no local flags to set
-      return false
-    }
-
+    const values: Record<string, boolean> = {}
     for (const key of ['mustChangePwd', 'restrictLogin', 'tfaRequired'] as const) {
       if (flags[key] !== undefined) {
-        current[key] = Boolean(flags[key])
+        values[key] = Boolean(flags[key])
       }
     }
-    auth[localStrategyId] = current
 
-    await WIKI.db
+    // -> Merged by the database rather than read, changed and written back: the same column holds the
+    //    password, and writing back a copy would undo a reset made since it was read
+    const local = sql`${usersTable.auth} -> ${localStrategyId}::text`
+    const result = await WIKI.db
       .update(usersTable)
-      .set({ auth, updatedAt: sql`now()` })
-      .where(eq(usersTable.id, id))
-    return true
+      .set({
+        auth: sql`${usersTable.auth} || jsonb_build_object(${localStrategyId}::text, (${local}) || ${JSON.stringify(values)}::jsonb)`,
+        updatedAt: sql`now()`
+      })
+      // -> A user who does not use local authentication has no local flags to set
+      .where(and(eq(usersTable.id, id), sql`jsonb_typeof(${local}) = 'object'`))
+    return (result.rowCount ?? 0) > 0
   }
 
   /**

@@ -325,13 +325,15 @@ class UsersImport {
    * @param req The request, whose own session is kept if it is among the accounts given a group
    */
   async apply(
-    { result, row, groupIds }: UserImportPlan,
+    { result, row, groupIds, addedGroupIds }: UserImportPlan,
     options: UserImportOptions,
     req: FastifyRequest
   ): Promise<UserImportResult> {
     if (result.status === 'updated') {
       try {
-        await WIKI.models.users.setUserGroups(result.id!, groupIds, req)
+        // -> Only what the plan adds. It was drawn up before the first row was written, and a user taken
+        //    out of a group since then is not to be put back by it
+        await WIKI.models.users.setUserGroups(result.id!, addedGroupIds, { req, from: [] })
         return result
       } catch (err: any) {
         WIKI.logger.warn(`Could not add user ${result.id} to groups: ${err.message}`)

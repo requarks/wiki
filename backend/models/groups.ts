@@ -20,6 +20,8 @@ import {
 import type { SystemIds } from './types.ts'
 import type { FastifyRequest } from 'fastify'
 
+type Transaction = Parameters<Parameters<typeof WIKI.db.transaction>[0]>[0]
+
 /** The permission that bypasses every check, and the one the guards below exist to protect. */
 export const SYSTEM_PERMISSION = 'manage:system'
 
@@ -282,6 +284,23 @@ export interface GroupPatch {
   isProvisioned?: boolean
   externalId?: string | null
 }
+
+/** A group as its own row holds it, with nothing counted beside it. */
+export type StoredGroup = Omit<GroupWithUserCount, 'userCount'>
+
+/**
+ * Asked about a group once its row is locked, by the write that is about to change it: throws to
+ * refuse, and nothing is written.
+ *
+ * Whether a caller may change a group turns on what the group holds, which another request may be
+ * changing at that moment. An answer read before the write is an answer about a group that may no
+ * longer exist by the time the write lands: one elevated in between would be changed by somebody who
+ * may not touch it, and one stripped of a permission in between would be handed it back by a request
+ * whose "unchanged" list was compared with the old one.
+ *
+ * Synchronous on purpose: a query made in here would wait for a second connection while holding one.
+ */
+export type GroupGuard = (group: StoredGroup) => void
 
 /**
  * Selection shared by getAllGroups() / getGroupById().
@@ -833,36 +852,49 @@ class Groups {
    * @param id Group ID
    * @param patch Fields to change — must not be empty
    * @param req The request making the change, whose own session is kept
+   * @param guard Whether the change is allowed, asked of the locked group — see `GroupGuard`
    * @returns Whether a group was updated
    */
-  async updateGroup(id: string, patch: GroupPatch, req?: FastifyRequest): Promise<boolean> {
-    const previous = patch.permissions
-      ? await WIKI.db
-          .select({ permissions: groupsTable.permissions })
-          .from(groupsTable)
-          .where(eq(groupsTable.id, id))
-      : []
-    const result = await WIKI.db
-      .update(groupsTable)
-      .set({
-        ...this.clampGuestPatch(id, this.normalizeRulePatch(patch)),
-        ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
-        // -> A set, stored as one: a permission named twice grants nothing more than once
-        ...(patch.permissions !== undefined
-          ? { permissions: [...new Set(patch.permissions)] }
-          : {}),
-        updatedAt: sql`now()`
-      })
-      .where(eq(groupsTable.id, id))
+  async updateGroup(
+    id: string,
+    patch: GroupPatch,
+    { req, guard }: { req?: FastifyRequest; guard?: GroupGuard } = {}
+  ): Promise<boolean> {
+    const previous = await WIKI.db.transaction(async (tx) => {
+      const group = await this.lockGroup(id, tx)
+      if (!group) {
+        return null
+      }
+      guard?.(group)
+      await tx
+        .update(groupsTable)
+        .set({
+          ...this.clampGuestPatch(id, this.normalizeRulePatch(patch)),
+          ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+          // -> A set, stored as one: a permission named twice grants nothing more than once
+          ...(patch.permissions !== undefined
+            ? { permissions: [...new Set(patch.permissions)] }
+            : {}),
+          updatedAt: sql`now()`
+        })
+        .where(eq(groupsTable.id, id))
+      return group
+    })
+    if (!previous) {
+      return false
+    }
     await this.reloadCacheEverywhere()
 
-    if (patch.permissions && previous.length > 0) {
-      const before = (previous[0]!.permissions ?? []) as string[]
-      if (!samePermissions(before, patch.permissions)) {
-        await WIKI.models.sessions.refreshAccess(await this.memberIds(id), req)
-      }
+    if (patch.permissions && !samePermissions(previous.permissions ?? [], patch.permissions)) {
+      await WIKI.models.sessions.refreshAccess(await this.memberIds(id), req)
     }
-    return (result.rowCount ?? 0) > 0
+    return true
+  }
+
+  /** Read a group and hold its row until the transaction ends, so that what was read stays true. */
+  private async lockGroup(id: string, tx: Transaction): Promise<StoredGroup | null> {
+    const rows = await tx.select().from(groupsTable).where(eq(groupsTable.id, id)).for('update')
+    return (rows[0] as StoredGroup) ?? null
   }
 
   /** Every user in a group, the guest account included. */
@@ -940,11 +972,19 @@ class Groups {
    *
    * @param id Group ID
    * @param req The request making the change, whose own session is kept
+   * @param guard Whether the deletion is allowed, asked of the locked group — see `GroupGuard`
    * @returns Whether a group was deleted
    */
-  async deleteGroup(id: string, req?: FastifyRequest): Promise<boolean> {
+  async deleteGroup(
+    id: string,
+    { req, guard }: { req?: FastifyRequest; guard?: GroupGuard } = {}
+  ): Promise<boolean> {
     const members = await this.memberIds(id)
     const result = await WIKI.db.transaction(async (tx) => {
+      const group = await this.lockGroup(id, tx)
+      if (group) {
+        guard?.(group)
+      }
       await tx
         .update(authenticationTable)
         .set({
