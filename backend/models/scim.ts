@@ -196,7 +196,7 @@ export class Scim {
    * Whether this address may reach the endpoint at all.
    *
    * An empty allow list means every address, so the restriction is off until somebody writes one —
-   * see `matchesIpRanges`. What an address MEANS depends on `security.trustProxy`: with it off, a
+   * see `matchesIpRanges`. What an address MEANS depends on `security.proxyTrust`: with no proxy trusted, a
    * wiki behind a proxy sees the proxy for every request, and a list of the directory's published
    * egress ranges would then refuse everybody. The admin screen says so beside the field.
    */

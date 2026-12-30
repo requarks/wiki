@@ -17,7 +17,9 @@ import { requestUserId } from '../helpers/requester.ts'
 import { CustomError } from '../helpers/common.ts'
 import { CONTENT_FIXES } from '../helpers/contentFixes.ts'
 import { isImageEditingAvailable } from '../helpers/images.ts'
+import { isServedHostname, seenUnder } from '../helpers/requestTrust.ts'
 import type { ContentFix } from '../helpers/contentFixes.ts'
+import type { ProxyTrust } from '../helpers/requestTrust.ts'
 import { actorFrom, userRequired } from './pages.ts'
 import { COMMENT_MAX_LENGTH, COMMENT_MIN_LENGTH, HANDLE_PATTERN } from '../models/comments.ts'
 import type { DatedCommentInput } from '../models/comments.ts'
@@ -177,7 +179,8 @@ async function getDatabaseInfo() {
         current_setting('max_connections') AS "maxConnections"
     `),
     WIKI.db.execute(sql`
-      SELECT name FROM ${sql.identifier(WIKI.config.db.schema)}.migrations ORDER BY id DESC LIMIT 1
+      SELECT name, count(*) OVER () AS total
+      FROM ${sql.identifier(WIKI.config.db.schema)}.migrations ORDER BY id DESC LIMIT 1
     `)
   ])
   const { size, connections, maxConnections } = stats.rows[0] as Record<string, string | null>
@@ -185,7 +188,9 @@ async function getDatabaseInfo() {
     size: size === null ? null : filesize(Number(size)),
     connections: Number(connections),
     maxConnections: Number(maxConnections),
-    lastMigration: (migrations.rows[0]?.name as string | undefined) ?? null
+    lastMigration: (migrations.rows[0]?.name as string | undefined) ?? null,
+    // -> A count is a bigint, which the driver hands over as a string
+    migrationsTotal: Number(migrations.rows[0]?.total ?? 0)
   }
 }
 
@@ -258,7 +263,11 @@ async function routes(app: FastifyInstance) {
                     description: 'Open on the whole database server, not only by the wiki.'
                   },
                   maxConnections: { type: 'number' },
-                  lastMigration: { type: ['string', 'null'] }
+                  lastMigration: { type: ['string', 'null'] },
+                  migrationsTotal: {
+                    type: 'number',
+                    description: 'How many migrations have been applied to the database.'
+                  }
                 }
               },
               dataRoomsKey: {
@@ -558,7 +567,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Update the security configuration',
         description:
-          'Accepts any subset of the fields. The referrer policy, HSTS, CORS and `uploadMaxFileSize` are read when the HTTP server starts and therefore apply after a restart; `csp`, `framing`, `trustProxy`, `forceAssetDownload`, the rate limit, `privateFetchAllowList`, the `storageAllow*` settings and the `webhookAllow*` settings are read per request and apply at once. `csp` and `framing` are each replaced whole.',
+          'Accepts any subset of the fields. The referrer policy, HSTS, CORS and `uploadMaxFileSize` are read when the HTTP server starts and therefore apply after a restart; `csp`, `framing`, `proxyTrust`, `trustForwardedHost`, `refuseUnknownHostnames`, `forceAssetDownload`, the rate limit, `privateFetchAllowList`, the `storageAllow*` settings and the `webhookAllow*` settings are read per request and apply at once. `csp`, `framing` and `proxyTrust` are each replaced whole. Refused when the request making the change would be refused by it, as by turning `refuseUnknownHostnames` on behind a proxy that does not pass the hostname on.',
         tags: ['System'],
         body: { $ref: 'SecurityConfig#' },
         response: {
@@ -588,6 +597,16 @@ async function routes(app: FastifyInstance) {
         return reply.badRequest(invalid)
       }
 
+      const next = { ...WIKI.models.security.getConfig(), ...patch }
+      if (next.refuseUnknownHostnames && !req.apiKey) {
+        const { hostname } = seenUnder(req, next.proxyTrust, next.trustForwardedHost)
+        if (!isServedHostname(hostname, Object.keys(WIKI.sitesMappings))) {
+          return reply.badRequest(
+            `With these settings the wiki would refuse this very request: it arrives for the hostname "${hostname}", which no site has. Behind a reverse proxy, have it pass the original Host header on.`
+          )
+        }
+      }
+
       if (!(await WIKI.models.security.updateConfig(patch))) {
         return reply.internalServerError('Failed to save the security configuration.')
       }
@@ -599,6 +618,73 @@ async function routes(app: FastifyInstance) {
       return {
         ok: true,
         message: 'Security configuration updated successfully.'
+      }
+    }
+  )
+
+  /**
+   * PREVIEW A PROXY SETTING
+   */
+  app.post<{ Body: { proxyTrust: ProxyTrust; trustForwardedHost: boolean } }>(
+    '/security/proxy-preview',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Show what this request looks like under a proxy setting',
+        description:
+          'Nothing is saved: the connection and headers of the request itself, and the client address and hostname the wiki would take from them with the settings given.',
+        tags: ['System'],
+        body: {
+          type: 'object',
+          required: ['proxyTrust', 'trustForwardedHost'],
+          properties: {
+            proxyTrust: { $ref: 'ProxyTrust#' },
+            trustForwardedHost: { type: 'boolean' }
+          }
+        },
+        response: {
+          200: {
+            description: 'The request as it was received, and as it would be read',
+            type: 'object',
+            properties: {
+              message: {
+                type: 'string',
+                description: 'Why the setting cannot be saved, or empty when it can.'
+              },
+              connectionAddress: {
+                type: 'string',
+                description:
+                  'Who is connected to the server: the browser, or the proxy nearest to the wiki.'
+              },
+              forwardedFor: {
+                type: 'string',
+                description: 'The `X-Forwarded-For` header as it arrived, or empty.'
+              },
+              forwardedHost: {
+                type: 'string',
+                description: 'The `X-Forwarded-Host` header as it arrived, or empty.'
+              },
+              host: { type: 'string', description: 'The `Host` header as it arrived.' },
+              clientAddress: { type: 'string', description: 'The address the wiki would use.' },
+              hostname: { type: 'string', description: 'The hostname the wiki would use.' }
+            }
+          }
+        }
+      }
+    },
+    async (req) => {
+      const { proxyTrust, trustForwardedHost } = WIKI.models.security.pickFields(req.body)
+      const message = WIKI.models.security.validate({ proxyTrust }) ?? ''
+      return {
+        message,
+        // -> A setting that cannot be read is shown as trusting nobody
+        ...seenUnder(
+          req,
+          message ? { mode: 'NONE', addresses: [], hops: 1 } : proxyTrust,
+          trustForwardedHost
+        )
       }
     }
   )

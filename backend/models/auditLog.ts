@@ -110,6 +110,8 @@ export const AUDIT_ACTIONS = {
     'grantOAuthAccess'
   ],
   admin: [
+    'acknowledgeAlert',
+    'unacknowledgeAlert',
     'createApiKey',
     'revokeApiKey',
     'deleteUserAccessToken',

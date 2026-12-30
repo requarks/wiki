@@ -58,6 +58,7 @@ import {
   splitLocalePath,
   stripPageExtension
 } from './helpers/common.ts'
+import { cleanForwardedHeaders, isServedHostname, isTrustedHop } from './helpers/requestTrust.ts'
 import { corsOrigin, privateCacheControl } from './helpers/security.ts'
 
 const nanoid = customAlphabet('1234567890abcdef', 10)
@@ -286,6 +287,10 @@ async function postBoot() {
   await WIKI.models.extensions.refreshFromDisk()
   await WIKI.models.extensions.logState()
 
+  // -> So that an alert this release adds, or an upgrade causes, dates from now rather than from the
+  //    first time an administrator looks
+  await WIKI.models.adminAlerts.refresh()
+
   // -> The icon cache is derived from the db and starts empty on a fresh instance
   await WIKI.models.icons.ensureCacheDir()
 
@@ -352,15 +357,15 @@ async function initHTTPServer() {
       level: 'error'
     },
     /*
-      A function rather than the boolean itself, so that the setting is answered per request instead
-      of being baked in here: the value fastify is handed at construction can never change, and this
+      Which proxies are believed (`security.proxyTrust`). A function, so that the setting is answered
+      per request instead of being baked in here: the value fastify is handed at construction can never change, and this
       is the one security setting whose effect an administrator checks immediately — an audit entry
-      or a rate limit recorded against the proxy rather than the visitor. Turning it on and being
+      or a rate limit recorded against the proxy rather than the visitor. Setting it up and being
       told to restart before it means anything is how a wrong address gets read as a bug.
 
-      Fastify only asks whether a given hop is trusted, and it asks per hop per request, so
-      returning false for all of them is exactly the `false` behaviour: `proxy-addr` truncates the
-      chain at the socket, and `req.ip` / `req.host` / `req.protocol` come from the connection and
+      Fastify asks whether a given hop is trusted, per hop per request, hop 0 being whoever is
+      connected. Returning false for all of them is exactly the `false` behaviour: `proxy-addr`
+      truncates the chain at the socket, and `req.ip` / `req.host` / `req.protocol` come from the connection and
       the Host header as they would with the option off. The truthiness of the function is what
       matters at construction time, not the setting.
 
@@ -369,13 +374,9 @@ async function initHTTPServer() {
       handler REPLACES `WIKI.config` with a merged copy rather than mutating it. Hoisting this to a
       captured `WIKI.config.security` would keep working on the instance the administrator happened to
       hit and silently freeze on every other one. Verified across two instances sharing a database.
-
-      Note that `true` trusts the whole chain and therefore takes the LEFTMOST `X-Forwarded-For`
-      entry, which a client can put anything it likes into. That is the meaning of the setting as it
-      stands; a deployment where clients can reach the wiki without passing the proxy needs a hop
-      count or a CIDR list, which this setting cannot express yet.
     */
-    trustProxy: () => WIKI.config.security?.trustProxy === true,
+    trustProxy: (address: string, hop: number) =>
+      isTrustedHop(address, hop, WIKI.config.security?.proxyTrust),
     routerOptions: {
       ignoreTrailingSlash: true
     }
@@ -385,6 +386,14 @@ async function initHTTPServer() {
     livenessEndpoint: '/_live',
     readinessEndpoint: '/_ready',
     kubernetes: Boolean(process.env.KUBERNETES_SERVICE_HOST)
+  })
+
+  /*
+    Before every other hook, and registered on the root before any plugin: from here on, `req.ip` and
+    `req.host` read headers that have been through this. See `cleanForwardedHeaders`.
+  */
+  app.addHook('onRequest', async (req) => {
+    cleanForwardedHeaders(req.headers, WIKI.config.security?.trustForwardedHost === true)
   })
 
   app.register(fastifySensible)
@@ -428,7 +437,7 @@ async function initHTTPServer() {
 
   // -> Every setting below comes from the admin area's security view, and every one of them is read
   //    once, here, so a change takes effect on the next restart. Not every setting in that view is:
-  //    `trustProxy` above, `forceAssetDownload` and the rate limit elsewhere, and the CSP and framing
+  //    `proxyTrust` above, `forceAssetDownload` and the rate limit elsewhere, and the CSP and framing
   //    settings below are read per request, which is why the view marks the restart on the
   //    individual options rather than on the page.
   const security = WIKI.config.security
@@ -810,6 +819,29 @@ async function initHTTPServer() {
         return reply.forbidden(`This personal access token does not have the ${scope} scope.`)
       }
     }
+  })
+
+  /*
+    The API at a hostname no site has, refused while `security.refuseUnknownHostnames` is on. A page on
+    somebody else's domain can have that domain resolve to this server (DNS rebinding), and is then the
+    same origin as the wiki as far as the browser is concerned: it reads whatever a guest may read,
+    from inside a network only the visitor can reach. The hostname in the request is the one thing
+    it cannot choose — which holds only as long as `X-Forwarded-Host` is not taken from a client.
+
+    A request with a verified key or token is let through, since such a page has none to send, and an
+    integration calling the wiki by address or by an internal name does. Everything else under the
+    API is refused, a route given a site's ID included: that is the case this is for.
+  */
+  app.addHook('onRequest', async (req, reply) => {
+    if (
+      WIKI.config.security?.refuseUnknownHostnames !== true ||
+      req.apiKey ||
+      !(req.routeOptions.url ?? '').startsWith('/_api') ||
+      isServedHostname(req.hostname, Object.keys(WIKI.sitesMappings))
+    ) {
+      return
+    }
+    return reply.notFound(`There is no wiki site at the hostname this was sent to: ${req.hostname}`)
   })
 
   // ----------------------------------------

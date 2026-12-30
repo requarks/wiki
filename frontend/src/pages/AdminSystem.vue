@@ -73,7 +73,16 @@
             <w-item-section>
               <div class="flex flex-wrap gap-2">
                 <div class="min-w-0 flex-1">
-                  <div class="text-caption dark-value">{{ state.info.latestVersion }}</div>
+                  <div class="text-caption dark-value flex items-center gap-2">
+                    <span>{{ state.info.latestVersion }}</span>
+                    <status-light
+                      v-if="adminStore.versionStatus === `outdated`"
+                      class="update-dot ms-auto"
+                      color="warning"
+                      pulse
+                      role="img"
+                      :aria-label="t(`admin.dashboard.versionUpdateAvailable`)" />
+                  </div>
                 </div>
                 <div class="flex-none">
                   <w-btn
@@ -234,21 +243,10 @@
       </div>
       <div class="col-span-12 lg:col-span-6">
         <!-- ----------------------- -->
-        <!-- ENGINES -->
+        <!-- DATABASE -->
         <!-- ----------------------- -->
         <w-card class="pb-2">
-          <w-card-header>{{ t('admin.system.engines') }}</w-card-header>
-          <w-item>
-            <blueprint-icon icon="nodejs" :hue-rotate="-45" />
-            <w-item-section>
-              <w-item-label>Node.js</w-item-label>
-              <w-item-label caption>{{ t('admin.system.nodejsHint') }}</w-item-label>
-            </w-item-section>
-            <w-item-section>
-              <w-item-label class="dark-value" caption>{{ state.info.nodeVersion }}</w-item-label>
-            </w-item-section>
-          </w-item>
-          <w-separator inset />
+          <w-card-header>{{ t('admin.system.databaseInfo') }}</w-card-header>
           <w-item>
             <blueprint-icon icon="postgresql" :hue-rotate="-45" />
             <w-item-section>
@@ -313,6 +311,21 @@
                 }}</w-item-label>
               </w-item-section>
             </w-item>
+            <w-separator inset />
+            <w-item>
+              <blueprint-icon icon="todo-list" :hue-rotate="-45" />
+              <w-item-section>
+                <w-item-label>{{ t('admin.system.databaseMigrationsTotal') }}</w-item-label>
+                <w-item-label caption>{{
+                  t('admin.system.databaseMigrationsTotalHint')
+                }}</w-item-label>
+              </w-item-section>
+              <w-item-section>
+                <w-item-label class="dark-value" caption>{{
+                  state.info.database.migrationsTotal
+                }}</w-item-label>
+              </w-item-section>
+            </w-item>
           </template>
         </w-card>
         <!-- ----------------------- -->
@@ -369,6 +382,17 @@
           </w-item>
           <w-separator inset />
           <w-item>
+            <blueprint-icon icon="nodejs" :hue-rotate="-45" />
+            <w-item-section>
+              <w-item-label>Node.js</w-item-label>
+              <w-item-label caption>{{ t('admin.system.nodejsHint') }}</w-item-label>
+            </w-item-section>
+            <w-item-section>
+              <w-item-label class="dark-value" caption>{{ state.info.nodeVersion }}</w-item-label>
+            </w-item-section>
+          </w-item>
+          <w-separator inset />
+          <w-item>
             <blueprint-icon icon="program" :hue-rotate="-45" />
             <w-item-section>
               <w-item-label>{{ t('admin.system.workingDirectory') }}</w-item-label>
@@ -408,6 +432,7 @@ import { loading } from '@/composables/loading'
 import { dialog } from '@/composables/dialog'
 import { relativeDate } from '@/helpers/datetime'
 
+import { useAdminStore } from '@/stores/admin'
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 
@@ -420,6 +445,7 @@ const dark = useDark()
 
 // STORES
 
+const adminStore = useAdminStore()
 const siteStore = useSiteStore()
 const userStore = useUserStore()
 
@@ -578,6 +604,14 @@ Total RAM: ${state.info.ramTotal}`
       background-color: $dark-4;
       color: #fff;
     }
+  }
+
+  /* -> `status-light` is a bar sized by whatever it sits in; here it wants to be a dot */
+  .update-dot {
+    width: 8px;
+    height: 8px;
+    min-height: 8px;
+    flex: none;
   }
 }
 </style>

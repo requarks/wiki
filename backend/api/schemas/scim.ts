@@ -57,7 +57,7 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         type: 'array',
         items: { type: 'string', maxLength: 64 },
         description:
-          'Addresses allowed to reach `/_scim/v2`, as single addresses or CIDR subnets (`203.0.113.4`, `203.0.113.0/24`, `2001:db8::/32`). EMPTY means no restriction, leaving the bearer token as the only thing in front of the endpoint. What an address means depends on `security.trustProxy`.'
+          'Addresses allowed to reach `/_scim/v2`, as single addresses or CIDR subnets (`203.0.113.4`, `203.0.113.0/24`, `2001:db8::/32`). EMPTY means no restriction, leaving the bearer token as the only thing in front of the endpoint. What an address means depends on `security.proxyTrust`.'
       }
     }
   })

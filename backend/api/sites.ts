@@ -3,6 +3,7 @@ import { audit } from '../helpers/audit.ts'
 import { CustomError, isRedirectTarget, normalizePastedDestination } from '../helpers/common.ts'
 import { maintenanceForRequest, MAINTENANCE_MODES } from '../helpers/maintenance.ts'
 import type { MaintenanceMode } from '../helpers/maintenance.ts'
+import { hostnameChangeRefusal } from '../helpers/requestTrust.ts'
 import { detectImageMime, detectSvg, imageMimeTypes, svgMimeType } from '../helpers/images.ts'
 import { siteAssetKinds } from '../models/sites.ts'
 import type { SiteAssetKind } from '../models/sites.ts'
@@ -521,6 +522,18 @@ async function routes(app: FastifyInstance) {
         }
       }
 
+      if (req.body.hostname !== undefined) {
+        const refusal = hostnameChangeRefusal(
+          req,
+          Object.values(WIKI.sites).map((s: any) =>
+            s.id === site.id ? req.body.hostname : s.hostname
+          )
+        )
+        if (refusal) {
+          throw new CustomError('siteUpdateHostnameUnreachable', refusal)
+        }
+      }
+
       // -> Validate locales against the installed ones, and against what the site ends up with once
       //    the patch is merged, so that a partial update cannot leave the primary locale inactive
       if (req.body.locales) {
@@ -997,6 +1010,15 @@ async function routes(app: FastifyInstance) {
       //    does not buy it
       if (force && !WIKI.models.groups.actorForRequest(req).permissions.includes('manage:system')) {
         return reply.forbidden('Only an administrator with manage:system may force a site delete.')
+      }
+      const refusal = hostnameChangeRefusal(
+        req,
+        Object.values(WIKI.sites)
+          .filter((s: any) => s.id !== req.params.siteId)
+          .map((s: any) => s.hostname)
+      )
+      if (refusal) {
+        return reply.conflict(refusal)
       }
       try {
         if ((await WIKI.models.sites.countSites()) <= 1) {

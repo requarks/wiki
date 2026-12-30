@@ -219,7 +219,7 @@
                    so a list written against the directory's published egress ranges would refuse
                    everybody. Same warning the Metrics screen carries over its address classes. -->
               <w-item-label
-                v-if="!state.trustProxy"
+                v-if="!state.trustsProxies"
                 class="text-caption text-deep-orange mt-2 flex items-start">
                 <w-icon class="mr-1 mt-px" name="la:exclamation-triangle" size="xs" />
                 <span>{{ t('admin.scim.proxyWarning') }}</span>
@@ -444,7 +444,7 @@ const state = reactive({
   apiEnabled: true,
   // -> Read only, and only to warn: with the proxy headers untrusted every request carries the
   //    proxy's address, so an allow list would be matched against the wrong thing
-  trustProxy: true,
+  trustsProxies: true,
   config: {
     deleteAction: 'deactivate',
     emailSource: 'userName',
@@ -515,7 +515,7 @@ async function load() {
     state.config = { ...state.config, ...config }
     state.status = { ...state.status, ...status }
     state.apiEnabled = api?.isEnabled === true
-    state.trustProxy = security?.trustProxy === true
+    state.trustsProxies = security?.proxyTrust?.mode !== 'NONE'
     // -> Back into the box one per line; `config.ipAllowList` itself is not bound to anything
     state.ipAllowListText = (config?.ipAllowList ?? []).join('\n')
     /*

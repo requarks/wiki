@@ -102,6 +102,13 @@ class RateLimits {
   }
 
   /**
+   * Lift every limit on signing in: the ones counted per client address (`limitAuthAttempts`).
+   */
+  async resetAuth(): Promise<void> {
+    await WIKI.db.delete(rateLimitsTable).where(sql`starts_with(${rateLimitsTable.key}, 'auth:')`)
+  }
+
+  /**
    * Drop rows nothing has touched for a day.
    *
    * Only ever about reclaiming space: a stale row is already harmless, since the next attempt on that

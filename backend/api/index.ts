@@ -39,6 +39,7 @@ async function routes(app: FastifyInstance) {
   await import('./schemas/user.ts').then((m) => m.registerSchemas(app))
 
   // Register routes
+  app.register(import('./adminAlerts.ts'), { prefix: '/system/alerts' })
   app.register(import('./analytics.ts'))
   app.register(import('./apiKeys.ts'), { prefix: '/api-keys' })
   app.register(import('./approvals.ts'))

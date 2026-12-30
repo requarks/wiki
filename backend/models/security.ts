@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { mapValues } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 import { parseIpRange } from '../helpers/network.ts'
+import { proxyTrustRefusal } from '../helpers/requestTrust.ts'
 import { CORS_MODES } from '../helpers/security.ts'
 import {
   CSP_MODES,
@@ -19,6 +20,7 @@ import {
   withRequirements
 } from '../helpers/csp.ts'
 import type { CspDirectives } from '../helpers/csp.ts'
+import type { ProxyTrust } from '../helpers/requestTrust.ts'
 
 /** Fields stored in the `security` settings blob. */
 export const SECURITY_FIELDS = [
@@ -36,12 +38,14 @@ export const SECURITY_FIELDS = [
   'framing',
   'hstsDuration',
   'privateFetchAllowList',
+  'proxyTrust',
+  'refuseUnknownHostnames',
   'storageAllowAnyHostKey',
   'storageAllowExternalPaths',
   'storageAllowLocalCredentials',
   'storageAllowLoopback',
   'storageAllowPrivateNetworks',
-  'trustProxy',
+  'trustForwardedHost',
   'uploadMaxFileSize',
   'uploadMaxFiles',
   'uploadScanSVG',
@@ -155,6 +159,21 @@ function assembleHeaders(
   return headers
 }
 
+/** A proxy setting as a client sent it, in the one form it is stored in. */
+function normalizeProxyTrust(trust: any): ProxyTrust {
+  return {
+    mode: String(trust?.mode ?? ''),
+    addresses: [
+      ...new Set(
+        (Array.isArray(trust?.addresses) ? trust.addresses : [])
+          .map((entry: unknown) => String(entry).trim())
+          .filter(Boolean)
+      )
+    ] as string[],
+    hops: Number(trust?.hops ?? 1)
+  }
+}
+
 /**
  * Security model
  *
@@ -163,7 +182,8 @@ function assembleHeaders(
  * at the top: the referrer policy, HSTS and CORS are read by the `Security` section of `index.ts` when
  * the HTTP server starts, and `uploadMaxFileSize` by the upload route's body limit when it is
  * registered, so those take effect on the next restart. The Content-Security-Policy and the framing
- * setting (`documentPolicy`), `trustProxy`, the rate limit fields, `forceAssetDownload`,
+ * setting (`documentPolicy`), `proxyTrust`, `trustForwardedHost`, `refuseUnknownHostnames`, the rate
+ * limit fields, `forceAssetDownload`,
  * `privateFetchAllowList`, the storage settings (`storagePolicy`) and the webhook settings
  * (`webhookPolicy` in `models/hooks.ts`) are read per request or per operation and apply as soon as
  * they are saved.
@@ -208,6 +228,9 @@ class Security {
           )
         ]
       }
+    }
+    if (patch.proxyTrust !== undefined) {
+      patch.proxyTrust = normalizeProxyTrust(patch.proxyTrust)
     }
     if (Array.isArray(patch.privateFetchAllowList)) {
       // -> Normalised on the way in, so what is stored is exactly what `validate` checked
@@ -284,6 +307,15 @@ class Security {
     )
     if (badRange) {
       return `'${badRange}' is not an IP address or CIDR range, e.g. 10.0.0.5 or 10.0.0.0/24.`
+    }
+
+    const badProxies = proxyTrustRefusal(merged.proxyTrust)
+    if (badProxies) {
+      return badProxies
+    }
+    // -> Kept by an installation that was upgraded with it, and not to be gone back to once left
+    if (merged.proxyTrust.mode === 'ALL' && this.getConfig().proxyTrust?.mode !== 'ALL') {
+      return 'Trusting every proxy lets any visitor choose the address the wiki sees them at, so it can no longer be turned on. List the addresses of your proxies, or say how many there are.'
     }
 
     if (merged.enforceHsts && !(merged.hstsDuration > 0)) {

@@ -118,17 +118,129 @@
           </w-item>
           <w-separator class="my-2" inset />
           <w-item tag="label">
-            <blueprint-icon icon="door-sensor-alarmed" />
+            <blueprint-icon icon="dns" />
             <w-item-section>
-              <w-item-label>{{ t(`admin.security.trustProxy`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.security.trustProxyHint`) }}</w-item-label>
+              <w-item-label>{{ t(`admin.security.refuseUnknownHostnames`) }}</w-item-label>
+              <w-item-label caption>{{
+                t(`admin.security.refuseUnknownHostnamesHint`)
+              }}</w-item-label>
             </w-item-section>
             <w-item-section avatar>
               <w-toggle
-                v-model="state.config.trustProxy"
-                :aria-label="t(`admin.security.trustProxy`)" />
+                v-model="state.config.refuseUnknownHostnames"
+                :aria-label="t(`admin.security.refuseUnknownHostnames`)" />
             </w-item-section>
           </w-item>
+        </w-card>
+        <!-- ----------------------- -->
+        <!-- Reverse Proxy -->
+        <!-- ----------------------- -->
+        <w-card class="pb-2 mt-4">
+          <w-card-header>{{ t('admin.security.proxy') }}</w-card-header>
+          <w-item v-if="state.config.proxyTrust.mode === `ALL`" class="pt-0">
+            <w-item-section>
+              <w-card class="bg-negative text-white rounded" flat>
+                <w-card-section class="items-center" horizontal>
+                  <w-card-section class="flex-none pr-0">
+                    <w-icon name="la:exclamation-triangle" size="lg" />
+                  </w-card-section>
+                  <w-card-section class="text-caption">
+                    {{ t('admin.security.proxyTrustAllWarn') }}
+                  </w-card-section>
+                </w-card-section>
+              </w-card>
+            </w-item-section>
+          </w-item>
+          <w-item>
+            <blueprint-icon icon="door-sensor-alarmed" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.security.proxyTrust`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.security.proxyTrustHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section style="flex: 0 0 240px">
+              <w-select
+                v-model="state.config.proxyTrust.mode"
+                :options="proxyTrustModes"
+                option-value="value"
+                option-label="text"
+                emit-value
+                map-options
+                dense
+                :aria-label="t(`admin.security.proxyTrust`)" />
+            </w-item-section>
+          </w-item>
+          <template v-if="state.config.proxyTrust.mode === `ADDRESSES`">
+            <w-separator class="my-2" inset />
+            <w-item>
+              <blueprint-icon icon="address" top />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.proxyAddresses`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.security.proxyAddressesHint`) }}</w-item-label>
+                <w-input
+                  class="mt-2"
+                  dense
+                  type="textarea"
+                  :rows="3"
+                  v-model="state.proxyAddressesText"
+                  :placeholder="t(`admin.security.proxyAddressesPlaceholder`)"
+                  :aria-label="t(`admin.security.proxyAddresses`)" />
+              </w-item-section>
+            </w-item>
+          </template>
+          <template v-if="state.config.proxyTrust.mode === `HOPS`">
+            <w-separator class="my-2" inset />
+            <w-item>
+              <blueprint-icon icon="symlink-directory" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.proxyHops`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.security.proxyHopsHint`) }}</w-item-label>
+              </w-item-section>
+              <w-item-section style="flex: 0 0 240px">
+                <w-input
+                  v-model.number="state.config.proxyTrust.hops"
+                  dense
+                  :aria-label="t(`admin.security.proxyHops`)" />
+              </w-item-section>
+            </w-item>
+          </template>
+          <template v-if="state.config.proxyTrust.mode !== `NONE`">
+            <w-separator class="my-2" inset />
+            <w-item tag="label">
+              <blueprint-icon icon="website" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.trustForwardedHost`) }}</w-item-label>
+                <w-item-label caption>{{
+                  t(`admin.security.trustForwardedHostHint`)
+                }}</w-item-label>
+              </w-item-section>
+              <w-item-section avatar>
+                <w-toggle
+                  v-model="state.config.trustForwardedHost"
+                  :aria-label="t(`admin.security.trustForwardedHost`)" />
+              </w-item-section>
+            </w-item>
+          </template>
+          <template v-if="state.proxyPreview">
+            <w-separator class="my-2" inset />
+            <w-item>
+              <blueprint-icon icon="scan" top />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.security.proxyPreview`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.security.proxyPreviewHint`) }}</w-item-label>
+                <div v-if="state.proxyPreview.message" class="mt-2 text-caption text-negative">
+                  {{ state.proxyPreview.message }}
+                </div>
+                <dl v-else class="admin-security-seen mt-2 text-caption">
+                  <template v-for="row of proxyPreviewRows" :key="row.label">
+                    <dt>{{ row.label }}</dt>
+                    <dd :class="{ 'font-semibold': row.isResult }">
+                      <code>{{ row.value || '—' }}</code>
+                    </dd>
+                  </template>
+                </dl>
+              </w-item-section>
+            </w-item>
+          </template>
         </w-card>
         <!-- ----------------------- -->
         <!-- Embedding -->
@@ -505,12 +617,12 @@
                     <w-icon name="la:exclamation-triangle" size="lg" />
                   </w-card-section>
                   <w-card-section class="text-caption">
-                    <!-- -> With `trustProxy` off behind a proxy every request carries the proxy's
+                    <!-- -> With no proxy trusted behind one, every request carries the proxy's
                          address, so one visitor going over the limit takes everybody with them -->
-                    <div v-if="!state.config.trustProxy">
+                    <div v-if="state.config.proxyTrust.mode === `NONE`">
                       {{ t('admin.security.rateLimitProxyWarn') }}
                     </div>
-                    <div :class="{ 'mt-1': !state.config.trustProxy }">
+                    <div :class="{ 'mt-1': state.config.proxyTrust.mode === `NONE` }">
                       {{ t('admin.security.rateLimitRecommended') }}
                     </div>
                   </w-card-section>
@@ -883,16 +995,18 @@ import { notify } from '@/composables/notify'
 import { loading } from '@/composables/loading'
 import { useDark } from '@/composables/dark'
 
+import { useAdminStore } from '@/stores/admin'
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 import { formatCspPolicy, parseCspPolicy } from '@/helpers/csp'
 
 import { filesize } from 'filesize'
 import filesizeParser from 'filesize-parser'
-import { apiErrorMessage } from '@/helpers/apiError'
+import { answered, apiErrorMessage } from '@/helpers/apiError'
 
 // STORES
 
+const adminStore = useAdminStore()
 const siteStore = useSiteStore()
 const userStore = useUserStore()
 
@@ -922,7 +1036,9 @@ const state = reactive({
     forceAssetDownload: false,
     framing: { mode: 'NONE', origins: [] },
     hstsDuration: 0,
-    trustProxy: false,
+    proxyTrust: { mode: 'NONE', addresses: [], hops: 1 },
+    trustForwardedHost: false,
+    refuseUnknownHostnames: true,
     authRateLimitEnabled: true,
     authRateLimitMax: 10,
     authRateLimitWindow: '5m',
@@ -944,6 +1060,11 @@ const state = reactive({
   // -> A list in the API, one entry per line here
   privateFetchAllowListText: '',
   framingOriginsText: '',
+  proxyAddressesText: '',
+  /** Whether every proxy is trusted as saved: the one case where that is still offered. */
+  trustsAllProxies: false,
+  /** What the server makes of this browser's own requests under the settings on screen. */
+  proxyPreview: null,
   // -> Which view edits the policy. Both edit `config.csp.directives`; neither keeps a copy of its own
   //    beyond the text being typed into it
   cspView: 'simple',
@@ -973,6 +1094,38 @@ const framingOrigins = computed(() =>
     .map((entry) => entry.trim())
     .filter(Boolean)
 )
+
+/** The proxy settings on screen as the API wants them. */
+const proxyTrust = computed(() => ({
+  ...state.config.proxyTrust,
+  addresses: state.proxyAddressesText
+    .split(/[\n,\s]/)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}))
+
+const proxyTrustModes = computed(() => [
+  { value: 'NONE', text: t('admin.security.proxyTrustNone') },
+  { value: 'ADDRESSES', text: t('admin.security.proxyTrustAddresses') },
+  { value: 'HOPS', text: t('admin.security.proxyTrustHops') },
+  ...(state.trustsAllProxies ? [{ value: 'ALL', text: t('admin.security.proxyTrustAll') }] : [])
+])
+
+const proxyPreviewRows = computed(() => {
+  const seen = state.proxyPreview
+  return [
+    { label: t('admin.security.proxyPreviewConnection'), value: seen.connectionAddress },
+    { label: 'X-Forwarded-For', value: seen.forwardedFor },
+    { label: 'X-Forwarded-Host', value: seen.forwardedHost },
+    { label: 'Host', value: seen.host },
+    {
+      label: t('admin.security.proxyPreviewClient'),
+      value: seen.clientAddress,
+      isResult: true
+    },
+    { label: t('admin.security.proxyPreviewHostname'), value: seen.hostname, isResult: true }
+  ]
+})
 
 const framingModes = computed(() => [
   { value: 'NONE', text: t('admin.security.framingModeNone') },
@@ -1233,6 +1386,25 @@ const refreshPreview = debounce(async () => {
   }
 }, 400)
 
+/**
+ * Ask the server what this very request looks like under the proxy settings being edited, so that an
+ * administrator can check their own address before saving something that could lock everybody out.
+ */
+const refreshProxyPreview = debounce(async () => {
+  try {
+    state.proxyPreview = await answered(
+      API_CLIENT.post('system/security/proxy-preview', {
+        json: {
+          proxyTrust: proxyTrust.value,
+          trustForwardedHost: state.config.trustForwardedHost
+        }
+      })
+    )
+  } catch (err) {
+    state.proxyPreview = { message: apiErrorMessage(err) }
+  }
+}, 400)
+
 async function loadReports() {
   state.reportsLoading = true
   try {
@@ -1269,6 +1441,8 @@ async function load() {
     state.config = { ...state.config, ...resp }
     state.privateFetchAllowListText = (privateFetchAllowList ?? []).join('\n')
     state.framingOriginsText = (resp.framing?.origins ?? []).join('\n')
+    state.proxyAddressesText = resp.proxyTrust.addresses.join('\n')
+    state.trustsAllProxies = resp.proxyTrust.mode === 'ALL'
     state.cspText = formatCspPolicy(state.config.csp.directives)
     syncOtherSources()
     state.humanUploadMaxFileSize = filesize(state.config.uploadMaxFileSize ?? 0, {
@@ -1304,6 +1478,7 @@ async function save() {
         ...state.config,
         uploadMaxFileSize,
         privateFetchAllowList: privateFetchAllowListEntries.value,
+        proxyTrust: proxyTrust.value,
         framing: { ...state.config.framing, origins: framingOrigins.value }
       }
     }).json()
@@ -1314,7 +1489,7 @@ async function save() {
       type: 'positive',
       message: t('admin.security.saveSuccess')
     })
-    await load()
+    await Promise.all([load(), adminStore.fetchAlerts()])
   } catch (err) {
     // -> ky throws above 400 — the server rejects combinations that would store a setting doing
     //    nothing, e.g. enforcing a CSP with no directives, and a policy a browser would misread
@@ -1337,6 +1512,12 @@ watch(
   { deep: true }
 )
 
+watch(
+  () => [proxyTrust.value, state.config.trustForwardedHost],
+  () => refreshProxyPreview(),
+  { deep: true }
+)
+
 onMounted(() => {
   load()
   loadReports()
@@ -1346,6 +1527,16 @@ onMounted(() => {
 <style lang="scss">
 .admin-security-policy textarea {
   font-family: var(--font-mono, monospace);
+}
+
+.admin-security-seen {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+
+  dd {
+    word-break: break-all;
+  }
 }
 
 .admin-security-header {

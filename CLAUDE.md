@@ -84,7 +84,10 @@ before working in an area — and add to it there, not here:
   `mediawiki-import` (Import from MediaWiki: the XML dump read by offset, never whole, titles keyed
   alike on both sides), `user-import` (Import Users: many accounts from CSV or JSON, the check, invitations
   and generated passwords), `columns` (a page laid out in columns: MDC and AsciiDoc roles to plain
-  `<div>`s, the Visual editor's nodes, the way back from HTML), `tags` (the admin Tags screen: a
+  `<div>`s, the Visual editor's nodes, the way back from HTML), `admin-alerts` (what the wiki warns
+  administrators about: raised and resolved by a condition, acknowledged for everyone),
+  `request-trust` (which proxies are believed, which hostnames are answered, the address a limit is
+  counted under), `tags` (the admin Tags screen: a
   tag changed on every page, the page rule guard), `banners` (what is shown at the top of the pages
   carrying certain tags) and `tools` (the Tools overlay: the catalogue,
   lazy-loaded tools, the broken link finder).

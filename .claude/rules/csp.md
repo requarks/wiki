@@ -71,5 +71,6 @@ table is bounded (500 kinds, 30 days). The admin area says so: an entry is what 
 asks), so a block switched on — here or on another instance — reaches the policy within that. The
 preview endpoint reads fresh.
 
-**The escape hatch is `cli reset-security`**, which turns the mode off and keeps the directives. It
+**The escape hatch is `cli reset-security`**, which turns the mode off and keeps the directives (and turns off
+`refuseUnknownHostnames`, see [Request trust](request-trust.md)). It
 applies at once on every instance through `reloadConfig`.

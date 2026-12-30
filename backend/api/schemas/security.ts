@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { CORS_MODES } from '../../helpers/security.ts'
 import { CSP_MODES, FRAMING_MODES } from '../../helpers/csp.ts'
+import { MAX_PROXY_HOPS, PROXY_TRUST_MODES } from '../../helpers/requestTrust.ts'
 
 export async function registerSchemas(app: FastifyInstance): Promise<void> {
   /**
@@ -56,6 +57,36 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
   })
 
   /**
+   * PROXY TRUST - Which reverse proxies are believed about a request
+   */
+  app.addSchema({
+    $id: 'ProxyTrust',
+    type: 'object',
+    required: ['mode'],
+    properties: {
+      mode: {
+        type: 'string',
+        enum: PROXY_TRUST_MODES,
+        description:
+          'Which proxies are believed about where a request came from (`X-Forwarded-For`, `X-Forwarded-Proto`). `NONE` ignores the headers. `ADDRESSES` believes the listed proxies: the client is the first address, from the connection outwards, that is not one of them. `HOPS` believes that many proxies, regardless of their addresses, and is only safe where nothing can reach the wiki around them. `ALL` believes everything, so a client can choose its own address: an installation upgraded with it keeps it, and it cannot be chosen otherwise. Applies at once.'
+      },
+      addresses: {
+        type: 'array',
+        maxItems: 100,
+        items: { type: 'string', maxLength: 64 },
+        description:
+          'For `ADDRESSES`: the proxies, as single addresses or CIDR subnets (`10.0.0.5`, `10.0.0.0/24`, `fd00::/8`). Anybody at a listed address can choose the address the wiki sees them at.'
+      },
+      hops: {
+        type: 'integer',
+        minimum: 1,
+        maximum: MAX_PROXY_HOPS,
+        description: 'For `HOPS`: how many proxies are in front of the wiki.'
+      }
+    }
+  })
+
+  /**
    * SECURITY CONFIG - Used both ways: as the response, and as a partial update body
    */
   app.addSchema({
@@ -97,9 +128,16 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           "Whether every asset but an image is sent as a download (`Content-Disposition: attachment`) rather than opened in the browser. Either way every asset is served under a sandboxing Content-Security-Policy, PDFs excepted, so that one opened in place runs nothing in the wiki's origin."
       },
-      trustProxy: {
+      proxyTrust: { $ref: 'ProxyTrust#' },
+      trustForwardedHost: {
         type: 'boolean',
-        description: 'Whether to trust `X-Forwarded-*` headers.'
+        description:
+          'Whether a proxy trusted by `proxyTrust` is also believed about the hostname the wiki was asked for (`X-Forwarded-Host`). Only for a proxy that sets or overwrites the header: one that passes it on lets a client name any hostname. Off by default. Applies at once.'
+      },
+      refuseUnknownHostnames: {
+        type: 'boolean',
+        description:
+          'Whether the REST API answers 404 at a hostname no site is configured with, unless the request carries a valid API key or personal access token. Protects a wiki only its visitors can reach from pages on other domains (DNS rebinding). Changes nothing while a site has the catch-all hostname `*`, and needs a reverse proxy to pass the original `Host` on. On for a new installation. Applies at once.'
       },
       privateFetchAllowList: {
         type: 'array',
@@ -161,7 +199,7 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       authRateLimitEnabled: {
         type: 'boolean',
         description:
-          'Whether the authentication endpoints — signing in, second factors, password changes from the login screen, passkey ceremonies and page unlocks — refuse a client that has attempted too often. Counted per client address, in the database, so the limit holds across instances. Second factors at login are also limited per account, to 10 attempts an hour.'
+          'Whether the authentication endpoints — signing in, second factors, password changes from the login screen, passkey ceremonies and page unlocks — refuse a client that has attempted too often. Counted per client address (an IPv6 client by its /64 network), in the database, so the limit holds across instances. Second factors at login are also limited per account, to 10 attempts an hour.'
       },
       authRateLimitMax: {
         type: 'integer',

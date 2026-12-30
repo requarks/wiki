@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 
 import { CustomError, durationToSeconds } from './common.ts'
+import { rateLimitAddress } from './network.ts'
 import { requestUserId } from './requester.ts'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import type { RateLimitPolicy } from '../models/rateLimits.ts'
@@ -91,8 +92,9 @@ function authPolicy(): RateLimitPolicy {
  *
  * One counter per client address, shared by all of them: an attacker working through passwords on two
  * of these endpoints is one attacker, and splitting the count per endpoint would let them have the
- * limit twice over. `req.ip` is what the client is identified by, which behind a proxy means the
- * `trustProxy` security setting has to be on for this to see anything but the proxy.
+ * limit twice over. `req.ip` is what the client is identified by (`rateLimitAddress`: an IPv6 client by
+ * its /64), which behind a proxy means the `proxyTrust` security setting has to name it for this to see
+ * anything but the proxy.
  *
  * Attempts are counted whether or not they succeed. A limit on failures only would leave the endpoint
  * open to being hammered with valid credentials, and the numbers are set for a person signing in, who
@@ -102,7 +104,10 @@ export async function limitAuthAttempts(req: FastifyRequest, reply: FastifyReply
   if (WIKI.config.security?.authRateLimitEnabled === false) {
     return
   }
-  const verdict = await WIKI.models.rateLimits.consume(`auth:${req.ip}`, authPolicy())
+  const verdict = await WIKI.models.rateLimits.consume(
+    `auth:${rateLimitAddress(req.ip)}`,
+    authPolicy()
+  )
   if (verdict.allowed) {
     return
   }
@@ -198,7 +203,7 @@ export async function limitRenders(req: FastifyRequest, reply: FastifyReply): Pr
     return
   }
   const verdict = await WIKI.models.rateLimits.consume(
-    `render:${requestUserId(req) ?? req.ip}`,
+    `render:${requestUserId(req) ?? rateLimitAddress(req.ip)}`,
     RENDER_LIMIT
   )
   if (verdict.allowed) {

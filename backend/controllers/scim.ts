@@ -1,5 +1,6 @@
 import { audit } from '../helpers/audit.ts'
 import { CustomError, originOf } from '../helpers/common.ts'
+import { rateLimitAddress } from '../helpers/network.ts'
 import { elevatedGroupGuard, elevatedUserGuard, systemUserGuard } from '../helpers/userGuards.ts'
 import {
   SCHEMA_ERROR,
@@ -338,7 +339,7 @@ async function routes(app: FastifyInstance) {
     const config = WIKI.models.scim.getConfig()
     if (config.rateLimitEnabled) {
       const verdict = await WIKI.models.rateLimits.consume(
-        `scim:${req.ip}`,
+        `scim:${rateLimitAddress(req.ip)}`,
         WIKI.models.scim.rateLimitPolicy()
       )
       if (!verdict.allowed) {

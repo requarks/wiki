@@ -176,7 +176,9 @@ class Settings {
           forceAssetDownload: true,
           framing: { mode: 'NONE', origins: [] },
           hstsDuration: 0,
-          trustProxy: false,
+          proxyTrust: { mode: 'NONE', addresses: [], hops: 1 },
+          refuseUnknownHostnames: true,
+          trustForwardedHost: false,
           uploadMaxFileSize: 10485760,
           uploadMaxFiles: 20,
           uploadScanSVG: true

@@ -101,8 +101,8 @@ defaults:
       path: '/metrics'
       # Which addresses may scrape without credentials. Anything else has to carry an API key or a
       # session holding `read:metrics`. Note that what an address means depends on
-      # `security.trustProxy`: with it off, a wiki behind a reverse proxy sees the proxy's address
-      # for every request.
+      # `security.proxyTrust`: with no proxy trusted, a wiki behind one sees the proxy's address for
+      # every request.
       allowAnonymousLocal: true
       allowAnonymousPrivate: true
       allowAnonymousExternal: false
@@ -175,8 +175,8 @@ defaults:
       rateLimitBan: '1m'
       # Addresses allowed to reach /_scim/v2 at all, as single addresses or CIDR subnets. EMPTY
       # means no restriction: the bearer token is then the only thing standing in front of the
-      # endpoint. Note that what an address means depends on `security.trustProxy` -- with it off, a
-      # wiki behind a reverse proxy sees the proxy for every request.
+      # endpoint. Note that what an address means depends on `security.proxyTrust` -- with no proxy
+      # trusted, a wiki behind one sees the proxy for every request.
       ipAllowList: []
     mcp:
       # The Model Context Protocol server at /_mcp, which lets an AI assistant search, read and (where
@@ -253,7 +253,21 @@ defaults:
     security:
       corsMode: 'OFF'
       corsConfig: ''
-      trustProxy: false
+      # Which reverse proxies are believed about where a request came from (`X-Forwarded-For`,
+      # `X-Forwarded-Proto`). `NONE`, `ADDRESSES` (the listed addresses or CIDR subnets), `HOPS` (this
+      # many proxies, regardless of their addresses), or `ALL`, which lets a client choose its own address
+      # and exists only for installations upgraded with it.
+      proxyTrust:
+        mode: 'NONE'
+        addresses: []
+        hops: 1
+      # Whether a trusted proxy is also believed about the hostname (`X-Forwarded-Host`). Of its own,
+      # since a proxy that does not set the header itself passes on whatever the client sent.
+      trustForwardedHost: false
+      # Whether the REST API answers only at a hostname a site is configured with. Without it a page on
+      # somebody else's domain can point that domain at this server and read what guests may read,
+      # through the browser of a visitor who can reach it (DNS rebinding).
+      refuseUnknownHostnames: true
       enforceHsts: false
       hstsDuration: 0
       uploadScanSVG: true

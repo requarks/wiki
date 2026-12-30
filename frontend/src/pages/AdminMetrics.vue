@@ -93,7 +93,7 @@
               <w-item-label caption>{{ t(`admin.metrics.anonymousAccessHint`) }}</w-item-label>
               <!-- -> An address only means what it looks like when the proxy headers are trusted -->
               <w-item-label
-                v-if="!state.trustProxy"
+                v-if="!state.trustsProxies"
                 class="mb-2 text-caption text-deep-orange flex items-center">
                 <w-icon class="mr-1" name="la:exclamation-triangle" size="xs" />
                 {{ t('admin.metrics.proxyWarning') }}
@@ -306,7 +306,7 @@ const state = reactive({
   isToggleLoading: false,
   // -> Read only, and only to warn: with the proxy headers untrusted every request carries the
   //    proxy's address, so the three classes below are not what an operator would expect
-  trustProxy: true,
+  trustsProxies: true,
   config: {
     path: '/metrics',
     allowAnonymousLocal: true,
@@ -353,7 +353,7 @@ async function load() {
     ])
     state.enabled = config?.isEnabled === true
     state.config = { ...state.config, ...config }
-    state.trustProxy = security?.trustProxy === true
+    state.trustsProxies = security?.proxyTrust?.mode !== 'NONE'
     // -> Keeps the status light in the admin sidebar in step without another round trip
     adminStore.info.isMetricsEnabled = state.enabled
     // -> Not awaited: collecting the wiki gauges is a dozen queries, and the form should not sit

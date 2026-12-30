@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { rateLimitAddress } from '../helpers/network.ts'
 import { TokenBucketLimiter } from '../helpers/tokenBucket.ts'
 import { fromBrowserReport } from '../models/cspReports.ts'
 
@@ -49,7 +50,7 @@ async function routes(app: FastifyInstance) {
       return
     }
     if (
-      !limiter.take(`client:${req.ip}`, PER_CLIENT).allowed ||
+      !limiter.take(`client:${rateLimitAddress(req.ip)}`, PER_CLIENT).allowed ||
       !limiter.take('instance', PER_INSTANCE).allowed
     ) {
       return

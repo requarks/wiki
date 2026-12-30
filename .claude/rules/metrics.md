@@ -30,8 +30,9 @@ every instance; nothing here is captured at boot.
   every other address must hold `read:metrics`, as a bearer API key or as a signed-in session. Which
   is why the bearer hook in `index.ts` lets the metrics path through as well as `/_api/`: one place
   verifies a token. Anything that is not an IP address is `external`, so the unknown case is the
-  strict one. What an address *means* depends on `security.trustProxy` — with it off, a wiki behind a
-  proxy sees the proxy for every request, and the admin screen says so.
+  strict one. What an address *means* depends on `security.proxyTrust` (see
+  [Request trust](request-trust.md)) — trusting no proxy, a wiki behind one sees the proxy for every
+  request, and the admin screen says so.
 - **Two registries, for two lifetimes.** `collectDefaultMetrics` attaches probes to a registry for the
   life of the process, so the runtime registry is built once, lazily — a wiki that never turns metrics
   on carries no probes. The wiki gauges are database counts, so they are built and thrown away per

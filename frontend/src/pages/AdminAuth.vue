@@ -354,7 +354,7 @@
               <!-- -> A strategy that redirects to its provider is handed back to a callback URL
                    the server builds from the request, which behind a proxy is the proxy's own
                    unless the forwarded headers are trusted. -->
-              <w-card-section v-if="!state.trustProxy && strategyModule?.useForm === false">
+              <w-card-section v-if="!state.trustsProxies && strategyModule?.useForm === false">
                 <w-banner
                   class="items-center"
                   :class="
@@ -580,7 +580,7 @@ const state = reactive({
   },
   // -> Read only, and only to warn: with the proxy headers untrusted, a redirect strategy's
   //    callback URL carries the proxy's protocol and host rather than the wiki's
-  trustProxy: true
+  trustsProxies: true
 })
 
 // COMPUTED
@@ -707,7 +707,7 @@ async function load() {
       API_CLIENT.get('system/security').json()
     ])
     state.strategies = modules ?? []
-    state.trustProxy = security?.trustProxy === true
+    state.trustsProxies = security?.proxyTrust?.mode !== 'NONE'
     state.config = { ...state.config, ...config }
     /*
       The running app holds these from `bootstrap`, which answered before this screen touched them —

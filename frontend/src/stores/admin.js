@@ -4,6 +4,8 @@ import { sortBy } from 'es-toolkit/array'
 import { cloneDeep } from 'es-toolkit/object'
 import semverGte from 'semver/functions/gte'
 
+import { isAlertPending } from '@/helpers/adminAlerts'
+import { answered } from '@/helpers/apiError'
 import { useSiteStore } from './site'
 
 export const useAdminStore = defineStore('admin', {
@@ -38,6 +40,13 @@ export const useAdminStore = defineStore('admin', {
      * outlives it: the point of the light is to be visible from everywhere else in the admin area.
      */
     storageHealth: { status: 'healthy', degraded: [] },
+    /**
+     * Every admin alert this user may see, resolved ones included. Here rather than on the Alerts
+     * screen because the dashboard and the sidebar's count read it too.
+     */
+    alerts: [],
+    /** Whether `alerts` has been answered yet, so that an empty list can be told from an unknown one. */
+    alertsLoaded: false,
     overlay: null,
     overlayOpts: {},
     sites: [],
@@ -59,6 +68,11 @@ export const useAdminStore = defineStore('admin', {
       }
       return semverGte(state.info.currentVersion, state.info.latestVersion) ? 'latest' : 'outdated'
     },
+    /** The alerts waiting for somebody: what the dashboard shows. */
+    pendingAlerts: (state) => state.alerts.filter(isAlertPending),
+    /** The alerts somebody has acknowledged, and that still apply. */
+    acknowledgedAlerts: (state) =>
+      state.alerts.filter((alert) => !alert.resolvedAt && alert.acknowledgedAt),
     isVersionLatest() {
       return this.versionStatus === 'latest'
     }
@@ -131,6 +145,15 @@ export const useAdminStore = defineStore('admin', {
       }
       const resp = await API_CLIENT.get(`sites/${siteId}/storage/status`).json()
       this.applyStorageTargets(resp?.targets ?? [])
+    },
+    async fetchAlerts() {
+      this.alerts = (await API_CLIENT.get('system/alerts').json()) ?? []
+      this.alertsLoaded = true
+    },
+    /** Acknowledge an alert, for every administrator, or put it back on the dashboard. */
+    async setAlertAcknowledged(key, acknowledged) {
+      await answered(API_CLIENT.put(`system/alerts/${key}`, { json: { acknowledged } }))
+      await this.fetchAlerts()
     },
     async fetchSites() {
       this.sites = (await API_CLIENT.get('sites').json()) ?? []

@@ -1,5 +1,6 @@
 import { audit } from '../helpers/audit.ts'
 import { maskSensitiveProps } from '../helpers/common.ts'
+import { rateLimitAddress } from '../helpers/network.ts'
 import { requestUser, requestUserId } from '../helpers/requester.ts'
 import { mayOnPage, unlockedFor, unpublishedFor } from './pages.ts'
 import {
@@ -1452,7 +1453,7 @@ async function consumeCooldown(
   }
   // -> The address is the fallback for a session with no user on it as well as for a guest: a key
   //    ending in `undefined` would be one counter shared by everybody it happened to
-  const who = requestUserId(req) ?? `ip:${req.ip}`
+  const who = requestUserId(req) ?? `ip:${rateLimitAddress(req.ip)}`
   const verdict = await WIKI.models.rateLimits.consume(`comment:${req.params.siteId}:${who}`, {
     /*
       One post per window, and a ban as long as the window. Two attempts inside the cooldown are one

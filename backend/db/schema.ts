@@ -743,6 +743,26 @@ export const cspReports = pgTable(
   ]
 )
 
+// ADMIN ALERTS ------------------------
+/**
+ * The admin alerts that have been raised, one row per kind — the dashboard's warnings and the list
+ * under Admin → Alerts. What an alert is about, how serious it is and who may see it are in code
+ * (`models/adminAlerts.ts`); this keeps when it was raised, who acknowledged it, and when what it was
+ * about went away.
+ */
+export const adminAlerts = pgTable('adminAlerts', {
+  /** A key of `ADMIN_ALERTS`. */
+  key: varchar({ length: 64 }).primaryKey(),
+  /** What exactly it is about, e.g. which site. An acknowledgement is for this and no other. */
+  data: jsonb().notNull().default({}),
+  raisedAt: timestamp().notNull().defaultNow(),
+  acknowledgedAt: timestamp(),
+  /** Null when nobody has, when it was done with a system API key, or when the account is gone. */
+  acknowledgedById: uuid().references(() => users.id, { onDelete: 'set null' }),
+  /** When it stopped applying. A resolved alert that applies again is raised anew. */
+  resolvedAt: timestamp()
+})
+
 // FEEDBACK STATUSES -------------------
 /**
  * Where an idea on a feedback board stands: Open, Under Review, Planned, In Progress, Completed or

@@ -1252,7 +1252,7 @@ async function save() {
       type: 'positive',
       message: t('admin.general.saveSuccess')
     })
-    await adminStore.fetchSites()
+    await Promise.all([adminStore.fetchSites(), adminStore.fetchAlerts()])
     if (adminStore.currentSiteId === siteStore.id) {
       siteStore.loadSite(window.location.hostname)
     }

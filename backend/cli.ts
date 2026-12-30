@@ -39,7 +39,7 @@ import { enableUser, grantAdmin } from './cli/commands/accounts.ts'
 import { rotateDataRoomsKey } from './cli/commands/dataRooms.ts'
 import { info } from './cli/commands/info.ts'
 import { listAdmins } from './cli/commands/listAdmins.ts'
-import { flushCaches, resetSecurity } from './cli/commands/maintenance.ts'
+import { flushCaches, resetSecurity, setProxyTrust } from './cli/commands/maintenance.ts'
 import { resetPassword } from './cli/commands/resetPassword.ts'
 import { setHostname } from './cli/commands/sites.ts'
 
@@ -50,6 +50,7 @@ const COMMANDS: Command[] = [
   grantAdmin,
   enableUser,
   resetSecurity,
+  setProxyTrust,
   flushCaches,
   rotateDataRoomsKey,
   info

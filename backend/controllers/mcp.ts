@@ -1,4 +1,5 @@
 import { originOf } from '../helpers/common.ts'
+import { rateLimitAddress } from '../helpers/network.ts'
 import { withVia } from '../helpers/via.ts'
 import { contextFor } from '../mcp/context.ts'
 import {
@@ -186,7 +187,7 @@ async function routes(app: FastifyInstance) {
       separately. Per owner — every token of one person shares it — or per address for anonymous.
       In memory and per instance on purpose: see `helpers/tokenBucket.ts`.
     */
-    const budgetKey = ctx.user ? `user:${ctx.user.id}` : `ip:${req.ip}`
+    const budgetKey = ctx.user ? `user:${ctx.user.id}` : `ip:${rateLimitAddress(req.ip)}`
     for (const message of messages) {
       if (!isRequest(message)) {
         continue

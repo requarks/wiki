@@ -1,5 +1,6 @@
 import { audit } from '../helpers/audit.ts'
 import { CustomError } from '../helpers/common.ts'
+import { rateLimitAddress } from '../helpers/network.ts'
 import { requestUser, requestUserId } from '../helpers/requester.ts'
 import { GUEST_SUGGESTIONS_PER_PAGE_MAX, SUGGESTION_MAX_LENGTH } from '../models/approvals.ts'
 import {
@@ -1045,7 +1046,7 @@ async function routes(app: FastifyInstance) {
       */
       if (!mayOnPage(req, 'review:pages', page)) {
         // -> The address stands in for a guest, and for a session with no user on it
-        const who = requestUserId(req) ?? `ip:${req.ip}`
+        const who = requestUserId(req) ?? `ip:${rateLimitAddress(req.ip)}`
         const verdict = await WIKI.models.rateLimits.consume(
           `suggestion:${req.params.siteId}:${who}`,
           { max: 1, windowSeconds: SUGGESTION_COOLDOWN, banSeconds: SUGGESTION_COOLDOWN }

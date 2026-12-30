@@ -42,7 +42,7 @@ privateNetworks.addSubnet('fc00::', 7, 'ipv6')
  * Anything that is not an IP address at all — a unix socket, an empty value — is `external`: this
  * decides whether a request may skip authentication, so the unknown case has to be the strict one.
  *
- * Note that what an address MEANS depends on the `trustProxy` security setting. With it off, a wiki
+ * Note that what an address MEANS depends on the `proxyTrust` security setting. With no proxy trusted, a wiki
  * behind a reverse proxy sees every request as coming from the proxy, so a scrape from the far side
  * of the internet reads as whatever the proxy's own address is.
  */
@@ -195,6 +195,28 @@ function embeddedIpv4(ip: string): string | null {
     return quad(g[1], g[2])
   }
   return null
+}
+
+/**
+ * What a limit on a client counts, for the address it came from.
+ *
+ * An IPv4 address as it is. An IPv6 one as its /64: that is the least a single customer is given, so
+ * counting each address of it separately hands out a fresh limit for every address they care to use.
+ * An IPv6 address that stands for an IPv4 one is counted as that — above all the IPv4-mapped form a
+ * dual-stack listener reports IPv4 clients in, which all share one /64.
+ *
+ * For keys only. What is recorded or matched against a list stays the address itself.
+ */
+export function rateLimitAddress(ip: string): string {
+  if (!net.isIPv6(ip)) {
+    return ip
+  }
+  const embedded = embeddedIpv4(ip)
+  if (embedded) {
+    return embedded
+  }
+  const network = ipv6Groups(ip)!.slice(0, 4)
+  return `${network.map((group) => group.toString(16)).join(':')}::/64`
 }
 
 /**

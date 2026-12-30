@@ -1,3 +1,4 @@
+import { adminAlerts } from './adminAlerts.ts'
 import { analytics } from './analytics.ts'
 import { apiKeys } from './apiKeys.ts'
 import { approvals } from './approvals.ts'
@@ -63,6 +64,7 @@ import { tree } from './tree.ts'
 import { users } from './users.ts'
 
 export default {
+  adminAlerts,
   analytics,
   apiKeys,
   approvals,

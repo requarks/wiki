@@ -89,6 +89,15 @@
             </w-item-section>
             <w-item-section>{{ t('admin.dashboard.title') }}</w-item-section>
           </w-item>
+          <w-item to="/_admin/alerts" active-class="bg-primary text-white">
+            <w-item-section avatar>
+              <w-icon name="img:/_assets/icons/fluent-alert.svg" />
+            </w-item-section>
+            <w-item-section>{{ t('admin.alerts.title') }}</w-item-section>
+            <w-item-section v-if="adminStore.alertsLoaded" side>
+              <w-badge color="dark-3" :label="alertsBadge.count" :class="alertsBadge.class" />
+            </w-item-section>
+          </w-item>
           <w-item
             to="/_admin/sites"
             active-class="bg-primary text-white"
@@ -434,7 +443,9 @@
                 </w-item-section>
                 <w-item-section>{{ t('admin.system.title') }}</w-item-section>
                 <w-item-section side>
-                  <status-light :color="adminStore.isVersionLatest ? `positive` : `warning`" />
+                  <status-light
+                    :color="adminStore.isVersionLatest ? `positive` : `warning`"
+                    :pulse="adminStore.versionStatus === `outdated`" />
                 </w-item-section>
               </w-item>
               <w-item to="/_admin/terminal" active-class="bg-primary text-white">
@@ -743,6 +754,23 @@ function countBadgeClass(count) {
 const storageHealthy = computed(() => adminStore.storageHealth.status === 'healthy')
 
 /**
+ * The Alerts item's badge: how many alerts still apply, in the colour of what is asked of whoever
+ * reads it. Red and pulsing while one waits for somebody, amber once all of them are acknowledged,
+ * and green when there are none -- the one count here for which zero is the good answer.
+ */
+const alertsBadge = computed(() => {
+  const pending = adminStore.pendingAlerts.length
+  const count = pending + adminStore.acknowledgedAlerts.length
+  if (pending > 0) {
+    return { count, class: 'count-badge count-badge--pulse' }
+  }
+  return {
+    count,
+    class: count > 0 ? 'count-badge count-badge--warning' : 'count-badge count-badge--filled'
+  }
+})
+
+/**
  * The MCP item's light, three states like SCIM's below and for the same reason: an AI client arrives
  * holding a personal access token, and every bearer token is refused while the API is off.
  */
@@ -790,7 +818,13 @@ watch(
     }
     if (!userStore.can('access:admin')) {
       router.replace('/_error/unauthorized')
+      return
     }
+    // -> On every change of screen: the screen being left is usually where what an alert is about was
+    //    just fixed, and nothing there has to know that an alert depends on it
+    adminStore.fetchAlerts().catch((err) => {
+      console.warn(`Could not load the admin alerts: ${err.message}`)
+    })
   },
   { immediate: true }
 )
@@ -888,6 +922,27 @@ onMounted(async () => {
 
     &--filled {
       border-right-color: $positive;
+    }
+    &--warning {
+      border-right-color: $warning;
+    }
+
+    // -> StatusLight's own pulse, from a bar laid over the stripe: its glow is drawn in
+    //    `currentColor`, which on the badge itself is the white of the number
+    &--pulse {
+      position: relative;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset-block: 0;
+        right: -5px;
+        width: 5px;
+        border-radius: 0 2px 2px 0;
+        color: $negative;
+        background-color: currentColor;
+        animation: status-light-pulsate 2s ease infinite;
+      }
     }
   }
 

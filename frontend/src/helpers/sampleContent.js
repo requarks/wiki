@@ -1909,9 +1909,9 @@ for real.
     publishedAt: '2026-03-05T14:00:00.000Z',
     content: `# Security notes for self-hosters
 
-**Turn on \`trustProxy\` if and only if you are behind one.** It decides whether the address in
-\`X-Forwarded-For\` is believed. On, with nothing in front of the wiki, anybody can claim any address
-— which defeats the rate limiter. Off, behind a proxy, every request appears to come from the proxy
+**Say which reverse proxies to trust, and trust no others.** It decides whether the address in
+\`X-Forwarded-For\` is believed. Trust too much, and anybody can claim any address — which defeats the
+rate limiter. Trust nothing, behind a proxy, and every request appears to come from the proxy
 — which also defeats the rate limiter, more quietly.
 
 **Check what the guests group can do.** It is the anonymous reader, and on a public wiki that is

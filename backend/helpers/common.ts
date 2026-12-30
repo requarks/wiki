@@ -287,7 +287,7 @@ export function originOf(req: FastifyRequest): string {
  * not stop. Only the `Origin` header tells such a handshake apart from the wiki's own.
  *
  * The host is compared, not the scheme. The host has to be right already, since it is what picks the
- * site; `req.protocol` is only right with `trustProxy` on, and a wiki behind a TLS-terminating proxy
+ * site; `req.protocol` is only right with `proxyTrust` set up, and a wiki behind a TLS-terminating proxy
  * without it would otherwise refuse its own editors. A request with no `Origin` at all is not a
  * browser's, and carries no cookie a browser attached on somebody else's behalf.
  */
