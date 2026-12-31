@@ -274,11 +274,11 @@ export function storageAddressRefusal(
     case 'loopback':
       return policy.allowLoopback
         ? null
-        : `${subject} is this server itself. A storage target may connect to it only while "Allow Loopback IPs as Targets" is on under Admin → Security → Storage.`
+        : `${subject} is this server itself. A storage target may connect to it only while "Allow Loopback IPs as Targets" is on under Admin → Security → Outbound Access.`
     case 'private':
       return policy.allowPrivateNetworks
         ? null
-        : `${subject} is a private network address. A storage target may connect to it only while "Allow Private IPs as Targets" is on under Admin → Security → Storage.`
+        : `${subject} is a private network address. A storage target may connect to it only while "Allow Private IPs as Targets" is on under Admin → Security → Outbound Access.`
     default:
       return null
   }

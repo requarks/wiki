@@ -19,7 +19,7 @@ props:
     type: String
     title: JSON Credentials
     default: ''
-    hint: Contents of the JSON key file for a service account with Storage Object Admin on the bucket. Required, unless "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage. Then leaving it empty uses Application Default Credentials - a workload identity on GKE or Cloud Run, or the GOOGLE_APPLICATION_CREDENTIALS file - and other kinds of JSON credentials than a service account key are accepted too.
+    hint: Contents of the JSON key file for a service account with Storage Object Admin on the bucket. Required, unless "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access. Then leaving it empty uses Application Default Credentials - a workload identity on GKE or Cloud Run, or the GOOGLE_APPLICATION_CREDENTIALS file - and other kinds of JSON credentials than a service account key are accepted too.
     icon: key
     multiline: true
     sensitive: true

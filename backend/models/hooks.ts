@@ -119,11 +119,11 @@ function addressRefusal(ip: string, policy: WebhookNetworkPolicy): string | null
     case 'loopback':
       return policy.allowLoopback
         ? null
-        : 'The URL leads to this server itself. A webhook may be delivered there only while "Allow Loopback IPs as Webhook Destinations" is on under Admin → Security → Webhooks.'
+        : 'The URL leads to this server itself. A webhook may be delivered there only while "Allow Loopback IPs as Webhook Destinations" is on under Admin → Security → Outbound Access.'
     case 'private':
       return policy.allowPrivateNetworks
         ? null
-        : 'The URL leads to a private network address. A webhook may be delivered there only while "Allow Private IPs as Webhook Destinations" is on under Admin → Security → Webhooks.'
+        : 'The URL leads to a private network address. A webhook may be delivered there only while "Allow Private IPs as Webhook Destinations" is on under Admin → Security → Outbound Access.'
     default:
       return null
   }

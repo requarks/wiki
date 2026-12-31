@@ -1001,7 +1001,7 @@ class Storage {
       return null
     }
     if (!WIKI.models.security.storagePolicy().allowExternalPaths) {
-      return `${title} has to be a folder inside the wiki's data directory (${dataPathRoot()}). A folder elsewhere on this server can be used only while "Allow Local Paths Outside the Data Directory" is on under Admin → Security → Storage.`
+      return `${title} has to be a folder inside the wiki's data directory (${dataPathRoot()}). A folder elsewhere on this server can be used only while "Allow Local Paths Outside the Data Directory" is on under Admin → Security → Outbound Access.`
     }
     const lower = resolved.toLowerCase()
     const dataRoot = dataPathRoot().toLowerCase()
@@ -1060,7 +1060,7 @@ class Storage {
     if (prop.localPath === 'credential') {
       return WIKI.models.security.storagePolicy().allowLocalCredentials
         ? null
-        : `${prop.title} is a file on this server, which a storage target can read only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.`
+        : `${prop.title} is a file on this server, which a storage target can read only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access.`
     }
     const refusal = this.localPathRefusal(prop.title, value)
     if (refusal) {
@@ -1203,7 +1203,7 @@ class Storage {
         options.stored?.[key] !== true &&
         !WIKI.models.security.storagePolicy().allowAnyHostKey
       ) {
-        return `${prop.title} can be enabled only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Storage.`
+        return `${prop.title} can be enabled only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Outbound Access.`
       }
       if (prop.ssh === 'known-hosts' && typeof value === 'string') {
         try {
@@ -2334,7 +2334,7 @@ class Storage {
     if (target.config.acceptAnyHostKey === true) {
       if (!WIKI.models.security.storagePolicy().allowAnyHostKey) {
         throw new Error(
-          'This target is set to accept any host key, which is allowed only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Storage. Turn off Accept Any Host Key on the target to have the server checked instead.'
+          'This target is set to accept any host key, which is allowed only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Outbound Access. Turn off Accept Any Host Key on the target to have the server checked instead.'
         )
       }
       return { source: 'any', keys: [] }

@@ -37,7 +37,7 @@ function configFingerprint(target: StorageTarget): string {
 function serverCredential(): DefaultAzureCredential {
   if (!WIKI.models.security.storagePolicy().allowLocalCredentials) {
     throw new Error(
-      'This target needs an Account Access Key. A target can do without one, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+      'This target needs an Account Access Key. A target can do without one, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access.'
     )
   }
   return new DefaultAzureCredential()

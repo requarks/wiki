@@ -55,12 +55,12 @@ function bucketFor(target: StorageTarget): Bucket {
     }
     if (!policy.allowLocalCredentials && credentials?.type !== 'service_account') {
       throw new Error(
-        'The JSON credentials for this target are not a service account key ("type": "service_account"). Other kinds read a file, a URL or a command on this server, and are accepted only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+        'The JSON credentials for this target are not a service account key ("type": "service_account"). Other kinds read a file, a URL or a command on this server, and are accepted only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access.'
       )
     }
   } else if (!policy.allowLocalCredentials) {
     throw new Error(
-      'This target needs JSON credentials: paste the key file of a service account. A target can do without them, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+      'This target needs JSON credentials: paste the key file of a service account. A target can do without them, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access.'
     )
   }
 

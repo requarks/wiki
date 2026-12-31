@@ -4,7 +4,7 @@
  * `admin.alerts.items.<key>` in the locale file.
  */
 const FIX_ROUTES = {
-  proxyTrustAll: () => '/_admin/security',
+  proxyTrustAll: () => '/_admin/security?tab=proxy',
   unknownHostnames: () => '/_admin/security',
   wildcardHostname: ({ siteId }) => `/_admin/${siteId}/general`
 }

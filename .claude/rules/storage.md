@@ -394,7 +394,7 @@ derived and swept; a storage target is where content actually lives.
 **What a target reaches is the operator's to say.** `manage:storage` configures a target completely,
 and the rules for what it may hold are the same for every caller — `manage:system` is not a way round
 them, and nothing in `api/storage.ts` asks who the caller is. What a target may reach BEYOND its own
-configuration is five settings in the `security` blob, on the Storage card under **Admin → Security**,
+configuration is five settings in the `security` blob, on the Storage card under **Admin → Security → Outbound Access**,
 which take `manage:system`: whoever configures a target cannot widen its reach. All off by default
 and read per operation (`security.storagePolicy()`):
 

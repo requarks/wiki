@@ -46,7 +46,7 @@ function credentialsFor(
   }
   if (!policy.allowLocalCredentials) {
     throw new Error(
-      'This target needs both an Access Key ID and a Secret Access Key. A target can do without them, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+      'This target needs both an Access Key ID and a Secret Access Key. A target can do without them, and use the credentials the server already has, only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access.'
     )
   }
   return {}

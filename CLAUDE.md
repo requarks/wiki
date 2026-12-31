@@ -289,7 +289,7 @@ reads back as `SENSITIVE_MASK` for a caller who may not change webhooks, and the
 means "unchanged", the same contract module props use. Whoever may edit still sees the value — the
 field is theirs to correct. **Where a webhook may be delivered is not theirs to widen**: delivery
 reaches public addresses only, unless `manage:system` turns on `webhookAllowPrivateNetworks` or
-`webhookAllowLoopback` under Admin → Security; a cloud metadata service never. The check is on the
+`webhookAllowLoopback` under Admin → Security → Outbound Access; a cloud metadata service never. The check is on the
 address connected to (`webhookLookup` in `models/hooks.ts`, the storage targets' rule), and
 `lastErrorMessage` — which `read:webhooks` reads — never carries an address or a raw socket error,
 which would map the network for whoever can read it. Don't "helpfully"

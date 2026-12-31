@@ -21,7 +21,7 @@ props:
     type: String
     title: Account Access Key
     default: ''
-    hint: Either key 1 or key 2 from the storage account. Required, unless "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage. Then leaving it empty uses the credentials the server already has - a managed identity, or the standard AZURE_* environment variables.
+    hint: Either key 1 or key 2 from the storage account. Required, unless "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access. Then leaving it empty uses the credentials the server already has - a managed identity, or the standard AZURE_* environment variables.
     icon: key
     sensitive: true
     order: 2

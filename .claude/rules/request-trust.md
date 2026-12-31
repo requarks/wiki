@@ -9,6 +9,7 @@ paths:
   - "backend/index.ts"
   - "backend/cli/commands/maintenance.ts"
   - "frontend/src/pages/AdminSecurity.vue"
+  - "frontend/src/helpers/proxyPresets.js"
 ---
 
 # Request trust
@@ -31,6 +32,14 @@ a change applies at once and on every instance.
 
 **Nothing else reads a forwarded header.** Use `req.ip`, `req.hostname`, `req.protocol`. The MCP server's own Origin
 check (see [MCP server](mcp.md)) is on top of this and does not depend on the setting.
+
+**The Reverse Proxy tab offers `proxyTrust` as presets** (No Proxy, Cloudflare, …), which are a way of
+writing the setting and are not stored. `helpers/proxyPresets.js` has both directions, `proxyTrustOf` and
+`proxyPresetOf`, so two presets may not stand for the same setting: a container and a load balancer are one
+preset because both are one hop. The Cloudflare presets write out the ranges Cloudflare publishes, copied
+in that file and not fetched, so a change to them there reaches nobody until an administrator saves again.
+Which preset is marked as matching comes from what the preview says arrived (`matchingPresets`), and nothing is
+marked where that does not tell.
 
 **`ALL` can be kept and not chosen.** It is what the old `trustProxy: true` did, and the `proxy-trust`
 migration turns that into it so an upgrade changes nobody's behaviour; `security.validate` refuses a

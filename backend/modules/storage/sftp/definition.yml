@@ -16,7 +16,7 @@ props:
     type: String
     title: Host
     default: ''
-    hint: Hostname or IP of the remote SSH server. A server on a private network or on this machine is reachable only while "Allow Private IPs as Targets" and "Allow Loopback IPs as Targets" under Admin → Security → Storage allow it; a cloud metadata address never is.
+    hint: Hostname or IP of the remote SSH server. A server on a private network or on this machine is reachable only while "Allow Private IPs as Targets" and "Allow Loopback IPs as Targets" under Admin → Security → Outbound Access allow it; a cloud metadata address never is.
     icon: dns
     order: 1
     credentialScope: true
@@ -82,7 +82,7 @@ props:
     default: false
     title: Accept Any Host Key
     ssh: any-host-key
-    hint: Connect without checking the server's SSH host key, for a server whose key changes regularly. Whoever can answer in the server's place is then trusted with everything this target sends and receives. Can be enabled only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Storage.
+    hint: Connect without checking the server's SSH host key, for a server whose key changes regularly. Whoever can answer in the server's place is then trusted with everything this target sends and receives. Can be enabled only while "Allow Accepting Any SSH Host Key" is on under Admin → Security → Outbound Access.
     icon: security-ssl
     order: 7
   knownHosts:

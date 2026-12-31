@@ -738,8 +738,8 @@ async function fetchRemote(repo: Repo, target: StorageTarget): Promise<string | 
   ) {
     throw new Error(
       target.config.authType === 'ssh' && target.config.sshPrivateKeyMode === 'path'
-        ? 'This repository is reached over SSH, and this target reads its key from a file on the server, which is allowed only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage. Paste the key\'s contents instead.'
-        : 'This repository is reached over SSH, and this target has no SSH key to authenticate with. Set the authentication type to SSH and give it a private key: the server\'s own SSH keys and agent are used only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Storage.'
+        ? 'This repository is reached over SSH, and this target reads its key from a file on the server, which is allowed only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access. Paste the key\'s contents instead.'
+        : 'This repository is reached over SSH, and this target has no SSH key to authenticate with. Set the authentication type to SSH and give it a private key: the server\'s own SSH keys and agent are used only while "Allow Use of Local Credentials / Environment Variables" is on under Admin → Security → Outbound Access.'
     )
   }
   await fetchOrigin(repo, target, await pinRemote(repo, target, policy))
