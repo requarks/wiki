@@ -19,8 +19,8 @@ const THUMB_CACHE = 'private, no-cache'
  * No session is required, but every request is judged against `read:assets` on the file the
  * thumbnail was made from, exactly as `_files` judges the file itself (`mayReadAsset`): a thumbnail
  * is a shrunken copy of the file, and must not show what the file would refuse. Only assets that
- * have a preview answer here — everything else, including every non-image, is a 404 the file manager
- * draws a file type icon for.
+ * have a preview answer here — everything else, including every file that is neither an image nor a PDF, is a
+ * 404, for which the file manager shows no thumbnail.
  */
 async function routes(app: FastifyInstance) {
   app.get<{ Params: { fileName: string } }>('/:fileName', async (req, reply) => {

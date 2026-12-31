@@ -43,7 +43,8 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       },
       hasPreview: {
         type: 'boolean',
-        description: 'Whether a thumbnail was generated, and `/_thumb/<id>.webp` will serve one.'
+        description:
+          'Whether a thumbnail was generated, and `/_thumb/<id>.webp` will serve one. Images and PDFs only.'
       },
       width: {
         type: 'integer',

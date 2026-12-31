@@ -198,7 +198,7 @@
             </template>
             <template v-else-if="currentFileDetails">
               <!--
-              A button around the thumbnail, and only for an image: it opens the full view, and the
+              A button around the thumbnail, and only for a file: it opens what View does, and the
               illustration standing in for a page has nothing behind it to open.
             -->
               <button
@@ -208,7 +208,8 @@
                 @click="viewCurrentFile">
                 <img
                   class="bg-checkerboard w-full rounded object-cover"
-                  :src="currentFileDetails.thumbnail" />
+                  :src="currentFileDetails.thumbnail"
+                  @error="hideThumbnail" />
               </button>
               <img
                 class="mb-4 w-full rounded object-cover"
@@ -1035,6 +1036,7 @@ import {
   onMounted,
   reactive,
   ref,
+  shallowRef,
   toRaw,
   watch
 } from 'vue'
@@ -1624,11 +1626,26 @@ const deletedPageDetails = computed(() => {
 })
 
 /**
- * Whether this listing entry is an image, which is what decides both the thumbnail beside it and
- * whether View opens it in place rather than handing it to the browser.
+ * Whether this listing entry is an image, which is what decides whether View opens it in place rather
+ * than handing it to the browser.
  */
 function isImageAsset(item) {
   return item.type === 'asset' && Boolean(item.mimeType?.startsWith('image/'))
+}
+
+/** Whether this listing entry is of a type the server makes a thumbnail of: an image or a PDF. */
+function isThumbnailAsset(item) {
+  return isImageAsset(item) || (item.type === 'asset' && item.mimeType === 'application/pdf')
+}
+
+/**
+ * The listing entry whose thumbnail did not load, which is how one the server could not make is found
+ * out: the listing does not say. The entry rather than its ID, so that a reloaded listing tries again.
+ */
+const itemWithoutThumbnail = shallowRef(null)
+
+function hideThumbnail() {
+  itemWithoutThumbnail.value = state.fileList.find((f) => f.id === state.currentFileId) ?? null
 }
 
 const currentFileDetails = computed(() => {
@@ -1682,8 +1699,9 @@ const currentFileDetails = computed(() => {
       break
     }
     case 'asset': {
-      // -> Only images get one, and the endpoint answers 404 for anything else
-      thumbnail = isImageAsset(item) ? `/_thumb/${item.id}.webp` : null
+      if (isThumbnailAsset(item) && item !== itemWithoutThumbnail.value) {
+        thumbnail = `/_thumb/${item.id}.webp`
+      }
       items.push({
         label: t('fileman.detailsAssetType'),
         value: fileTypes[item.fileExt]
@@ -1707,8 +1725,8 @@ const currentFileDetails = computed(() => {
   }
   return {
     thumbnail,
-    // -> Whether the thumbnail leads anywhere: only an image has a full view to open behind it
-    viewable: item.type === 'asset' && isImageAsset(item),
+    // -> Whether the thumbnail leads anywhere: a page's is only an illustration
+    viewable: item.type === 'asset',
     items
   }
 })
@@ -3050,11 +3068,11 @@ function viewImage(item) {
   })
 }
 
-/** The details pane's thumbnail, which is only offered for a file `viewImage` can show. */
+/** The details pane's thumbnail, which is a button only for a file. */
 function viewCurrentFile() {
   const item = state.fileList.find((f) => f.id === state.currentFileId)
-  if (item && isImageAsset(item)) {
-    viewImage(item)
+  if (item) {
+    openItem(item)
   }
 }
 
@@ -4028,7 +4046,9 @@ $fileman-bottom-row-height: 45px;
   &-details-thumb {
     cursor: zoom-in;
 
+    // -> The hairline is for a PDF's page, which is white on a pane that nearly is
     img {
+      box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12);
       transition: box-shadow 0.2s var(--ease-standard);
     }
 

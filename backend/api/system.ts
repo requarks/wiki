@@ -3038,8 +3038,8 @@ async function routes(app: FastifyInstance) {
   /**
    * REGENERATE ASSET THUMBNAILS
    *
-   * A thumbnail is made whenever a file's bytes are written, so this is for the images that arrived
-   * while Sharp was not installed. Refused outright without it, rather than queueing a job that could
+   * A thumbnail is made whenever a file's bytes are written, so this is for the files that arrived
+   * while Sharp was not installed, and PDFs uploaded before they were given one. Refused outright without it, rather than queueing a job that could
    * only do nothing.
    */
   app.post(
@@ -3049,9 +3049,9 @@ async function routes(app: FastifyInstance) {
         permissions: ['manage:system']
       },
       schema: {
-        summary: 'Regenerate the thumbnail of every image',
+        summary: 'Regenerate the thumbnail of every image and PDF',
         description:
-          'Queues a job that reads every image on every site back from storage and makes its thumbnail again. An image that cannot be read keeps the thumbnail it has. Runs in the background, continuing in further jobs when there are more images than one can get through, so the response only says the job was queued. Needs the Sharp extension, and answers 503 without it.',
+          'Queues a job that reads every image and PDF on every site back from storage and makes its thumbnail again. A file that cannot be read keeps the thumbnail it has. Runs in the background, continuing in further jobs when there are more files than one can get through, so the response only says the job was queued. Needs the Sharp extension, and answers 503 without it.',
         tags: ['System'],
         response: {
           200: {

@@ -54,6 +54,7 @@
     "@fastify/websocket": "11.3.8",
     "@google-cloud/storage": "9.1.0",
     "@gquittet/graceful-server": "6.1.2",
+    "@hyzyla/pdfium": "3.0.1",
     "@iconify/utils": "3.1.8",
     "@intlify/message-compiler": "11.5.3",
     "@joplin/turndown-plugin-gfm": "1.0.73",

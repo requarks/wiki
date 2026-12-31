@@ -731,13 +731,17 @@ export async function normalizeImage(
  * Unlike an avatar, a thumbnail has no fallback: a file manager that cannot make one simply shows the
  * file type icon instead, so null here is an ordinary outcome rather than a degraded one.
  *
+ * @param raw What `data` is when it is bare pixels rather than an image file: a page drawn from a
+ *            document (`helpers/pdf.ts`). It is cropped from the top, where a page starts, and always
+ *            fills the thumbnail.
  * @returns The thumbnail, or null if Sharp is not usable on this system or these bytes are not an
  *          image it can read
  */
 export async function makeImageThumbnail(
   data: Buffer,
   width: number,
-  height: number
+  height: number,
+  { raw }: { raw?: { width: number; height: number; channels: 4 } } = {}
 ): Promise<Buffer | null> {
   const definition = WIKI.models.extensions.getDefinition('sharp')
   if (!definition || !(await WIKI.models.extensions.isInstalled(definition))) {
@@ -756,8 +760,12 @@ export async function makeImageThumbnail(
     return null
   }
   try {
-    return await sharp(data)
-      .resize(width, height, { fit: 'cover', position: 'centre', withoutEnlargement: true })
+    return await sharp(data, { raw })
+      .resize(width, height, {
+        fit: 'cover',
+        position: raw ? 'top' : 'centre',
+        withoutEnlargement: !raw
+      })
       .webp({ quality: 80 })
       .toBuffer()
   } catch (err: any) {

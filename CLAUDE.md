@@ -86,6 +86,7 @@ before working in an area — and add to it there, not here:
   and generated passwords), `columns` (a page laid out in columns: MDC and AsciiDoc roles to plain
   `<div>`s, the Visual editor's nodes, the way back from HTML), `admin-alerts` (what the wiki warns
   administrators about: raised and resolved by a condition, acknowledged for everyone),
+  `thumbnails` (of images and PDFs: the PDF renderer and what bounds it),
   `request-trust` (which proxies are believed, which hostnames are answered, the address a limit is
   counted under), `tags` (the admin Tags screen: a
   tag changed on every page, the page rule guard), `banners` (what is shown at the top of the pages
