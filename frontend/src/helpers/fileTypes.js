@@ -1,7 +1,7 @@
 // -> The icon of a file whose extension has no entry below
 export const unknownFileIcon = 'img:/_assets/icons/color-file.svg'
 
-export default {
+const fileTypes = {
   '7z': {
     icon: 'img:/_assets/icons/color-7zip.svg'
   },
@@ -221,4 +221,22 @@ export default {
   zip: {
     icon: 'img:/_assets/icons/color-zip.svg'
   }
+}
+
+export default fileTypes
+
+/**
+ * What kind of page a row is, for its icon and its type label: the editor's, except for an idea on a
+ * feedback board, which reads as an idea rather than as the markdown page it is written as.
+ */
+export function pageKind(editor, isFeedbackIdea) {
+  return isFeedbackIdea ? 'feedbackIdea' : editor
+}
+
+/**
+ * The icon of a page in a listing, by its kind. An editor shares a namespace with the file extensions
+ * above on purpose, and one with no icon of its own falls back to the ordinary page.
+ */
+export function pageTypeIcon(editor, isFeedbackIdea) {
+  return fileTypes[pageKind(editor, isFeedbackIdea)]?.icon ?? fileTypes.page.icon
 }

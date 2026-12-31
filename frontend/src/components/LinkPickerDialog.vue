@@ -147,7 +147,7 @@ import { dialogComponentEmits, useDialogComponent } from '@/composables/dialog'
 import { notify } from '@/composables/notify'
 
 import { apiErrorMessage } from '@/helpers/apiError'
-import fileTypes from '@/helpers/fileTypes'
+import fileTypes, { pageTypeIcon } from '@/helpers/fileTypes'
 import { folderIconStyle } from '@/helpers/folderColors'
 import { decodeUrlPath, splitLocalePath } from '@/helpers/pagePaths'
 
@@ -374,7 +374,10 @@ async function loadTree({ parentId = null, parentPath = null, initLoad = false }
           type: entry.type,
           title: entry.title,
           path,
-          icon: entry.type === 'folder' ? fileTypes.folder.icon : fileTypes.page.icon,
+          icon:
+            entry.type === 'folder'
+              ? fileTypes.folder.icon
+              : pageTypeIcon(entry.editor, entry.isFeedbackIdea),
           iconStyle: entry.type === 'folder' ? folderIconStyle(entry.hue) : undefined
         })
       }

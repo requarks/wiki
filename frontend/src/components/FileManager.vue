@@ -1062,7 +1062,7 @@ import NewMenu from './PageNewMenu.vue'
 import Tree from './TreeNav.vue'
 import { apiErrorMessage } from '@/helpers/apiError'
 import { assetUrl, fileAccepted } from '@/helpers/assets'
-import fileTypes, { unknownFileIcon } from '@/helpers/fileTypes'
+import fileTypes, { pageKind, pageTypeIcon, unknownFileIcon } from '@/helpers/fileTypes'
 import { folderIconStyle } from '@/helpers/folderColors'
 import { notifyRelinked } from '@/helpers/pageRelink'
 import { saveVersionSource } from '@/helpers/pageVersions'
@@ -1515,12 +1515,10 @@ const files = computed(() => {
         case 'page': {
           /*
             A page whose content is not an article reads as its own kind of row: a redirection has a
-            target, a blog has the posts under it. Looked up by editor, which shares a namespace with
-            the file extensions here on purpose -- `folder`, `page` and `redirect` are already in it --
-            so an editor with no icon of its own falls back to the ordinary page. An idea on a
-            feedback board is its own kind regardless of what editor wrote it.
+            target, a blog has the posts under it. An idea on a feedback board is its own kind
+            regardless of what editor wrote it.
           */
-          f.icon = fileTypes[pageKind(f.pageType, f.isFeedbackIdea)]?.icon ?? fileTypes.page.icon
+          f.icon = pageTypeIcon(f.pageType, f.isFeedbackIdea)
           f.caption = t(`fileman.${pageKind(f.pageType, f.isFeedbackIdea)}PageType`)
           break
         }
@@ -2438,18 +2436,9 @@ function delPage(pageId, pageName) {
 // RECYCLE BIN METHODS
 // --------------------------------------
 
-/**
- * What kind of page a row is, live or in the bin, for its icon and its type label: the editor's,
- * except for an idea on a feedback board, which reads as an idea rather than as the markdown page it
- * is written as.
- */
-function pageKind(editor, isFeedbackIdea) {
-  return isFeedbackIdea ? 'feedbackIdea' : editor
-}
-
 /** The kind of page a bin entry was, for a page with no icon of its own. */
 function deletedPageTypeIcon(item) {
-  return fileTypes[pageKind(item.editor, item.isFeedbackIdea)]?.icon ?? fileTypes.page.icon
+  return pageTypeIcon(item.editor, item.isFeedbackIdea)
 }
 
 /**

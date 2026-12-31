@@ -232,7 +232,7 @@ import { confirm, dialog, dialogComponentEmits, useDialogComponent } from '@/com
 import { notify } from '@/composables/notify'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 
-import fileTypes, { unknownFileIcon } from '../helpers/fileTypes'
+import fileTypes, { pageTypeIcon, unknownFileIcon } from '../helpers/fileTypes'
 import { folderIconStyle } from '@/helpers/folderColors'
 
 import FolderCreateDialog from '@/components/FolderCreateDialog.vue'
@@ -423,7 +423,7 @@ const files = computed(() => {
         break
       }
       case 'page': {
-        f.icon = fileTypes.page.icon
+        f.icon = pageTypeIcon(f.pageType, f.isFeedbackIdea)
         break
       }
       case 'asset': {
@@ -662,6 +662,7 @@ async function loadTree({ parentId = null, parentPath = null, initLoad = false }
                 type: 'page',
                 title: item.title,
                 pageType: item.editor || 'markdown',
+                isFeedbackIdea: item.isFeedbackIdea ?? false,
                 folderPath: item.folderPath,
                 fileName: item.fileName,
                 createdAt: item.createdAt,
