@@ -18,10 +18,13 @@ import {
 } from './requestTrust.ts'
 import type { ProxyTrust } from './requestTrust.ts'
 
+globalThis.WIKI = { config: { cloudflare: { ranges: [], updatedAt: null } } } as any
+
 const trusting = (mode: string, rest: Partial<ProxyTrust> = {}): ProxyTrust => ({
   mode,
   addresses: [],
   hops: 1,
+  cloudflare: false,
   ...rest
 })
 
@@ -84,6 +87,30 @@ describe('the client address', () => {
     assert.equal(await ipOf(trusting('ADDRESSES'), direct), CLIENT)
   })
 
+  test('is found behind Cloudflare, alone or in front of a listed proxy', async () => {
+    const edge = '172.70.1.1'
+    const behindCloudflare = { from: edge, headers: { 'x-forwarded-for': `${FORGED}, ${CLIENT}` } }
+    const behindBoth = {
+      from: PROXY,
+      headers: { 'x-forwarded-for': `${FORGED}, ${CLIENT}, ${edge}` }
+    }
+    const cloudflare = trusting('ADDRESSES', { cloudflare: true })
+    const both = trusting('ADDRESSES', { cloudflare: true, addresses: [PROXY] })
+    assert.equal(await ipOf(cloudflare, behindCloudflare), CLIENT)
+    assert.equal(await ipOf(cloudflare, direct), CLIENT)
+    assert.equal(await ipOf(both, behindBoth), CLIENT)
+    assert.equal(await ipOf(trusting('ADDRESSES', { addresses: [PROXY] }), behindBoth), edge)
+
+    // -> A downloaded list replaces the shipped one, whichever way it differs
+    WIKI.config.cloudflare.ranges = [`${OUTER_PROXY}/32`]
+    try {
+      assert.equal(await ipOf(cloudflare, behindCloudflare), edge)
+      assert.equal(await ipOf(cloudflare, { ...behindCloudflare, from: OUTER_PROXY }), CLIENT)
+    } finally {
+      WIKI.config.cloudflare.ranges = []
+    }
+  })
+
   test('is found behind a number of proxies', async () => {
     assert.equal(await ipOf(trusting('HOPS', { hops: 1 }), throughOne), CLIENT)
     assert.equal(await ipOf(trusting('HOPS', { hops: 2 }), throughTwo), CLIENT)
@@ -134,6 +161,7 @@ describe('proxyTrustRefusal', () => {
   test('takes a setting that says which proxies', () => {
     assert.equal(proxyTrustRefusal(trusting('NONE')), null)
     assert.equal(proxyTrustRefusal(trusting('ADDRESSES', { addresses: [PROXY, 'fd00::/8'] })), null)
+    assert.equal(proxyTrustRefusal(trusting('ADDRESSES', { cloudflare: true })), null)
     assert.equal(proxyTrustRefusal(trusting('HOPS', { hops: 10 })), null)
   })
 

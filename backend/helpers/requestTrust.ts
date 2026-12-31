@@ -9,12 +9,13 @@
 
 import net from 'node:net'
 
+import { cloudflareRanges } from './cloudflare.ts'
 import { matchesIpRanges, parseIpRange } from './network.ts'
 import type { FastifyRequest } from 'fastify'
 
 /**
  * - `NONE` — no proxy: the client is whoever is connected, and every forwarded header is ignored.
- * - `ADDRESSES` — the proxies are the listed addresses. The chain is walked from the connection
+ * - `ADDRESSES` — the proxies are the listed addresses, and Cloudflare's when it is trusted. The chain is walked from the connection
  *   outwards, and the first address that is not listed is the client.
  * - `HOPS` — this many proxies, regardless of their addresses.
  * - `ALL` — every hop is believed, so the client is the first entry of `X-Forwarded-For`, which it can
@@ -32,6 +33,8 @@ export interface ProxyTrust {
   addresses: string[]
   /** For `HOPS`. */
   hops: number
+  /** For `ADDRESSES`: whether Cloudflare is a proxy too, at the addresses it publishes. */
+  cloudflare: boolean
 }
 
 /**
@@ -48,7 +51,10 @@ export function isTrustedHop(
   switch (trust?.mode) {
     case 'ADDRESSES':
       // -> `matchesIpRanges` reads an empty list as no restriction, which here would be everybody
-      return trust.addresses.length > 0 && matchesIpRanges(address, trust.addresses)
+      return (
+        (trust.addresses.length > 0 && matchesIpRanges(address, trust.addresses)) ||
+        (trust.cloudflare && matchesIpRanges(address, cloudflareRanges()))
+      )
     case 'HOPS':
       return hop < trust.hops
     case 'ALL':
@@ -72,7 +78,7 @@ export function proxyTrustRefusal(trust: ProxyTrust): string | null {
       return `'${entry}' is every address there is, so anybody could choose the address the wiki sees them at. List your proxies only.`
     }
   }
-  if (trust.mode === 'ADDRESSES' && trust.addresses.length < 1) {
+  if (trust.mode === 'ADDRESSES' && trust.addresses.length < 1 && !trust.cloudflare) {
     return 'Trusting proxies by address needs at least one address.'
   }
   if (

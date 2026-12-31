@@ -1,6 +1,8 @@
 ---
 paths:
   - "backend/helpers/requestTrust.ts"
+  - "backend/helpers/cloudflare.ts"
+  - "backend/tasks/simple/update-cloudflare-ranges.ts"
   - "backend/helpers/network.ts"
   - "backend/helpers/rateLimit.ts"
   - "backend/controllers/oauth.ts"
@@ -18,7 +20,7 @@ What a request may say about itself: the client's address, and the hostname it i
 in the `security` blob, all on **Admin → Security**, all read per request (`helpers/requestTrust.ts`), so
 a change applies at once and on every instance.
 
-- **`proxyTrust`** — `{ mode, addresses, hops }`, the proxies whose `X-Forwarded-For` and
+- **`proxyTrust`** — `{ mode, addresses, hops, cloudflare }`, the proxies whose `X-Forwarded-For` and
   `X-Forwarded-Proto` are believed. Fastify is given a FUNCTION for `trustProxy` (`isTrustedHop`), asked
   per hop. `NONE`; `ADDRESSES` (the first address from the connection outwards that is not listed is the
   client); `HOPS` (that many, regardless of address); `ALL`.
@@ -36,10 +38,21 @@ check (see [MCP server](mcp.md)) is on top of this and does not depend on the se
 **The Reverse Proxy tab offers `proxyTrust` as presets** (No Proxy, Cloudflare, …), which are a way of
 writing the setting and are not stored. `helpers/proxyPresets.js` has both directions, `proxyTrustOf` and
 `proxyPresetOf`, so two presets may not stand for the same setting: a container and a load balancer are one
-preset because both are one hop. The Cloudflare presets write out the ranges Cloudflare publishes, copied
-in that file and not fetched, so a change to them there reaches nobody until an administrator saves again.
-Which preset is marked as matching comes from what the preview says arrived (`matchingPresets`), and nothing is
-marked where that does not tell.
+preset because both are one hop. Which preset is marked as matching comes from what the preview says arrived
+(`matchingPresets`), and nothing is marked where that does not tell.
+
+**`proxyTrust.cloudflare` trusts Cloudflare on top of the listed addresses**, at the ranges it publishes
+(`cloudflareRanges()` in `helpers/cloudflare.ts`). `addresses` holds the administrator's own proxies and never
+those ranges.
+
+- **Cloudflare is contacted only for a wiki that has it selected**: by the daily `updateCloudflareRanges` job,
+  which does nothing while the flag is off, and by the Refresh button, shown only with a Cloudflare preset
+  selected (`security.refreshCloudflareRanges` behind both). Never by a page load, a save or a preview, and never
+  in offline mode.
+- **The ranges are a setting of their own, `cloudflare`**, not part of the `security` blob. That blob is written
+  whole, so a job storing them there would undo a change being saved on another instance.
+- **A downloaded list is taken whole or not at all** (`parseCloudflareRanges`), since whoever is on it can choose
+  their address. A failed download leaves the ranges in use. Until the first one, that is the list in the code.
 
 **`ALL` can be kept and not chosen.** It is what the old `trustProxy: true` did, and the `proxy-trust`
 migration turns that into it so an upgrade changes nobody's behaviour; `security.validate` refuses a

@@ -515,8 +515,41 @@
             </w-item>
           </template>
           <template v-if="state.proxy.preset !== `none`">
-            <template v-if="![`remote`, `custom`].includes(state.proxy.preset)">
+            <template v-if="proxyTrust.cloudflare">
               <w-separator v-if="asksProxyAddresses" class="my-2" inset />
+              <w-item>
+                <blueprint-icon icon="download-from-cloud" top />
+                <w-item-section>
+                  <div class="flex items-start gap-4">
+                    <div class="flex min-w-0 flex-1 flex-col">
+                      <w-item-label>{{ t(`admin.security.proxyCloudflareRanges`) }}</w-item-label>
+                      <w-item-label caption>{{
+                        t(`admin.security.proxyCloudflareRangesHint`)
+                      }}</w-item-label>
+                      <w-item-label caption>{{
+                        state.cloudflare.updatedAt
+                          ? t(`admin.security.proxyCloudflareUpdated`, {
+                              date: userStore.formatDateTime(t, state.cloudflare.updatedAt)
+                            })
+                          : t(`admin.security.proxyCloudflareShipped`)
+                      }}</w-item-label>
+                    </div>
+                    <w-btn
+                      class="acrylic-btn flex-none"
+                      flat
+                      color="primary"
+                      icon="la:redo-alt"
+                      :label="t(`admin.security.proxyCloudflareRefresh`)"
+                      :loading="state.isCloudflareRefreshing"
+                      @click="refreshCloudflare" />
+                  </div>
+                  <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-caption">
+                    <code v-for="range of state.cloudflare.ranges" :key="range">{{ range }}</code>
+                  </div>
+                </w-item-section>
+              </w-item>
+            </template>
+            <template v-else-if="[`local`, `container`].includes(state.proxy.preset)">
               <w-item>
                 <blueprint-icon icon="door-sensor-alarmed" top />
                 <w-item-section>
@@ -1157,7 +1190,6 @@ import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 import { formatCspPolicy, parseCspPolicy } from '@/helpers/csp'
 import {
-  CLOUDFLARE_RANGES,
   isCloudflareAddress,
   LOOPBACK_ADDRESSES,
   matchingPresets,
@@ -1165,8 +1197,7 @@ import {
   plainAddress,
   PROXY_PRESETS,
   proxyPresetOf,
-  proxyTrustOf,
-  withoutCloudflare
+  proxyTrustOf
 } from '@/helpers/proxyPresets'
 
 import { filesize } from 'filesize'
@@ -1252,6 +1283,9 @@ const state = reactive({
   proxy: { preset: 'none', addressesText: '', mode: 'ADDRESSES', hops: 1 },
   /** Whether every proxy is trusted as saved: the one case where that is still offered. */
   trustsAllProxies: false,
+  /** Where Cloudflare connects from, as the server has it, and when it was last downloaded. */
+  cloudflare: { ranges: [], updatedAt: null },
+  isCloudflareRefreshing: false,
   /** What the server makes of this browser's own requests under the settings on screen. */
   proxyPreview: null,
   // -> Which view edits the policy. Both edit `config.csp.directives`; neither keeps a copy of its own
@@ -1325,7 +1359,7 @@ const proxyPresets = computed(() => {
   // -> What arrived does not depend on the settings, so it is there even when they are refused. Only a
   //    preview that failed altogether has none of it
   const seen = state.proxyPreview
-  const matches = seen?.connectionAddress ? matchingPresets(seen) : []
+  const matches = seen?.connectionAddress ? matchingPresets(seen, state.cloudflare.ranges) : []
   return PROXY_PRESETS.map((preset) => ({
     ...preset,
     title: t(`admin.security.proxyPresets.${preset.key}`),
@@ -1344,7 +1378,7 @@ const asksProxyAddresses = computed(
 /** The proxy this very request came through, other than Cloudflare. Empty when there is none. */
 const connectedProxy = computed(() => {
   const seen = state.proxyPreview
-  return seen?.forwardedFor && !isCloudflareAddress(seen.connectionAddress)
+  return seen?.forwardedFor && !isCloudflareAddress(seen.connectionAddress, state.cloudflare.ranges)
     ? plainAddress(seen.connectionAddress)
     : ''
 })
@@ -1372,7 +1406,7 @@ const proxyVerdict = computed(() => {
   if (seen.clientAddress === seen.connectionAddress) {
     return { isGood: false, text: t('admin.security.proxyVerdict.proxy', { address }) }
   }
-  if (isCloudflareAddress(address)) {
+  if (isCloudflareAddress(address, state.cloudflare.ranges)) {
     return { isGood: false, text: t('admin.security.proxyVerdict.cloudflare', { address }) }
   }
   return { isGood: true, text: t('admin.security.proxyVerdict.good', { address }) }
@@ -1731,7 +1765,8 @@ const refreshPreview = debounce(async () => {
 
 /**
  * Choose a preset, carrying what was typed over where it still means something: `custom` starts from
- * the setting the previous preset stood for, so that it can be adjusted from there.
+ * the setting the previous preset stood for, so that it can be adjusted from there. Cloudflare is not
+ * carried over: only its own presets trust it.
  */
 function selectProxyPreset(preset) {
   const { mode, addresses, hops } = proxyTrust.value
@@ -1742,10 +1777,6 @@ function selectProxyPreset(preset) {
     if (mode === 'ADDRESSES') {
       state.proxy.addressesText = addresses.join('\n')
     }
-  } else if (state.proxy.preset === 'custom') {
-    state.proxy.addressesText = withoutCloudflare(parseAddresses(state.proxy.addressesText)).join(
-      '\n'
-    )
   }
   state.proxy.preset = preset
   if (preset === 'cloudflareProxy' && !state.proxy.addressesText.trim()) {
@@ -1760,18 +1791,35 @@ function addConnectedProxy() {
   ].join('\n')
 }
 
+/** Have the server download the ranges from Cloudflare. In force at once, with nothing to apply. */
+async function refreshCloudflare() {
+  state.isCloudflareRefreshing = true
+  try {
+    state.cloudflare = await answered(
+      API_CLIENT.post('system/security/cloudflare-ranges/refresh', { timeout: 20000 })
+    )
+    refreshProxyPreview()
+    notify({ type: 'positive', message: t('admin.security.proxyCloudflareRefreshed') })
+  } catch (err) {
+    notify({
+      type: 'negative',
+      message: t('admin.security.proxyCloudflareRefreshFailed'),
+      caption: apiErrorMessage(err)
+    })
+  }
+  state.isCloudflareRefreshing = false
+}
+
 /** Show a saved setting as the preset it is. */
 function showProxyTrust(trust) {
-  // -> Left on `custom` by whoever saved from it, rather than moved to another card under them
-  const preset = state.proxy.preset === 'custom' ? 'custom' : proxyPresetOf(trust)
+  // -> Left on `custom` by whoever saved from it, rather than moved to another card under
+  //    them. Not when Cloudflare is trusted, which `custom` has no way to show
+  const preset =
+    state.proxy.preset === 'custom' && !trust.cloudflare ? 'custom' : proxyPresetOf(trust)
   state.proxy = {
     preset,
-    addressesText:
-      {
-        custom: trust.addresses,
-        remote: trust.addresses,
-        cloudflareProxy: withoutCloudflare(trust.addresses)
-      }[preset]?.join('\n') ?? '',
+    // -> Loopback is what `local` stands for rather than something typed
+    addressesText: preset === 'local' ? '' : trust.addresses.join('\n'),
     mode: trust.mode === 'NONE' ? 'ADDRESSES' : trust.mode,
     hops: trust.hops
   }
@@ -1829,11 +1877,12 @@ async function load() {
   state.loading++
   loading.show()
   try {
-    const {
-      privateFetchAllowList,
-      proxyTrust: savedTrust,
-      ...resp
-    } = await API_CLIENT.get('system/security').json()
+    const [{ privateFetchAllowList, proxyTrust: savedTrust, ...resp }, cloudflare] =
+      await Promise.all([
+        API_CLIENT.get('system/security').json(),
+        API_CLIENT.get('system/security/cloudflare-ranges').json()
+      ])
+    state.cloudflare = cloudflare
     state.config = { ...state.config, ...resp }
     state.privateFetchAllowListText = (privateFetchAllowList ?? []).join('\n')
     state.framingOriginsText = (resp.framing?.origins ?? []).join('\n')

@@ -6,35 +6,6 @@
 
 import { parseIpv6 } from '@/tools/ipv6'
 
-/**
- * Where Cloudflare connects from, as it publishes it: https://www.cloudflare.com/ips-v4 and /ips-v6. A
- * setting saved before a change to this list reads back as proxies listed by address, still in force.
- */
-export const CLOUDFLARE_RANGES = [
-  '173.245.48.0/20',
-  '103.21.244.0/22',
-  '103.22.200.0/22',
-  '103.31.4.0/22',
-  '141.101.64.0/18',
-  '108.162.192.0/18',
-  '190.93.240.0/20',
-  '188.114.96.0/20',
-  '197.234.240.0/22',
-  '198.41.128.0/17',
-  '162.158.0.0/15',
-  '104.16.0.0/13',
-  '104.24.0.0/14',
-  '172.64.0.0/13',
-  '131.0.72.0/22',
-  '2400:cb00::/32',
-  '2606:4700::/32',
-  '2803:f800::/32',
-  '2405:b500::/32',
-  '2405:8100::/32',
-  '2a06:98c0::/29',
-  '2c0f:f248::/32'
-]
-
 export const LOOPBACK_ADDRESSES = ['127.0.0.1', '::1']
 
 /**
@@ -56,12 +27,8 @@ export function parseAddresses(text) {
   return text.split(/[\n,\s]+/).filter(Boolean)
 }
 
-export function withoutCloudflare(addresses) {
-  return addresses.filter((address) => !CLOUDFLARE_RANGES.includes(address))
-}
-
 /** Which preset a `proxyTrust` setting is. */
-export function proxyPresetOf({ mode, addresses, hops }) {
+export function proxyPresetOf({ mode, addresses, hops, cloudflare }) {
   if (mode === 'NONE') {
     return 'none'
   }
@@ -71,13 +38,10 @@ export function proxyPresetOf({ mode, addresses, hops }) {
   if (mode !== 'ADDRESSES') {
     return 'custom'
   }
-  if (addresses.every((address) => LOOPBACK_ADDRESSES.includes(address))) {
-    return 'local'
+  if (cloudflare) {
+    return addresses.length > 0 ? 'cloudflareProxy' : 'cloudflare'
   }
-  if (CLOUDFLARE_RANGES.every((range) => addresses.includes(range))) {
-    return withoutCloudflare(addresses).length > 0 ? 'cloudflareProxy' : 'cloudflare'
-  }
-  return 'remote'
+  return addresses.every((address) => LOOPBACK_ADDRESSES.includes(address)) ? 'local' : 'remote'
 }
 
 /**
@@ -87,24 +51,29 @@ export function proxyPresetOf({ mode, addresses, hops }) {
  *   for the proxy's own address, `mode` and `hops` by `custom` alone
  */
 export function proxyTrustOf(preset, { addresses, mode, hops }) {
-  const byAddress = (list) => ({ mode: 'ADDRESSES', addresses: list, hops: 1 })
+  const byAddress = (list, cloudflare = false) => ({
+    mode: 'ADDRESSES',
+    addresses: list,
+    hops: 1,
+    cloudflare
+  })
   switch (preset) {
     case 'local':
       return byAddress(LOOPBACK_ADDRESSES)
     case 'container':
-      return { mode: 'HOPS', addresses: [], hops: 1 }
+      return { mode: 'HOPS', addresses: [], hops: 1, cloudflare: false }
     case 'remote':
       return byAddress(addresses)
     case 'cloudflare':
-      return byAddress(CLOUDFLARE_RANGES)
+      return byAddress([], true)
     case 'cloudflareProxy':
-      return byAddress([...CLOUDFLARE_RANGES, ...addresses])
+      return byAddress(addresses, true)
     case 'custom':
       return mode === 'ADDRESSES'
         ? byAddress(addresses)
-        : { mode, addresses: [], hops: mode === 'HOPS' ? hops : 1 }
+        : { mode, addresses: [], hops: mode === 'HOPS' ? hops : 1, cloudflare: false }
     default:
-      return { mode: 'NONE', addresses: [], hops: 1 }
+      return { mode: 'NONE', addresses: [], hops: 1, cloudflare: false }
   }
 }
 
@@ -113,11 +82,12 @@ function toBits(address) {
   return parseIpv6(address.includes(':') ? address : `::ffff:${address}`)
 }
 
-export function isCloudflareAddress(address) {
+/** @param {string[]} ranges Where Cloudflare connects from, as the server has it */
+export function isCloudflareAddress(address, ranges) {
   const bits = toBits(address)
   return (
     bits !== null &&
-    CLOUDFLARE_RANGES.some((range) => {
+    ranges.some((range) => {
       const [base, prefix] = range.split('/')
       const hostBits = BigInt((base.includes(':') ? 128 : 32) - Number(prefix))
       return bits >> hostBits === toBits(base) >> hostBits
@@ -135,16 +105,16 @@ export function plainAddress(address) {
  * Empty when the request does not tell: nothing was forwarded, which a proxy that sends no header
  * looks like as well, or there were several proxies and nothing says whose they are.
  */
-export function matchingPresets({ connectionAddress, forwardedFor }) {
+export function matchingPresets({ connectionAddress, forwardedFor }, cloudflareRanges) {
   const forwarded = parseAddresses(forwardedFor)
   const connection = plainAddress(connectionAddress)
   if (forwarded.length < 1) {
     return []
   }
-  if (isCloudflareAddress(connection)) {
+  if (isCloudflareAddress(connection, cloudflareRanges)) {
     return ['cloudflare']
   }
-  if (isCloudflareAddress(forwarded.at(-1))) {
+  if (isCloudflareAddress(forwarded.at(-1), cloudflareRanges)) {
     return ['cloudflareProxy']
   }
   if (forwarded.length > 1) {

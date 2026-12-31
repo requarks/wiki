@@ -176,7 +176,7 @@ class Settings {
           forceAssetDownload: true,
           framing: { mode: 'NONE', origins: [] },
           hstsDuration: 0,
-          proxyTrust: { mode: 'NONE', addresses: [], hops: 1 },
+          proxyTrust: { mode: 'NONE', addresses: [], hops: 1, cloudflare: false },
           refuseUnknownHostnames: true,
           trustForwardedHost: false,
           uploadMaxFileSize: 10485760,

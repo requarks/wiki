@@ -253,6 +253,11 @@ defaults:
       # personal access tokens and sessions. Off, an account somebody created (or registered) under a
       # directory user's address keeps the password it was created with once that person links it.
       clearCredentialsOnProviderLink: false
+    # The addresses Cloudflare connects from, downloaded daily while `security.proxyTrust.cloudflare` is
+    # on. Empty until the first download, and the list in `helpers/cloudflare.ts` is used.
+    cloudflare:
+      ranges: []
+      updatedAt: null
     security:
       corsMode: 'OFF'
       corsConfig: ''
@@ -264,6 +269,8 @@ defaults:
         mode: 'NONE'
         addresses: []
         hops: 1
+        # For `ADDRESSES`: whether Cloudflare is believed too, at the addresses it publishes.
+        cloudflare: false
       # Whether a trusted proxy is also believed about the hostname (`X-Forwarded-Host`). Of its own,
       # since a proxy that does not set the header itself passes on whatever the client sent.
       trustForwardedHost: false

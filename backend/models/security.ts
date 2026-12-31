@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import { mapValues, pick } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
-import { durationToSeconds } from '../helpers/common.ts'
+import { fetchCloudflareRanges } from '../helpers/cloudflare.ts'
+import { CustomError, durationToSeconds } from '../helpers/common.ts'
 import { parseIpRange } from '../helpers/network.ts'
 import { RATE_LIMITS, RATE_LIMIT_MAX_SECONDS, RATE_LIMIT_NAMES } from '../helpers/rateLimit.ts'
 import { proxyTrustRefusal } from '../helpers/requestTrust.ts'
@@ -167,7 +168,8 @@ function normalizeProxyTrust(trust: any): ProxyTrust {
           .filter(Boolean)
       )
     ] as string[],
-    hops: Number(trust?.hops ?? 1)
+    hops: Number(trust?.hops ?? 1),
+    cloudflare: trust?.mode === 'ADDRESSES' && trust.cloudflare === true
   }
 }
 
@@ -547,6 +549,36 @@ class Security {
     }
     this.requirementsCache.clear()
     return true
+  }
+
+  /**
+   * Download the addresses Cloudflare connects from, and have every instance use them.
+   *
+   * Contacts Cloudflare, so only to be called for a wiki that has it selected as a proxy, or an
+   * administrator asking for it. Kept apart from the `security` blob, which is written whole: a
+   * scheduled run would otherwise undo a change being saved on another instance.
+   *
+   * @throws When offline mode is on, or the list cannot be downloaded. The one in use then stays
+   */
+  async refreshCloudflareRanges(): Promise<void> {
+    if (WIKI.config.offline) {
+      throw new CustomError(
+        'cloudflareOffline',
+        'Wiki.js is in offline mode and cannot reach Cloudflare.'
+      )
+    }
+    const previous = WIKI.config.cloudflare
+    WIKI.config.cloudflare = {
+      ranges: await fetchCloudflareRanges(),
+      updatedAt: Temporal.Now.instant().toString({ smallestUnit: 'millisecond' })
+    }
+    if (!(await WIKI.configSvc.saveToDb(['cloudflare']))) {
+      WIKI.config.cloudflare = previous
+      throw new Error('The Cloudflare address ranges could not be saved.')
+    }
+    WIKI.logger.info(
+      `Cloudflare address ranges: ${WIKI.config.cloudflare.ranges.length} [ UPDATED ]`
+    )
   }
 
   /**

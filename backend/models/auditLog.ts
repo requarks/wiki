@@ -169,6 +169,7 @@ export const AUDIT_ACTIONS = {
     'runStorageAction',
     'updateFlags',
     'updateSecurity',
+    'refreshCloudflareRanges',
     'clearCspReports',
     'updateSearchConfig',
     'rebuildSearchIndex',

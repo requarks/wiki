@@ -99,6 +99,32 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         minimum: 1,
         maximum: MAX_PROXY_HOPS,
         description: 'For `HOPS`: how many proxies are in front of the wiki.'
+      },
+      cloudflare: {
+        type: 'boolean',
+        description:
+          'For `ADDRESSES`: whether Cloudflare is believed as well, at the addresses it publishes, on top of the listed ones. While it is, the wiki downloads that list from Cloudflare once a day. Off when left out.'
+      }
+    }
+  })
+
+  /**
+   * CLOUDFLARE RANGES - The addresses Cloudflare connects from
+   */
+  app.addSchema({
+    $id: 'CloudflareRanges',
+    type: 'object',
+    properties: {
+      ranges: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'The ranges in use, as CIDR subnets.'
+      },
+      updatedAt: {
+        type: ['string', 'null'],
+        format: 'date-time',
+        description:
+          'When they were last downloaded from Cloudflare. Null while the list is the one that came with this version of Wiki.js.'
       }
     }
   })

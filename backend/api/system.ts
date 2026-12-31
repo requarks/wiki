@@ -14,6 +14,7 @@ import { describeInstanceKey } from '../core/dataRoomKeys.ts'
 import maintenance from '../core/maintenance.ts'
 import { audit } from '../helpers/audit.ts'
 import { requestUserId } from '../helpers/requester.ts'
+import { cloudflareRanges } from '../helpers/cloudflare.ts'
 import { CustomError } from '../helpers/common.ts'
 import { CONTENT_FIXES } from '../helpers/contentFixes.ts'
 import { isImageEditingAvailable } from '../helpers/images.ts'
@@ -47,6 +48,11 @@ const CONTENT_FIXES_SCHEMA = {
  * without the other leaves content that nothing will clean up.
  */
 const SAMPLE_CONTENT_TAG = 'test'
+
+/** The Cloudflare ranges in use, as the API answers with them. */
+function currentCloudflareRanges() {
+  return { ranges: cloudflareRanges(), updatedAt: WIKI.config.cloudflare.updatedAt }
+}
 
 /** One comment of the sample discussion, as `POST /sample-content/comments` takes it. */
 interface SampleComment {
@@ -682,10 +688,66 @@ async function routes(app: FastifyInstance) {
         // -> A setting that cannot be read is shown as trusting nobody
         ...seenUnder(
           req,
-          message ? { mode: 'NONE', addresses: [], hops: 1 } : proxyTrust,
+          message ? { mode: 'NONE', addresses: [], hops: 1, cloudflare: false } : proxyTrust,
           trustForwardedHost
         )
       }
+    }
+  )
+
+  /**
+   * GET THE CLOUDFLARE ADDRESS RANGES
+   */
+  app.get(
+    '/security/cloudflare-ranges',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Get the Cloudflare address ranges in use',
+        description:
+          'The addresses Cloudflare is recognized at when `proxyTrust.cloudflare` is on. Answers with the list the wiki has, without contacting Cloudflare.',
+        tags: ['System'],
+        response: {
+          200: { $ref: 'CloudflareRanges#' }
+        }
+      }
+    },
+    async () => currentCloudflareRanges()
+  )
+
+  /**
+   * REFRESH THE CLOUDFLARE ADDRESS RANGES
+   */
+  app.post(
+    '/security/cloudflare-ranges/refresh',
+    {
+      config: {
+        permissions: ['manage:system']
+      },
+      schema: {
+        summary: 'Download the Cloudflare address ranges',
+        description:
+          'Contacts Cloudflare for the list it publishes and applies it at once, on every instance. The same as the daily job does while `proxyTrust.cloudflare` is on. When it fails, the ranges in use stay.',
+        tags: ['System'],
+        response: {
+          200: { $ref: 'CloudflareRanges#' }
+        }
+      }
+    },
+    async (req, reply) => {
+      try {
+        await WIKI.models.security.refreshCloudflareRanges()
+      } catch (err: any) {
+        return WIKI.config.offline
+          ? reply.badRequest(err.message)
+          : reply.badGateway(`The list could not be downloaded from Cloudflare: ${err.message}`)
+      }
+      await audit(req, 'admin', 'refreshCloudflareRanges', {
+        ranges: WIKI.config.cloudflare.ranges.length
+      })
+      return currentCloudflareRanges()
     }
   )
 

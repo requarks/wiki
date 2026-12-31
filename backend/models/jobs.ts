@@ -73,6 +73,8 @@ export const SYSTEM_SCHEDULE: SystemScheduleEntry[] = [
   { task: 'sendNotificationMail', cron: '*/5 * * * *' },
   { task: 'dispatchSiemEvents', cron: '*/5 * * * *' },
   { task: 'updateLocales', cron: '0 0 * * *' },
+  // -> Contacts Cloudflare only while the wiki trusts it as a proxy: the task checks
+  { task: 'updateCloudflareRanges', cron: '50 0 * * *' },
   // -> Every minute, and the task decides which sites are actually due: the interval is a per-site
   //    setting, so the tick has to be as fine as the shortest one anybody can ask for
   { task: 'syncStorageTargets', cron: '* * * * *' },

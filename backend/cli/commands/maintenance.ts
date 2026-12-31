@@ -102,7 +102,10 @@ export const resetSecurity: Command = {
 function describeProxyTrust(trust: ProxyTrust): string {
   switch (trust.mode) {
     case 'ADDRESSES':
-      return `the proxies at ${trust.addresses.join(', ')}`
+      return [
+        ...(trust.addresses.length > 0 ? [`the proxies at ${trust.addresses.join(', ')}`] : []),
+        ...(trust.cloudflare ? ['Cloudflare'] : [])
+      ].join(' and ')
     case 'HOPS':
       return `${trust.hops} ${trust.hops === 1 ? 'proxy' : 'proxies'}, regardless of the address`
     case 'ALL':
@@ -160,7 +163,7 @@ export const setProxyTrust: Command = {
         )
       ).option
 
-    const trust: ProxyTrust = { ...current, mode: 'NONE' }
+    const trust: ProxyTrust = { ...current, mode: 'NONE', cloudflare: false }
     if (mode === 'addresses') {
       const list = String(values.addresses ?? (await ctx.ask('Their addresses:', 'addresses')))
       trust.mode = 'ADDRESSES'
