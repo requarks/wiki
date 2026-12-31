@@ -1,6 +1,7 @@
 import { audit } from '../helpers/audit.ts'
 import { CustomError } from '../helpers/common.ts'
 import { rateLimitAddress } from '../helpers/network.ts'
+import { consumeRateLimit } from '../helpers/rateLimit.ts'
 import { requestUser, requestUserId } from '../helpers/requester.ts'
 import { GUEST_SUGGESTIONS_PER_PAGE_MAX, SUGGESTION_MAX_LENGTH } from '../models/approvals.ts'
 import {
@@ -19,15 +20,6 @@ import type {
 import type { HookEvent } from '../models/hooks.ts'
 import type { Page } from '../models/pages.ts'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-
-/**
- * Seconds a submitter waits between two suggestions on a site, the comments' default cooldown.
- *
- * Fixed rather than a setting. Submitting again replaces an account's own suggestion, so the wait
- * only slows down somebody resending in a loop, and resending in a loop is what costs a diff, a row
- * for a guest, and an entry in every reviewer's inbox each time.
- */
-const SUGGESTION_COOLDOWN = 30
 
 /**
  * Queue the webhooks for something that happened to an edit suggestion.
@@ -950,7 +942,7 @@ async function routes(app: FastifyInstance) {
         summary: 'Submit an edit suggestion for a page',
         description:
           'Stores the suggested source together with a patch against the page as it stands, so that suggestions to different parts of a page can each be accepted later. A logged in author has one open suggestion per page and submitting again replaces it. An anonymous submitter has no account to attribute it to and has to give a name and an email address instead.\n\n' +
-          `One submission per site every ${SUGGESTION_COOLDOWN} seconds, counted per account and per address for a guest; a reviewer of the page is exempt. A page takes at most ${GUEST_SUGGESTIONS_PER_PAGE_MAX} waiting guest suggestions. A suggestion too different from the page to be diffed in reasonable time is refused with 422.`,
+          `How often one may be submitted on a site is limited (one every 30 seconds, unless the \`rateLimits\` of the security configuration say otherwise), counted per account and per address for a guest; a reviewer of the page is exempt. A page takes at most ${GUEST_SUGGESTIONS_PER_PAGE_MAX} waiting guest suggestions. A suggestion too different from the page to be diffed in reasonable time is refused with 422.`,
         tags: ['Approvals'],
         params: {
           type: 'object',
@@ -1047,9 +1039,9 @@ async function routes(app: FastifyInstance) {
       if (!mayOnPage(req, 'review:pages', page)) {
         // -> The address stands in for a guest, and for a session with no user on it
         const who = requestUserId(req) ?? `ip:${rateLimitAddress(req.ip)}`
-        const verdict = await WIKI.models.rateLimits.consume(
-          `suggestion:${req.params.siteId}:${who}`,
-          { max: 1, windowSeconds: SUGGESTION_COOLDOWN, banSeconds: SUGGESTION_COOLDOWN }
+        const verdict = await consumeRateLimit(
+          'suggestion',
+          `suggestion:${req.params.siteId}:${who}`
         )
         if (!verdict.allowed) {
           reply.header('Retry-After', String(verdict.retryAfter))

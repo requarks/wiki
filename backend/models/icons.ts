@@ -88,6 +88,13 @@ const DISK_CACHE_GENERATION = 'v2'
 const NOT_FOUND_TTL_MS = 60 * 60 * 1000
 
 /**
+ * How many such names to remember, and the longest worth it: anybody can ask for names that do not
+ * exist, as many as the upstream budget lets through.
+ */
+const NOT_FOUND_CACHE_MAX = 5000
+const NOT_FOUND_NAME_MAX_LENGTH = 100
+
+/**
  * `iconToHTML`, with the attribute values escaped.
  *
  * Iconify joins them into the tag as they are ("Make sure they are escaped before calling function"),
@@ -124,7 +131,10 @@ class Icons {
   /** Resolved icon data, keyed `prefix:name`. Insertion-ordered, so the oldest entry is evictable. */
   memoryCache = new Map<string, IconifyIcon>()
 
-  /** Names upstream has no icon for, keyed `prefix:name` with the time they were last looked up. */
+  /**
+   * Names upstream has no icon for, keyed `prefix:name` with the time they were last looked up. Bounded
+   * the way `memoryCache` is.
+   */
   notFoundCache = new Map<string, number>()
 
   /** Upstream catalog responses, memoized to keep the admin area and the picker snappy. */
@@ -550,7 +560,7 @@ class Icons {
       const data = getIconData(iconSet, name)
       if (!data?.body) {
         notFound.push(name)
-        this.notFoundCache.set(`${prefix}:${name}`, Date.now())
+        this.rememberMissing(prefix, name)
         continue
       }
       /*
@@ -705,6 +715,22 @@ class Icons {
       }
     }
     this.memoryCache.set(`${prefix}:${name}`, icon)
+  }
+
+  /**
+   * Remember that upstream has no such icon, evicting the name that has been held longest
+   */
+  rememberMissing(prefix: string, name: string): void {
+    if (name.length > NOT_FOUND_NAME_MAX_LENGTH) {
+      return
+    }
+    if (this.notFoundCache.size >= NOT_FOUND_CACHE_MAX) {
+      const oldest = this.notFoundCache.keys().next().value
+      if (oldest) {
+        this.notFoundCache.delete(oldest)
+      }
+    }
+    this.notFoundCache.set(`${prefix}:${name}`, Date.now())
   }
 
   /**

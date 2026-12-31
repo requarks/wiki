@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 
-import { and, count, desc, eq, ilike, inArray, lt, ne, notExists, sql } from 'drizzle-orm'
+import { and, count, desc, eq, gt, ilike, inArray, lt, ne, notExists, sql } from 'drizzle-orm'
 import * as Y from 'yjs'
 
 import {
@@ -14,6 +14,8 @@ import { CustomError, NOTE_IMAGES_FOLDER } from '../helpers/common.ts'
 import { detectImageMime, detectSvg, svgMimeType } from '../helpers/images.ts'
 
 import type { AccessActor } from './groups.ts'
+
+type Executor = typeof WIKI.db | Parameters<Parameters<typeof WIKI.db.transaction>[0]>[0]
 
 /**
  * Escape the LIKE wildcards `%` and `_` (and the escape character itself) so that a filter is matched
@@ -49,6 +51,16 @@ export const MAX_REF_LENGTH = 255
 export const REVISION_INTERVAL_MS = 5 * 60 * 1000
 
 /**
+ * How many revisions one interval may hold. The last participant leaving takes one regardless of the
+ * interval, so opening a note, typing and closing it over and over would otherwise add a copy each time:
+ * past this many, the newest is replaced instead.
+ */
+const REVISIONS_PER_INTERVAL = 3
+
+/** How much space a note's revisions may take, as stored. The oldest go once they come to more. */
+const MAX_REVISION_BYTES = 50 * 1024 * 1024
+
+/**
  * The extension an image added to a note is stored under, by what its bytes are. The formats a
  * browser draws inline, and nothing else: a note's images go into its text as `![](…)`.
  */
@@ -72,6 +84,12 @@ const PURGE_BATCH_SIZE = 500
 
 /** How many revisions the dialog is given. The newest, since that is the end it is read from. */
 const MAX_LISTED_REVISIONS = 500
+
+/**
+ * How large a note may grow, with what Yjs keeps about every edit: what one message to its room can
+ * carry (`maxPayload` in `index.ts`), or a browser that was away could never send it back.
+ */
+export const MAX_NOTE_STATE_BYTES = 5 * 1024 * 1024
 
 /**
  * What a note lets everybody but its owners do -- see {@link LiveNotes.rightsFor}. `editable` is the
@@ -811,7 +829,7 @@ class LiveNotes {
    * @param authorIds Who typed into the room since its last persist. Empty for a write made only to
    *   take a revision that fell due, which leaves `updatedAt` and `lastEditorId` alone: nobody edited.
    * @param lastEditorId Which of them typed last.
-   * @param final The room is closing: take a revision whatever the interval, if anything changed.
+   * @param final The room is closing: take a revision regardless of the interval, if anything changed.
    */
   async persist({
     id,
@@ -841,16 +859,26 @@ class LiveNotes {
         return { revisionDueAt: null }
       }
 
-      const state = note.state ? Y.mergeUpdates([new Uint8Array(note.state), update]) : update
+      // -> Encoded anew rather than with `Y.mergeUpdates`, which keeps every text ever deleted: writing
+      //    and clearing a note over and over would grow it past any limit on what it says
       const doc = new Y.Doc()
-      Y.applyUpdate(doc, state)
+      if (note.state) {
+        Y.applyUpdate(doc, new Uint8Array(note.state))
+      }
+      Y.applyUpdate(doc, update)
+      const state = Y.encodeStateAsUpdate(doc)
       const content = doc.getText('content').toString()
       doc.destroy()
 
       let pending = [...new Set([...note.pendingAuthorIds, ...authorIds])]
 
       const [latest] = await trx
-        .select({ content: revisionsTable.content, createdAt: revisionsTable.createdAt })
+        .select({
+          id: revisionsTable.id,
+          content: revisionsTable.content,
+          authorIds: revisionsTable.authorIds,
+          createdAt: revisionsTable.createdAt
+        })
         .from(revisionsTable)
         .where(eq(revisionsTable.noteId, id))
         .orderBy(desc(revisionsTable.createdAt))
@@ -864,12 +892,18 @@ class LiveNotes {
       const takeRevision = changed && (final || now >= dueAt)
 
       if (takeRevision) {
+        // -> Only one taken by a closing room can come before its time, see `REVISIONS_PER_INTERVAL`
+        if (latest && now < dueAt && (await this.hasEnoughRevisions(trx, id, now))) {
+          await trx.delete(revisionsTable).where(eq(revisionsTable.id, latest.id))
+          pending = [...new Set([...latest.authorIds, ...pending])]
+        }
         await trx.insert(revisionsTable).values({
           noteId: id,
           content,
           authorIds: pending,
           createdAt: new Date(now)
         })
+        await this.trimRevisions(trx, id)
         pending = []
       }
 
@@ -888,6 +922,40 @@ class LiveNotes {
 
       return { revisionDueAt: changed && !takeRevision ? dueAt : null }
     })
+  }
+
+  /** Whether a note already has as many revisions as an interval may hold, from the one ending now. */
+  private async hasEnoughRevisions(trx: Executor, id: string, now: number): Promise<boolean> {
+    const recent = await trx
+      .select({ id: revisionsTable.id })
+      .from(revisionsTable)
+      .where(
+        and(
+          eq(revisionsTable.noteId, id),
+          gt(revisionsTable.createdAt, new Date(now - REVISION_INTERVAL_MS))
+        )
+      )
+      .limit(REVISIONS_PER_INTERVAL)
+    return recent.length >= REVISIONS_PER_INTERVAL
+  }
+
+  /**
+   * Drop a note's oldest revisions, past {@link MAX_REVISION_BYTES}. The newest always stays, being
+   * smaller than that by itself. `pg_column_size` is what a text takes up as it is stored, compressed,
+   * and is known without reading it.
+   */
+  private async trimRevisions(trx: Executor, id: string): Promise<void> {
+    await trx.execute(sql`
+      DELETE FROM "liveNoteRevisions" WHERE id IN (
+        SELECT id FROM (
+          SELECT id, sum(pg_column_size(content)) OVER (
+            ORDER BY "createdAt" DESC, id ROWS UNBOUNDED PRECEDING
+          ) AS total
+          FROM "liveNoteRevisions" WHERE "noteId" = ${id}
+        ) AS sized
+        WHERE total > ${MAX_REVISION_BYTES}
+      )
+    `)
   }
 
   /** A note's revisions, newest first, with the names of who wrote each — but not their content. */

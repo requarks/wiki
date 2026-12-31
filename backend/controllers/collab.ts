@@ -5,11 +5,22 @@ import { mayOnPage, unlockedFor, unpublishedFor } from '../api/pages.ts'
 import { isCrossOrigin } from '../helpers/common.ts'
 import { effectiveMaintenance } from '../helpers/maintenance.ts'
 import { MAX_DOCUMENT_STATE_BYTES } from '../models/dataRooms.ts'
+import { MAX_NOTE_STATE_BYTES } from '../models/liveNotes.ts'
 
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { RoomIdentity, RoomMember } from '../core/collab.ts'
 import type { DataRoomRights, DataRoomRow } from '../models/dataRooms.ts'
 import type { WebSocket } from 'ws'
+
+/**
+ * How large the document of a page being edited may become, with what Yjs keeps about every edit.
+ *
+ * Several times what saving a page can carry, so that no page that can be saved comes near it: the
+ * Visual editor's room holds the page twice, as markdown and as the tree it is edited as.
+ */
+function maxPageRoomBytes(): number {
+  return 4 * (WIKI.config.bodyParserLimit || 5242880)
+}
 
 /**
  * _collab Routes
@@ -78,10 +89,12 @@ async function routes(app: FastifyInstance) {
         return socket.close(4403, 'You are not allowed to edit this page')
       }
 
-      await WIKI.collab.join(socket, { kind: 'page', id: pageId, siteId }, session, {
-        userId: req.session.user!.id,
-        identity: accountIdentity(req)
-      })
+      await WIKI.collab.join(
+        socket,
+        { kind: 'page', id: pageId, siteId, maxBytes: maxPageRoomBytes() },
+        session,
+        { userId: req.session.user!.id, identity: accountIdentity(req) }
+      )
     }
   )
 
@@ -197,12 +210,17 @@ async function routes(app: FastifyInstance) {
 
       // -> Whoever may not write joins as a reader -- of a locked note, without `write:notes`, as a
       //    guest, or on a site in read-only maintenance: the room drops what they send
-      await WIKI.collab.join(socket, { kind: 'note', id: note.id, siteId }, session, {
-        userId,
-        identity: accountIdentity(req),
-        readOnly: !rights.write || maintenance === 'readonly',
-        manager: rights.manage
-      })
+      await WIKI.collab.join(
+        socket,
+        { kind: 'note', id: note.id, siteId, maxBytes: MAX_NOTE_STATE_BYTES },
+        session,
+        {
+          userId,
+          identity: accountIdentity(req),
+          readOnly: !rights.write || maintenance === 'readonly',
+          manager: rights.manage
+        }
+      )
     }
   )
 

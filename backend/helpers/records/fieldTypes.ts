@@ -419,20 +419,17 @@ export function normalizeInstant(value: string): string | null {
 function normalizeReferences(field: FieldDef, value: unknown): string | string[] | undefined {
   if (field.options.multiple) {
     const list = Array.isArray(value) ? value : [value]
-    const ids: string[] = []
+    const ids = new Set<string>()
     for (const id of list) {
       if (!isUuid(id)) {
         throw invalid(field, 'not a valid reference.')
       }
-      const lowered = id.toLowerCase()
-      if (!ids.includes(lowered)) {
-        ids.push(lowered)
+      ids.add(id.toLowerCase())
+      if (ids.size > MAX_REFERENCES) {
+        throw invalid(field, `at most ${MAX_REFERENCES} references.`)
       }
     }
-    if (ids.length > MAX_REFERENCES) {
-      throw invalid(field, `at most ${MAX_REFERENCES} references.`)
-    }
-    return ids.length > 0 ? ids : undefined
+    return ids.size > 0 ? [...ids] : undefined
   }
   if (Array.isArray(value)) {
     if (value.length > 1) {
@@ -543,9 +540,10 @@ export function normalizeValue(field: FieldDef, value: unknown): CellValue | und
     case 'multipleSelect': {
       const list = Array.isArray(value) ? value : [value]
       const choices = field.options.choices ?? []
+      const known = new Set(choices.map((choice) => choice.id))
       const picked = new Set<string>()
       for (const id of list) {
-        if (typeof id !== 'string' || !choices.some((choice) => choice.id === id)) {
+        if (typeof id !== 'string' || !known.has(id)) {
           throw invalid(field, 'not one of its choices.')
         }
         picked.add(id)
@@ -574,9 +572,9 @@ export function normalizeValue(field: FieldDef, value: unknown): CellValue | und
           seen.add(text.toLowerCase())
           labels.push(text)
         }
-      }
-      if (labels.length > MAX_LABELS) {
-        throw invalid(field, `at most ${MAX_LABELS} labels.`)
+        if (labels.length > MAX_LABELS) {
+          throw invalid(field, `at most ${MAX_LABELS} labels.`)
+        }
       }
       return labels.length > 0 ? labels : undefined
     }

@@ -279,10 +279,70 @@ defaults:
       forceAssetDownload: true
       disallowOpenRedirect: true
       enforceSameOriginReferrerPolicy: true
-      authRateLimitEnabled: true
-      authRateLimitMax: 10
-      authRateLimitWindow: '2m'
-      authRateLimitBan: '15m'
+      # How often something may be done: `max` times within `window`, and once over it, not at all for
+      # `ban`. Each can be turned off on its own. `helpers/rateLimit.ts` applies them.
+      rateLimits:
+        # Signing in and everything like it, per client address. Far more than a person signing in
+        # needs and far less than guessing a password takes.
+        auth:
+          isEnabled: true
+          max: 10
+          window: '2m'
+          ban: '15m'
+        # 2FA codes tried on one account at login, from anywhere. Two whole logins mistyped to the
+        # end, which leaves whoever has the password 240 guesses a day in a space of a million.
+        tfaAccount:
+          isEnabled: true
+          max: 10
+          window: '1h'
+          ban: '1h'
+        # Passwords tried on one link of a data room, from anywhere. Lets a whole team in at once, and
+        # leaves whoever guesses from a thousand addresses some five thousand tries a day.
+        dataRoomPassword:
+          isEnabled: true
+          max: 60
+          window: '15m'
+          ban: '15m'
+        # Changes one person makes in a data room over its API. Ten a second is somebody dropping a
+        # folder of small files on a fast connection.
+        dataRoomChange:
+          isEnabled: true
+          max: 600
+          window: '1m'
+          ban: '1m'
+        # The changes that have the server go through every document of the room: renaming a file,
+        # restoring a recovery copy.
+        dataRoomRewrite:
+          isEnabled: true
+          max: 30
+          window: '1m'
+          ban: '1m'
+        # Asking for a page to be rendered again, per user.
+        pageRender:
+          isEnabled: true
+          max: 10
+          window: '5m'
+          ban: '5m'
+        # Edit suggestions, per submitter on each site. Each costs a diff, a row for a guest, and an
+        # entry in every reviewer's inbox.
+        suggestion:
+          isEnabled: true
+          max: 1
+          window: '30s'
+          ban: '30s'
+        # Pages an AI assistant writes, per user. Wider than `pageRender`, since each is a page being
+        # written: an assistant filling a section writes several a minute, and none twelve for long.
+        assistantWrite:
+          isEnabled: true
+          max: 60
+          window: '5m'
+          ban: '5m'
+        # OAuth clients registering themselves, per client address. Open to anybody, as it has to be.
+        oauthRegistration:
+          isEnabled: true
+          max: 20
+          window: '1h'
+          ban: '1h'
       # Non-public addresses (single, or CIDR) the wiki may still reach when it fetches a URL it was
       # handed — an identity provider's picture, an image an import copies. Empty allows none, so
       # only the public internet is reached.

@@ -45,8 +45,13 @@
           :label="t('bases.gantt.today')"
           @click="scrollToDay(todayNumber, true)" />
       </div>
-      <div ref="scroller" class="record-gantt-scroller" @wheel="onWheel">
+      <div
+        ref="scroller"
+        class="record-gantt-scroller"
+        @scroll.passive="measureScroll"
+        @wheel="onWheel">
         <div
+          ref="inner"
           class="record-gantt-inner"
           :style="{
             width: `${LIST_WIDTH + timelineWidth}px`,
@@ -240,7 +245,16 @@ const ROW = 36
 const GROUP_ROW = 32
 const PX_PER_DAY = { day: 44, week: 18, month: 5, quarter: 2, year: 0.6 }
 
+/**
+ * How far from today the timeline goes, either way: a hundred years. A date can be in the year 9999,
+ * and a timeline up to it is wider than a browser can lay out. A bar further away is drawn at its end.
+ */
+const MAX_DAYS_AWAY = 36525
+/** The scale and the weekends are drawn this many pixels at a time, for what is on screen and near it. */
+const DRAWN_STEP = 1000
+
 const scroller = ref(null)
+const inner = ref(null)
 /**
  * A drag in progress: `{ recordId, mode, start, end, originStart, originEnd, originX, moved }`.
  * Declared ahead of everything that draws a bar, which the virtualizer reads while it is set up.
@@ -431,19 +445,34 @@ const pxPerDay = computed(() => PX_PER_DAY[props.config.gantt.scale] ?? PX_PER_D
   shorter than what is on screen, or a wide window showed a blank strip past its last day.
 */
 const scrollerWidth = ref(0)
-let resizeObserver = null
+/** How much of the scroller's content is out of sight before what is on screen, in pixels. */
+const scrolled = ref(0)
 
-onMounted(() => {
-  resizeObserver = new ResizeObserver(() => {
-    scrollerWidth.value = scroller.value?.clientWidth ?? 0
-  })
-  if (scroller.value) {
-    resizeObserver.observe(scroller.value)
+function measureScroll() {
+  if (scroller.value && inner.value) {
+    // -> Not `scrollLeft`, which counts the other way where the page reads from right to left
+    scrolled.value =
+      scroller.value.getBoundingClientRect().left - inner.value.getBoundingClientRect().left
+  }
+}
+
+const resizeObserver = new ResizeObserver(() => {
+  scrollerWidth.value = scroller.value?.clientWidth ?? 0
+  measureScroll()
+})
+// -> There is none until the view has a start field, which may be long after this is mounted
+watch(scroller, (el) => {
+  resizeObserver.disconnect()
+  if (el) {
+    resizeObserver.observe(el)
   }
 })
-onBeforeUnmount(() => resizeObserver?.disconnect())
+onBeforeUnmount(() => resizeObserver.disconnect())
 
-/** The days the timeline covers: every bar, today, some room either side, and the whole window. */
+/**
+ * The days the timeline covers: every bar, today, some room either side, and the whole window -- and
+ * nothing past {@link MAX_DAYS_AWAY}.
+ */
 const span = computed(() => {
   let min = todayNumber.value
   let max = todayNumber.value
@@ -454,6 +483,8 @@ const span = computed(() => {
       max = Math.max(max, bar.end)
     }
   }
+  min = Math.max(min, todayNumber.value - MAX_DAYS_AWAY)
+  max = Math.min(max, todayNumber.value + MAX_DAYS_AWAY)
   const pad = Math.ceil(400 / pxPerDay.value)
   const viewportDays = Math.ceil(Math.max(2400, scrollerWidth.value - LIST_WIDTH) / pxPerDay.value)
   const from = min - pad
@@ -461,6 +492,23 @@ const span = computed(() => {
 })
 
 const timelineWidth = computed(() => (span.value.to - span.value.from + 1) * pxPerDay.value)
+
+// -> The timeline can change under a scroller that stays where it is, which then shows other days
+watch(timelineWidth, measureScroll, { flush: 'post' })
+
+/** Which step of the timeline is at the left of the screen: a number, so that most scrolling is no change. */
+const drawnStep = computed(() => Math.floor(scrolled.value / DRAWN_STEP))
+
+/** The days the scale and the weekends are drawn for: those on screen, and a step or two either side. */
+const drawn = computed(() => {
+  const { from, to } = span.value
+  const left = (drawnStep.value - 1) * DRAWN_STEP
+  const right = (drawnStep.value + 2) * DRAWN_STEP + Math.max(2400, scrollerWidth.value)
+  return {
+    from: Math.min(Math.max(from, from + Math.floor(left / pxPerDay.value)), to),
+    to: Math.max(Math.min(to, from + Math.ceil(right / pxPerDay.value)), from)
+  }
+})
 
 function x(day) {
   return (day - span.value.from) * pxPerDay.value
@@ -480,7 +528,7 @@ const firstDayOfWeek = computed(() => {
 
 const weekendDays = computed(() => {
   const days = []
-  for (let d = span.value.from; d <= span.value.to; d++) {
+  for (let d = drawn.value.from; d <= drawn.value.to; d++) {
     const dow = dayOfNumber(d).dayOfWeek
     if (dow === 6 || dow === 7) {
       days.push(d)
@@ -539,8 +587,13 @@ const ticks = computed(() => {
     if (!unit) {
       return
     }
+    // -> From the start of the unit the first day drawn is in, for its label to stand where it does
+    let first = drawn.value.from
+    while (first > span.value.from && !unitStart(dayOfNumber(first), unit)) {
+      first--
+    }
     let current = null
-    for (let d = span.value.from; d <= span.value.to; d++) {
+    for (let d = first; d <= drawn.value.to; d++) {
       const date = dayOfNumber(d)
       if (current === null || unitStart(date, unit)) {
         if (current) {
@@ -556,7 +609,7 @@ const ticks = computed(() => {
       }
     }
     if (current) {
-      current.span = span.value.to - current.day + 1
+      current.span = drawn.value.to - current.day + 1
     }
   }
   collect(units[0], top)
@@ -569,12 +622,15 @@ function barStyle(record) {
   const choiceId = colorField.value ? record.cells[colorField.value.id] : null
   const choice = colorField.value?.options.choices?.find((c) => c.id === choiceId)
   const color = CHOICE_SWATCHES[choice?.color ?? props.table.color] ?? CHOICE_SWATCHES.blue
+  // -> Past the end of the timeline, at the end of it
+  const start = Math.min(Math.max(bar.start, span.value.from), span.value.to)
+  const end = Math.min(Math.max(bar.end, span.value.from), span.value.to)
   if (bar.milestone) {
-    return { left: `${x(bar.start) + pxPerDay.value / 2 - 8}px`, '--bar-color': color }
+    return { left: `${x(start) + pxPerDay.value / 2 - 8}px`, '--bar-color': color }
   }
   return {
-    left: `${x(bar.start)}px`,
-    width: `${Math.max((bar.end - bar.start + 1) * pxPerDay.value, 6)}px`,
+    left: `${x(start)}px`,
+    width: `${Math.max((end - start + 1) * pxPerDay.value, 6)}px`,
     '--bar-color': color
   }
 }

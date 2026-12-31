@@ -40,7 +40,10 @@ export default (md) => {
   */
   md.core.ruler.after('block', 'blockquote_author', (state) => {
     const tokens = state.tokens
+    // -> Written out anew rather than spliced into, which moves the rest of the page for every quote
+    const out = []
     for (let i = 0; i < tokens.length; i++) {
+      out.push(tokens[i])
       if (
         tokens[i].type !== 'blockquote_open' ||
         tokens[i + 1]?.type !== 'paragraph_open' ||
@@ -63,12 +66,14 @@ export default (md) => {
       const rest = tokens[i + 2].content.slice(marker[0].length)
       if (rest.trim()) {
         tokens[i + 2].content = rest
-        tokens.splice(i + 1, 0, author)
+        out.push(author)
       } else {
         // -> The marker was the whole paragraph, so the attribution takes its place
-        tokens.splice(i + 1, 3, author)
+        out.push(author)
+        i += 3
       }
     }
+    state.tokens = out
   })
 
   md.renderer.rules.blockquote_author = (tokens, idx) => {

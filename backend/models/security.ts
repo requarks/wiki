@@ -1,7 +1,9 @@
 import crypto from 'node:crypto'
-import { mapValues } from 'es-toolkit/object'
+import { mapValues, pick } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
+import { durationToSeconds } from '../helpers/common.ts'
 import { parseIpRange } from '../helpers/network.ts'
+import { RATE_LIMITS, RATE_LIMIT_MAX_SECONDS, RATE_LIMIT_NAMES } from '../helpers/rateLimit.ts'
 import { proxyTrustRefusal } from '../helpers/requestTrust.ts'
 import { CORS_MODES } from '../helpers/security.ts'
 import {
@@ -20,14 +22,11 @@ import {
   withRequirements
 } from '../helpers/csp.ts'
 import type { CspDirectives } from '../helpers/csp.ts'
+import type { RateLimitSettings } from '../helpers/rateLimit.ts'
 import type { ProxyTrust } from '../helpers/requestTrust.ts'
 
 /** Fields stored in the `security` settings blob. */
 export const SECURITY_FIELDS = [
-  'authRateLimitBan',
-  'authRateLimitEnabled',
-  'authRateLimitMax',
-  'authRateLimitWindow',
   'corsConfig',
   'corsMode',
   'csp',
@@ -39,6 +38,7 @@ export const SECURITY_FIELDS = [
   'hstsDuration',
   'privateFetchAllowList',
   'proxyTrust',
+  'rateLimits',
   'refuseUnknownHostnames',
   'storageAllowAnyHostKey',
   'storageAllowExternalPaths',
@@ -52,9 +52,6 @@ export const SECURITY_FIELDS = [
   'webhookAllowLoopback',
   'webhookAllowPrivateNetworks'
 ] as const
-
-/** A duration as the admin area writes it: `30m`, `14d`, `1y`. */
-const DURATION_PATTERN = /^\d+[smhdwy]$/
 
 /**
  * What the app itself needs from a policy, on every site — added to the administrator's policy where
@@ -182,9 +179,8 @@ function normalizeProxyTrust(trust: any): ProxyTrust {
  * at the top: the referrer policy, HSTS and CORS are read by the `Security` section of `index.ts` when
  * the HTTP server starts, and `uploadMaxFileSize` by the upload route's body limit when it is
  * registered, so those take effect on the next restart. The Content-Security-Policy and the framing
- * setting (`documentPolicy`), `proxyTrust`, `trustForwardedHost`, `refuseUnknownHostnames`, the rate
- * limit fields, `forceAssetDownload`,
- * `privateFetchAllowList`, the storage settings (`storagePolicy`) and the webhook settings
+ * setting (`documentPolicy`), `proxyTrust`, `trustForwardedHost`, `refuseUnknownHostnames`,
+ * `rateLimits`, `forceAssetDownload`, `privateFetchAllowList`, the storage settings (`storagePolicy`) and the webhook settings
  * (`webhookPolicy` in `models/hooks.ts`) are read per request or per operation and apply as soon as
  * they are saved.
  */
@@ -231,6 +227,18 @@ class Security {
     }
     if (patch.proxyTrust !== undefined) {
       patch.proxyTrust = normalizeProxyTrust(patch.proxyTrust)
+    }
+    if (patch.rateLimits !== undefined) {
+      // -> Each limit is replaced whole, and one that is left out stays as it is
+      patch.rateLimits = {
+        ...this.getConfig().rateLimits,
+        ...mapValues(pick(patch.rateLimits ?? {}, RATE_LIMIT_NAMES), (limit: any) => ({
+          isEnabled: limit?.isEnabled,
+          max: limit?.max,
+          window: `${limit?.window ?? ''}`.trim(),
+          ban: `${limit?.ban ?? ''}`.trim()
+        }))
+      }
     }
     if (Array.isArray(patch.privateFetchAllowList)) {
       // -> Normalised on the way in, so what is stored is exactly what `validate` checked
@@ -322,16 +330,21 @@ class Security {
       return 'Enforcing HSTS needs a duration greater than zero.'
     }
 
-    if (merged.authRateLimitEnabled) {
-      if (!(merged.authRateLimitMax > 0)) {
-        return 'The attempt limit must be greater than zero.'
+    for (const name of RATE_LIMIT_NAMES) {
+      const limit: RateLimitSettings = merged.rateLimits[name]
+      if (!limit.isEnabled) {
+        continue
+      }
+      if (!Number.isInteger(limit.max) || limit.max < 1) {
+        return `The maximum of the limit on ${RATE_LIMITS[name]} must be greater than zero.`
       }
       for (const [field, label] of [
-        ['authRateLimitWindow', 'time window'],
-        ['authRateLimitBan', 'ban duration']
+        ['window', 'time window'],
+        ['ban', 'ban duration']
       ] as const) {
-        if (!DURATION_PATTERN.test(`${merged[field] ?? ''}`.trim())) {
-          return `The ${label} must be a duration such as 30s, 15m, 2h or 1d.`
+        const seconds = durationToSeconds(limit[field], 0)
+        if (seconds < 1 || seconds > RATE_LIMIT_MAX_SECONDS) {
+          return `The ${label} of the limit on ${RATE_LIMITS[name]} must be a duration such as 30s, 15m, 2h or 1d, of a year at most.`
         }
       }
     }

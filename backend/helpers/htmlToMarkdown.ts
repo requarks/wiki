@@ -464,6 +464,15 @@ function liftAlertTitles($: cheerio.CheerioAPI): void {
 }
 
 /**
+ * How many empty cells the merged ones of a document may be written out as. A few bytes can span any
+ * number of columns and rows; past this, a cell is written as the one it is.
+ */
+const MAX_SPANNED_CELLS = 20_000
+
+/** The most columns a cell spans in a browser, regardless of what it says. */
+const MAX_COLSPAN = 1000
+
+/**
  * Write every merged cell out as the cells it covered, the first holding its content and the rest
  * empty.
  *
@@ -474,6 +483,7 @@ function liftAlertTitles($: cheerio.CheerioAPI): void {
  * merging is lost.
  */
 function unspanTables($: cheerio.CheerioAPI): void {
+  let left = MAX_SPANNED_CELLS
   $('table').each((_, table) => {
     const own = (el: AnyNode) => $(el).closest('table')[0] === table
     if (
@@ -492,16 +502,26 @@ function unspanTables($: cheerio.CheerioAPI): void {
         const out: Array<AnyNode | string> = []
         let column = 0
         const fill = () => {
-          for (let held = pending[column]; held && held.left > 0; held = pending[column]) {
+          for (
+            let held = pending[column];
+            held && held.left > 0 && left > 0;
+            held = pending[column]
+          ) {
             out.push(`<${held.tag}></${held.tag}>`)
             held.left--
+            left--
             column++
           }
         }
         for (const cell of cells) {
           fill()
           const tag = (cell as Element).name
-          const colspan = Math.max(1, Number.parseInt($(cell).attr('colspan') ?? '1', 10) || 1)
+          const colspan = Math.min(
+            Math.max(1, Number.parseInt($(cell).attr('colspan') ?? '1', 10) || 1),
+            MAX_COLSPAN,
+            left + 1
+          )
+          left -= colspan - 1
           const rowspan = Math.max(1, Number.parseInt($(cell).attr('rowspan') ?? '1', 10) || 1)
           $(cell).removeAttr('colspan').removeAttr('rowspan')
           out.push(cell)
@@ -599,6 +619,24 @@ function noteCodeFormatting($: cheerio.CheerioAPI, report: ConversionLosses): vo
 const BARE_URL = /\b[a-z][a-z\d+.-]{1,31}:\/\/[^\s<>"]+/gi
 const URL_TAIL = /[.,;:!?'"*_~]$/
 
+/** A bare URL without what its end holds that is not its own. The parentheses are counted once. */
+function trimUrlTail(url: string): string {
+  let unopened = 0
+  for (const char of url) {
+    unopened += char === ')' ? 1 : char === '(' ? -1 : 0
+  }
+  let end = url.length
+  for (; end > 0; end--) {
+    const char = url[end - 1]!
+    if (char === ')' && unopened > 0) {
+      unopened--
+    } else if (!URL_TAIL.test(char)) {
+      break
+    }
+  }
+  return url.slice(0, end)
+}
+
 /** Elements whose text is not ordinary text, or is a link already. */
 const NOT_LINKED = new Set(['a', 'code', 'pre', 'script', 'style', 'textarea'])
 
@@ -630,16 +668,7 @@ function linkBareUrls($: cheerio.CheerioAPI): void {
     let out = ''
     let last = 0
     for (const match of node.data.matchAll(BARE_URL)) {
-      let url = match[0]
-      for (;;) {
-        if (URL_TAIL.test(url)) {
-          url = url.slice(0, -1)
-        } else if (url.endsWith(')') && url.split('(').length < url.split(')').length) {
-          url = url.slice(0, -1)
-        } else {
-          break
-        }
-      }
+      const url = trimUrlTail(match[0])
       out +=
         escapeText(node.data.slice(last, match.index)) +
         $.html($('<a>').attr('href', url).text(url))

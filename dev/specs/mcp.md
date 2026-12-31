@@ -404,7 +404,7 @@ adds:
   for one to a locale prefix.
 - **Dynamic client registration** (RFC 7591) at `/_oauth/register`, which is how the connectors
   introduce themselves. A registered client is inert — it can do nothing until a person consents —
-  so registration is open, rate limited per address (20 an hour, on the postgres-backed counter, since
+  so registration is open, rate limited per address (20 an hour unless Admin → Security says otherwise, on the postgres-backed counter, since
   registration is rare and must agree across instances), and a client that no grant ever named is
   purged after a day (`purgeOauth`, hourly). Clients live in a new `oauthClients` table: name,
   redirect URIs, created. Public clients only: whatever authentication method a client asks for, it
@@ -1038,8 +1038,11 @@ The rest:
 - **Bodies.** `/_mcp` takes the server's body limit (5 MB unless `bodyParserLimit` says otherwise),
   which is large enough for a page being written; a batch is capped at 50 messages.
 - **The render queue** drains one page at a time across the instance. Write tools must not be able to
-  flood it; the per-owner budget covers that, and a queue depth past a threshold refuses writes
-  rather than growing without bound.
+  flood it, and the per-owner budget above lets through far more than one browser draws. So a write that
+  needs a render is counted by itself, against its owner: 60 in five minutes, then refused for five more
+  (the defaults of `rateLimits.assistantWrite` under Admin → Security),
+  before anything is written (`limitRenderedWrites` in `helpers/rateLimit.ts`). In postgres, unlike the
+  budget: there are few of them, and the queue is one for the whole HA set.
 
 ---
 

@@ -337,6 +337,15 @@ function assertEditedSize(before: number, after: number, limit: number): void {
   }
 }
 
+/** A document's text in bytes once replacements are made in it, without making them. */
+function editedSize(text: string, edits: TextEdit[]): number {
+  return edits.reduce(
+    (size, { index, length, insert }) =>
+      size + Buffer.byteLength(insert) - Buffer.byteLength(text.slice(index, index + length)),
+    Buffer.byteLength(text)
+  )
+}
+
 function sizeLabel(bytes: number): string {
   return bytes < 1024 * 1024
     ? `${Math.floor(bytes / 1024)} KB`
@@ -441,6 +450,9 @@ interface TextEdit {
  */
 export function referenceEdits(text: string, from: string, to: string): TextEdit[] {
   const edits: TextEdit[] = []
+  const insert = encodeURIComponent(to).replaceAll(/[()]/g, (char) =>
+    char === '(' ? '%28' : '%29'
+  )
   for (const match of text.matchAll(/\]\((<[^<>\n]*>|[^)\s]+)/g)) {
     const raw = match[1]!
     const bare = raw.startsWith('<') ? raw.slice(1, -1) : raw
@@ -451,11 +463,7 @@ export function referenceEdits(text: string, from: string, to: string): TextEdit
       // -> A stray `%`, so the name is what is written
     }
     if (decoded.replace(/^\.\//, '').toLowerCase() === from.toLowerCase()) {
-      edits.push({
-        index: match.index + 2,
-        length: raw.length,
-        insert: encodeURIComponent(to).replaceAll(/[()]/g, (char) => (char === '(' ? '%28' : '%29'))
-      })
+      edits.push({ index: match.index + 2, length: raw.length, insert })
     }
   }
   return edits
@@ -2058,6 +2066,9 @@ class DataRooms {
    *
    * A document keeps being a document, and an upload an upload: what it is was settled when it was
    * added, so a new extension changes how an upload is shown and never turns one into the other.
+   *
+   * All of it or nothing: a longer name makes every document that points at the file longer, and where
+   * one would become too large, or the room too full, the file keeps the name it has.
    */
   async renameFile(
     room: DataRoomRow,
@@ -2070,7 +2081,9 @@ class DataRooms {
       throw new CustomError('dataRoomFileName', 'The file needs a name.')
     }
     const key = this.roomKey(room)
-    const { file, previousName, documents } = await WIKI.db.transaction(async (trx) => {
+    // -> Before the room is held below, which storing a document waits for
+    await WIKI.collab.flushDataRoom(room.id)
+    const { file, previousName, documents, updates } = await WIKI.db.transaction(async (trx) => {
       await this.lock(trx, room.id)
       const rows = await trx
         .select(this.fileColumns)
@@ -2101,14 +2114,15 @@ class DataRooms {
         .returning(this.fileColumns)
       await this.touch(room.id, trx)
       await this.log(room, key, person, 'renameFile', { from: previousName, file: cleanName }, trx)
-      return {
-        file: this.describeFile(updated!, key),
-        previousName,
-        documents: rows.filter((entry) => entry.kind === 'document').map((entry) => entry.id)
-      }
+      const documents = rows.filter((entry) => entry.kind === 'document').map((entry) => entry.id)
+      const updates =
+        previousName === cleanName
+          ? new Map<string, Uint8Array>()
+          : await this.renameReferences(trx, room, person, documents, previousName, cleanName)
+      return { file: this.describeFile(updated!, key), previousName, documents, updates }
     })
     if (previousName !== cleanName) {
-      await this.renameReferences(room, person, documents, previousName, cleanName)
+      this.sendUpdates(updates, key)
       /*
         A document open on another instance may hold a reference typed in the last few seconds, which is
         not stored yet and so was not found. Looked for once more when it must have been -- unless the
@@ -2121,7 +2135,12 @@ class DataRooms {
             files.some((entry) => entry.id === fileId && entry.name === cleanName) &&
             !files.some((entry) => entry.name.toLowerCase() === previousName.toLowerCase())
           ) {
-            await this.renameReferences(room, person, documents, previousName, cleanName)
+            await WIKI.collab.flushDataRoom(room.id)
+            const late = await WIKI.db.transaction(async (trx) => {
+              await this.lock(trx, room.id)
+              return this.renameReferences(trx, room, person, documents, previousName, cleanName)
+            })
+            this.sendUpdates(late, key)
           }
         } catch (err: any) {
           WIKI.logger.warn(
@@ -2134,17 +2153,61 @@ class DataRooms {
     return file
   }
 
-  /** Point every link and image in the given documents that names a file at its new name. */
+  /**
+   * Point every link and image in the given documents that names a file at its new name. The room's row
+   * has to be held.
+   *
+   * @returns What to tell the editors that have each one open, once this is committed
+   */
   private async renameReferences(
+    trx: any,
     room: DataRoomRow,
     person: DataRoomPerson,
     documentIds: string[],
     from: string,
     to: string
-  ): Promise<void> {
+  ): Promise<Map<string, Uint8Array>> {
+    const key = this.roomKey(room)
+    const updates = new Map<string, Uint8Array>()
+    let grown = 0
     for (const documentId of documentIds) {
-      await WIKI.collab.flushDataRoomFile(documentId)
-      await this.editDocument(room, documentId, person, (text) => referenceEdits(text, from, to))
+      const update = await this.editDocumentIn(
+        trx,
+        key,
+        documentId,
+        person,
+        (text) => {
+          const edits = referenceEdits(text, from, to)
+          const before = Buffer.byteLength(text)
+          const after = editedSize(text, edits)
+          // -> One typed past what is taken as a document may go on to where typing in it ends
+          const limit = before > MAX_DOCUMENT_BYTES ? MAX_DOCUMENT_STATE_BYTES : MAX_DOCUMENT_BYTES
+          if (after > limit && after > before) {
+            throw new CustomError(
+              'dataRoomRenameTooLarge',
+              'A document points at this file so many times that it would become too large with the new name. Choose a shorter one.',
+              413
+            )
+          }
+          grown += after - before
+          return edits
+        },
+        {}
+      )
+      if (update) {
+        updates.set(documentId, update)
+      }
+    }
+    if (grown > 0 && !(await this.hasSpaceToWrite(room, trx))) {
+      throw roomFull()
+    }
+    return updates
+  }
+
+  /** Show documents that were changed here in every editor that has them open. */
+  private sendUpdates(updates: Map<string, Uint8Array>, key: Buffer): void {
+    for (const [fileId, update] of updates) {
+      WIKI.collab.dataRoomDocumentEdited(fileId, update, key)
     }
   }
 
@@ -2496,15 +2559,17 @@ class DataRooms {
       },
       persist: async ({ update, lastAuthor }) => {
         const row = await current()
-        if (row) {
-          await this.persistDocument(
-            row,
-            fileId,
-            update,
-            lastAuthor ? (JSON.parse(lastAuthor) as DataRoomPerson) : null
-          )
+        if (!row) {
+          return { revisionDueAt: null }
         }
-        return { revisionDueAt: null }
+        const hasGrown = await this.persistDocument(
+          row,
+          fileId,
+          update,
+          lastAuthor ? (JSON.parse(lastAuthor) as DataRoomPerson) : null
+        )
+        // -> Asked as it is written, and not only as the socket opens: one can stay open for hours
+        return { revisionDueAt: null, isFull: hasGrown && !(await this.hasSpaceToWrite(row)) }
       }
     }
   }
@@ -2515,16 +2580,16 @@ class DataRooms {
    * itself, so this stops somebody filling the database through the editor and nobody else. Uploads
    * are left out of it, since a room full of files must not stop its notes from being edited.
    */
-  async hasSpaceToWrite(room: DataRoomRow): Promise<boolean> {
-    const files = WIKI.db
+  async hasSpaceToWrite(room: DataRoomRow, executor: any = WIKI.db): Promise<boolean> {
+    const files = executor
       .select({ id: filesTable.id })
       .from(filesTable)
       .where(eq(filesTable.roomId, room.id))
-    const [states] = await WIKI.db
+    const [states] = await executor
       .select({ bytes: sql<number>`coalesce(sum(octet_length(${filesTable.state})), 0)::float8` })
       .from(filesTable)
       .where(eq(filesTable.roomId, room.id))
-    const [copies] = await WIKI.db
+    const [copies] = await executor
       .select({
         bytes: sql<number>`coalesce(sum(octet_length(${snapshotsTable.content})), 0)::float8`
       })
@@ -2547,26 +2612,27 @@ class DataRooms {
    * in the database. Live notes merge, since they keep whole revisions anyway.
    *
    * @param person Who typed last, or null when nobody did
+   * @returns Whether it takes up more than it did
    */
   async persistDocument(
     room: DataRoomRow,
     fileId: string,
     update: Uint8Array,
     person: DataRoomPerson | null
-  ): Promise<void> {
+  ): Promise<boolean> {
     const key = this.roomKey(room)
-    const name = await WIKI.db.transaction((trx) =>
+    const written = await WIKI.db.transaction((trx) =>
       this.writeDocument(trx, key, fileId, person, (doc) => {
         Y.applyUpdate(doc, update)
         // -> A text that did not change may still be a document that did, and the next edit builds on it
         return true
       })
     )
-    if (name === null || !person) {
-      return
+    if (written && person) {
+      await this.touch(room.id)
+      await this.logEdited(room, person, { id: fileId, name: written.name })
     }
-    await this.touch(room.id)
-    await this.logEdited(room, person, { id: fileId, name })
+    return written?.hasGrown ?? false
   }
 
   /** Somebody edited a file. Logged once in a while each, and for an assistant apart from its owner. */
@@ -2640,7 +2706,7 @@ class DataRooms {
         update = Y.encodeStateAsUpdate(doc, before)
         return true
       },
-      options
+      { ...options, maxBytes: MAX_DOCUMENT_STATE_BYTES }
     )
     return update
   }
@@ -2648,7 +2714,10 @@ class DataRooms {
   /**
    * @param change Changes the document, and says whether it did. Nothing is written when it did not:
    *   renaming a file asks every document of the room whether it names that file, and most do not.
-   * @returns The document's name, or null when it is gone.
+   * @param options.maxBytes Refuses to make it larger than this, with what Yjs keeps about every edit:
+   *   thousands of small ones grow it although the text stays as long as it was. Left out for what was
+   *   typed, which is held to it before it gets here (`RoomTarget.maxBytes`) and must not be lost.
+   * @returns The document's name and whether it takes up more than it did, or null when it is gone.
    */
   private async writeDocument(
     trx: any,
@@ -2656,8 +2725,8 @@ class DataRooms {
     fileId: string,
     person: DataRoomPerson | null,
     change: (doc: Y.Doc, updatedAt: Date) => boolean,
-    { snapshot = false }: { snapshot?: boolean } = {}
-  ): Promise<string | null> {
+    { snapshot = false, maxBytes }: { snapshot?: boolean; maxBytes?: number } = {}
+  ): Promise<{ name: string; hasGrown: boolean } | null> {
     const [file] = await trx
       .select()
       .from(filesTable)
@@ -2667,16 +2736,28 @@ class DataRooms {
       return null
     }
     const doc = new Y.Doc()
+    const name = this.fileName(file, key)
     try {
+      let previousBytes = 0
       if (file.state) {
-        Y.applyUpdate(doc, openBlob(key, file.state, contextOf.file(fileId, 'state')))
+        const previous = openBlob(key, file.state, contextOf.file(fileId, 'state'))
+        previousBytes = previous.byteLength
+        Y.applyUpdate(doc, previous)
       }
       const before = doc.getText('content').toString()
       if (!change(doc, file.updatedAt)) {
-        return this.fileName(file, key)
+        return { name, hasGrown: false }
       }
       const after = doc.getText('content').toString()
       const state = Y.encodeStateAsUpdate(doc)
+      const hasGrown = state.byteLength > previousBytes
+      if (maxBytes && hasGrown && state.byteLength > maxBytes) {
+        throw new CustomError(
+          'dataRoomDocumentTooLarge',
+          'This document has reached its largest size, with what is kept about every edit made to it. Continue in a new one.',
+          413
+        )
+      }
       if (before !== after) {
         await this.takeSnapshot(trx, key, fileId, before, file.updatedAt, snapshot)
       }
@@ -2698,7 +2779,7 @@ class DataRooms {
             : {})
         })
         .where(eq(filesTable.id, fileId))
-      return this.fileName(file, key)
+      return { name, hasGrown }
     } finally {
       doc.destroy()
     }

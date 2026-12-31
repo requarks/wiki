@@ -567,7 +567,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Update the security configuration',
         description:
-          'Accepts any subset of the fields. The referrer policy, HSTS, CORS and `uploadMaxFileSize` are read when the HTTP server starts and therefore apply after a restart; `csp`, `framing`, `proxyTrust`, `trustForwardedHost`, `refuseUnknownHostnames`, `forceAssetDownload`, the rate limit, `privateFetchAllowList`, the `storageAllow*` settings and the `webhookAllow*` settings are read per request and apply at once. `csp`, `framing` and `proxyTrust` are each replaced whole. Refused when the request making the change would be refused by it, as by turning `refuseUnknownHostnames` on behind a proxy that does not pass the hostname on.',
+          'Accepts any subset of the fields. The referrer policy, HSTS, CORS and `uploadMaxFileSize` are read when the HTTP server starts and therefore apply after a restart; `csp`, `framing`, `proxyTrust`, `trustForwardedHost`, `refuseUnknownHostnames`, `forceAssetDownload`, `rateLimits`, `privateFetchAllowList`, the `storageAllow*` settings and the `webhookAllow*` settings are read per request and apply at once. `csp`, `framing` and `proxyTrust` are each replaced whole. Refused when the request making the change would be refused by it, as by turning `refuseUnknownHostnames` on behind a proxy that does not pass the hostname on.',
         tags: ['System'],
         body: { $ref: 'SecurityConfig#' },
         response: {

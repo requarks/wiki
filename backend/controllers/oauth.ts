@@ -1,5 +1,6 @@
 import { originOf } from '../helpers/common.ts'
 import { rateLimitAddress } from '../helpers/network.ts'
+import { consumeRateLimit } from '../helpers/rateLimit.ts'
 import { OAuthError } from '../models/oauth.ts'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 
@@ -77,13 +78,9 @@ async function routes(app: FastifyInstance) {
       same postgres-backed counter the login limit uses, so that nobody fills the table on demand;
       a client no grant ever names is purged after a day.
     */
-    const verdict = await WIKI.models.rateLimits.consume(
-      `oauthRegister:${rateLimitAddress(req.ip)}`,
-      {
-        max: 20,
-        windowSeconds: 3600,
-        banSeconds: 3600
-      }
+    const verdict = await consumeRateLimit(
+      'oauthRegistration',
+      `oauthRegister:${rateLimitAddress(req.ip)}`
     )
     if (!verdict.allowed) {
       return reply

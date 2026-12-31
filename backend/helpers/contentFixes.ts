@@ -332,10 +332,13 @@ export function convertMath(source: string): string {
 
 function convertMathBlocks(lines: string[]): string[] {
   const fenced = fencedLines(lines)
+  const ends = mathBlockEnds(lines, fenced)
   const out: string[] = []
   for (let idx = 0; idx < lines.length; idx++) {
     const opening = fenced.has(idx) ? null : MATH_BLOCK_OPENING.exec(lines[idx]!)
-    const formula = opening ? mathBlockAt(lines, idx, opening[1]!, opening[2]!, fenced) : null
+    const formula = opening
+      ? mathBlockAt(lines, idx, opening[1]!, opening[2]!, ends[idx] ?? null)
+      : null
     if (!formula) {
       out.push(lines[idx]!)
       continue
@@ -353,41 +356,72 @@ function convertMathBlocks(lines: string[]): string[] {
 }
 
 /**
+ * For each line, the one a formula opening on it and not closing there would end at: the first after it
+ * ending with `$$`. Null when there is none, or when a fence or a line indented less than it (the end of
+ * the list item it sits in) comes first.
+ *
+ * Worked out for every line at once, from the last up. Looked for from each opening in turn, a page of
+ * nothing but openings has every one of them read the whole rest of the page.
+ */
+function mathBlockEnds(lines: string[], fenced: Set<number>): Array<number | null> {
+  const ends: Array<number | null> = Array.from({ length: lines.length }, () => null)
+  // -> The lines below that are each indented less than the one before it here, the nearest last
+  const outer: { idx: number; indent: number }[] = []
+  let close = Infinity
+  let fence = Infinity
+  for (let idx = lines.length - 1; idx >= 0; idx--) {
+    const line = lines[idx]!
+    const trimmed = line.trim()
+    const indent = line.length - line.trimStart().length
+    if (trimmed) {
+      while (outer.length > 0 && outer.at(-1)!.indent >= indent) {
+        outer.pop()
+      }
+      if (close < fence && close < (outer.at(-1)?.idx ?? Infinity)) {
+        ends[idx] = close
+      }
+      outer.push({ idx, indent })
+    }
+    if (fenced.has(idx)) {
+      fence = idx
+    } else if (trimmed.endsWith('$$')) {
+      close = idx
+    }
+  }
+  return ends
+}
+
+/**
  * The formula opening at a `$$` line, as 2.x's block rule reads it: what follows the `$$`, every line
- * after it, and what precedes the `$$` its last line ends with. Null when it never closes, when a fence
- * or a line indented less than the `$$` (the end of the list item it sits in) comes first, or when it
+ * after it, and what precedes the `$$` its last line ends with. Null when it never closes, or when it
  * holds nothing.
+ *
+ * @param closing Where it ends when that is not on its own line. See {@link mathBlockEnds}.
  */
 function mathBlockAt(
   lines: string[],
   start: number,
   indent: string,
   firstLine: string,
-  fenced: Set<number>
+  closing: number | null
 ): { body: string[]; end: number } | null {
-  const dedent = (line: string) => line.replace(new RegExp(`^[ \\t]{0,${indent.length}}`), '')
+  const leading = new RegExp(`^[ \\t]{0,${indent.length}}`)
   let body: string[]
   let end = start
   if (firstLine.trim().endsWith('$$')) {
     body = [firstLine.trim().slice(0, -2)]
   } else {
+    if (closing === null) {
+      return null
+    }
+    end = closing
     body = firstLine.trim() ? [firstLine.trim()] : []
-    for (end = start + 1; ; end++) {
-      const line = lines[end]
-      if (line === undefined || fenced.has(end)) {
-        return null
-      }
-      if (line.trim() && line.length - line.trimStart().length < indent.length) {
-        return null
-      }
-      if (line.trim().endsWith('$$')) {
-        const last = line.trim().slice(0, -2)
-        if (last.trim()) {
-          body.push(last)
-        }
-        break
-      }
-      body.push(dedent(line))
+    for (const line of lines.slice(start + 1, end)) {
+      body.push(line.replace(leading, ''))
+    }
+    const last = lines[end]!.trim().slice(0, -2)
+    if (last.trim()) {
+      body.push(last)
     }
   }
   body = trimBlankLines(body.map((line) => line.trimEnd()))

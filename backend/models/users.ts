@@ -30,11 +30,11 @@ import { detectImageMime, resizeImageToSquareJpeg } from '../helpers/images.ts'
 import { buildTotpUri, generateTotpSecret, matchTotpStep } from '../helpers/totp.ts'
 import { CustomError } from '../helpers/common.ts'
 import { fetchPublic } from '../helpers/publicFetch.ts'
+import { consumeRateLimit } from '../helpers/rateLimit.ts'
 import { withoutControls } from '../helpers/text.ts'
 import { HANDLE_PATTERN } from './comments.ts'
 import type { AuthStrategy, ProviderProfile } from './authentication.ts'
 import type { PasskeyStore, StoredPasskey } from './passkeys.ts'
-import type { RateLimitPolicy } from './rateLimits.ts'
 import type { SystemIds } from './types.ts'
 import type { FastifyRequest } from 'fastify'
 
@@ -329,21 +329,6 @@ function clearTfa(auth: Record<string, any>): boolean {
  * token that lives for 24 hours is a code space small enough to walk through.
  */
 const maxTfaAttempts = 5
-
-/**
- * The limit on trying 2FA codes on one account at login, from anywhere, on top of the limit on each
- * address and on each token.
- *
- * Neither of those bounds what is tried on an account: whoever has the password gets a new token by
- * signing in again, and may do it from any number of addresses. Ten codes an hour is two whole logins
- * mistyped to the end, and leaves a guesser at 240 tries a day in a space of a million. Only somebody
- * with the password can reach it, and so shut the account's own holder out for the hour.
- */
-const TFA_ACCOUNT_LIMIT: RateLimitPolicy = {
-  max: 10,
-  windowSeconds: 3600,
-  banSeconds: 3600
-}
 
 /**
  * Use up one of a continuation token's `maxTfaAttempts`, BEFORE the code it is for is looked at.
@@ -2873,12 +2858,18 @@ class Users {
       throw new Error('ERR_INVALID_STRATEGY')
     }
 
-    // -> Not on setup: the login has just shown the secret to whoever holds the token, so there is
-    //    nothing to guess
-    const isAccountLimited = !setup && WIKI.config.security?.authRateLimitEnabled !== false
+    /*
+      A limit on the account, from anywhere, on top of the limit on each address and on each token.
+      Neither of those bounds what is tried on an account: whoever has the password gets a new token by
+      signing in again, and may do it from any number of addresses. Only somebody with the password can
+      reach it, and so shut the account's own holder out for as long as it says.
+
+      Not on setup: the login has just shown the secret to whoever holds the token, so there is nothing
+      to guess.
+    */
     const accountKey = `tfa:${user.id}`
-    if (isAccountLimited) {
-      const verdict = await WIKI.models.rateLimits.consume(accountKey, TFA_ACCOUNT_LIMIT)
+    if (!setup) {
+      const verdict = await consumeRateLimit('tfaAccount', accountKey)
       if (!verdict.allowed) {
         WIKI.models.flags.authDebug(
           `Rate limit: refused a 2FA code for user ${user.id} <${user.email}>, ${verdict.retryAfter}s left of its ban.`
@@ -2888,7 +2879,7 @@ class Users {
     }
 
     await this.redeemTfaToken(user, strategyId, securityCode, continuationToken)
-    if (isAccountLimited) {
+    if (!setup) {
       await WIKI.models.rateLimits.reset(accountKey)
     }
     if (setup) {

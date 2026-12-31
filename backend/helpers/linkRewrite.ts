@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto'
+
 /**
  * Rewriting a link in a page's SOURCE, for a page whose target moved.
  *
@@ -187,17 +189,23 @@ export function rewriteSourceLinks(
       }
       // -> Placeholders first, then the real values, so one replacement cannot feed the next
       const placed: string[] = []
+      // -> Numbered from somewhere unguessable: the text may hold the marking characters itself, and
+      //    is not to have a destination written out for each
+      const first = randomInt(2 ** 47)
       let text = segment.text
       for (const { href, patterns } of compiled) {
         for (const pattern of patterns) {
           text = text.replace(pattern, (_match, before: string) => {
             replaced.add(href)
             placed.push(replacements.get(href)!)
-            return `${before}\uE000${placed.length - 1}\uE000`
+            return `${before}\uE000${first + placed.length - 1}\uE000`
           })
         }
       }
-      return text.replace(/\uE000(\d+)\uE000/g, (_match, index: string) => placed[Number(index)])
+      return text.replace(
+        /\uE000(\d+)\uE000/g,
+        (match, n: string) => placed[Number(n) - first] ?? match
+      )
     })
     .join('')
 

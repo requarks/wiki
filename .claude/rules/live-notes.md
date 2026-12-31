@@ -72,14 +72,19 @@ Reader is `MarkdownReader.vue`, shared with [data rooms](data-rooms.md)). The si
   on, and once more when it closes. It writes under the row lock and merges into what is stored,
   because several instances may each hold the note open. `state` is the Yjs document itself, never
   re-seeded from text, so a client that reconnects with offline edits merges into the same document
-  instead of duplicating it. `content` and `title` are derived from `state` on every write.
+  instead of duplicating it. It is stored as a fresh encoding and never with `Y.mergeUpdates`, which keeps
+  deleted text, and may grow to `MAX_NOTE_STATE_BYTES`: the edit that would pass it closes the socket with
+  4413, and the browser opens the note again as the server has it. `content` and `title` are derived from `state` on every write.
   `titleOf` (backend) and `noteTitleOf` (`stores/liveNote.js`) must agree.
 - **An untouched note is deleted after a day** (`liveNotes.purgeUntouched`, hourly off
   `SYSTEM_SCHEDULE`): empty content, no revision, and `updatedAt` older than
   `UNTOUCHED_NOTE_TTL_HOURS`. Only typing moves `updatedAt`, so opening a note does not keep it, and a
   note written and then cleared keeps its history and is not touched.
 - **Revisions** are whole copies, taken at most every `REVISION_INTERVAL_MS` (5 min) and when the last
-  participant leaves, and only when the content changed.
+  participant leaves, and only when the content changed. No interval holds more than
+  `REVISIONS_PER_INTERVAL`: one more taken by a closing room replaces the newest, so opening and closing a
+  note over and over cannot push its history out. Together they take up `MAX_REVISION_BYTES` at most, the
+  oldest going first.
 - **Deleting a note or changing its access doesn't reach open rooms by itself.** The route calls
   `collab.noteDeleted` / `collab.noteAccessChanged`, which disconnect people on every instance.
 - **Images** are uploaded the moment they are pasted, dropped or picked (`liveNotes.addImage`): into

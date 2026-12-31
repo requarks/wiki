@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { sourceLinkHrefs } from './linkRewrite.ts'
+import { rewriteSourceLinks, sourceLinkHrefs } from './linkRewrite.ts'
 import type { SourceSyntax } from './linkRewrite.ts'
 
 describe('sourceLinkHrefs', () => {
@@ -44,4 +44,15 @@ describe('sourceLinkHrefs', () => {
       assert.ok(performance.now() - started < 2000)
     })
   }
+})
+
+describe('rewriteSourceLinks', () => {
+  test('leaves the characters it marks places with alone where the text holds them itself', () => {
+    const { content } = rewriteSourceLinks(
+      '[a](/old) \uE0000\uE000\uE0000\uE000',
+      'markdown',
+      new Map([['/old', '/new']])
+    )
+    assert.equal(content, '[a](/new) \uE0000\uE000\uE0000\uE000')
+  })
 })

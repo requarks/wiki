@@ -1,5 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { TREE_ORDER_BY, type TreeItemType, type TreeOrderBy, type TreeRow } from '../models/tree.ts'
+import {
+  MAX_OFFSET,
+  TREE_ORDER_BY,
+  type TreeItemType,
+  type TreeOrderBy,
+  type TreeRow
+} from '../models/tree.ts'
 import { audit } from '../helpers/audit.ts'
 import { requestUserId } from '../helpers/requester.ts'
 import {
@@ -325,6 +331,7 @@ async function routes(app: FastifyInstance) {
             offset: {
               type: 'integer',
               minimum: 0,
+              maximum: MAX_OFFSET,
               default: 0
             },
             orderBy: {

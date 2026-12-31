@@ -64,7 +64,8 @@ limit.
 - **A pass is always a link**, which may ask for a password on top (`dataRoomPasses.passwordHash`); no
   password opens a room by itself. `enter` checks the secret first and answers 404 when it is wrong, so
   only somebody who has the link is told that there is a password (`dataRoomPasswordRequired`). The count
-  of tries is kept per link (`limitDataRoomPasswords`), so nobody else can lock it.
+  of tries is kept per link (`limitDataRoomPasswords`), so nobody else can lock it. That limit and the
+  two on changes are set under Admin → Security → Rate Limiting (see [Request trust](request-trust.md)).
 - **An upload token sends files and nothing else** (`dataRoomUploadTokens`): the `curl` command of **New /
   Upload**, and a **request for files**, which has a `name`. It is not a way in: it only says who made it,
   and `rightsFor` is asked about them as they are now, on every use and again once the body is in
@@ -131,7 +132,9 @@ notices, and one per open document, which stores itself.
 - **Whoever is in a room may mean harm**, so what one can make the server do is bounded: messages and bytes
   per socket (`MemberBudget`), sockets per person, presence (`stampAwareness`), the size of a document
   (`MAX_DOCUMENT_STATE_BYTES`, closed with 4413), what all documents of a room take up
-  (`hasSpaceToWrite`, 4414), and snapshots per document. Work over a document's text must be linear in it,
+  (`hasSpaceToWrite`, 4414), and snapshots per document. **Both sizes hold for every way of writing**: a
+  document changed by the server is held to the first by `editDocumentIn`, and the second is asked again
+  each time an open document is stored, not only as a socket joins. Work over a document's text must be linear in it,
   and an edit made by the server goes through `boundedEdits`: thousands of small ones stall the process.
   The API has its budget too: every route open to an editor calls `countChange`, and the two that go
   through the room's documents (rename, restore) a tighter one. The MCP tools count against the same two.
@@ -166,7 +169,8 @@ notices, and one per open document, which stores itself.
 - **The start page is shown on entering, and only then** (the watcher on `status` in `DataRoom.vue`): somebody
   already in the room is never moved to it. `dataRooms.startFileId` is cleared by deleting the file.
 - Files are named in a document by their name alone (`![](screenshot.png)`), resolved as it is drawn.
-  Renaming a file rewrites the documents that name it (`referenceEdits`).
+  Renaming a file rewrites the documents that name it (`referenceEdits`), in one transaction with the
+  rename: a longer name can make them too large for the room, and then nothing is renamed.
 - **What a document draws stays in its pane** (`contain: paint` in `DataRoomDocument.vue`): its styles are the
   author's, and one element placed `fixed` could otherwise pass for the room's own interface.
 - A file served to be saved is `application/octet-stream`, never its own type, so that an uploaded script

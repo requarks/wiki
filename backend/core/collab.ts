@@ -98,7 +98,8 @@ import type { WebSocket } from 'ws'
  *   ends their session and nothing says so here, so the keepalive asks again
  *   (`RoomMember.isStillAllowed`), and they are out within {@link PING_INTERVAL}.
  * - **Whoever is on the other end may mean harm**, so what they can send is limited: see
- *   {@link MemberBudget}, {@link stampAwareness} and `RoomTarget.maxBytes`.
+ *   {@link MemberBudget}, {@link stampAwareness} and `RoomTarget.maxBytes`. All three hold in every kind
+ *   of room, the last in every one with a document.
  */
 
 /** y-websocket message types. The values are that protocol's, not ours. */
@@ -147,7 +148,7 @@ export const PERSIST_MAX_WAIT = 10 * 1000
 const MAX_PENDING_BYTES = 5 * 1024 * 1024
 
 /**
- * What one member of a data room may send: this much at once, and this much a second after that. Far
+ * What one socket may send, in any room: this much at once, and this much a second after that. Far
  * above what a browser does, which repeats every cursor it hears of back to the server.
  */
 const MEMBER_BURST = { bytes: 20 * 1024 * 1024, messages: 3000 }
@@ -213,8 +214,8 @@ interface CollabConn {
   validUntil: Date | null
   /** See {@link RoomMember}. */
   isStillAllowed: (() => Promise<boolean>) | null
-  /** What a data room's member may still send. Null in every other kind of room. */
-  budget: MemberBudget | null
+  /** What it may still send. */
+  budget: MemberBudget
   /** The link they came into a data room by, if they did. See {@link RoomMember}. */
   passId: string | null
 }
@@ -272,6 +273,8 @@ export interface RoomStore {
   }): Promise<{
     /** When to persist again although nobody types. See `PersistResult` in `models/liveNotes.ts`. */
     revisionDueAt: number | null
+    /** What it is stored in has no space left, so nobody may go on writing. */
+    isFull?: boolean
   }>
 }
 
@@ -286,7 +289,7 @@ export interface RoomTarget {
   store?: RoomStore
   /** What this room's traffic between instances is encrypted with. */
   relayKey?: Buffer
-  /** How large its document may become, with everything Yjs keeps about it. No limit when left out. */
+  /** How large its document may become, with everything Yjs keeps about it. For a room that has one. */
   maxBytes?: number
 }
 
@@ -507,6 +510,16 @@ function spend(budget: MemberBudget, bytes: number): boolean {
   budget.messages =
     Math.min(MEMBER_BURST.messages, budget.messages + seconds * MEMBER_RATE.messages) - 1
   return budget.bytes >= 0 && budget.messages >= 0
+}
+
+/**
+ * Whether a sync message may add to a document. Asking for it does not, nor does answering that there is
+ * nothing it is missing, which is what every browser does on joining: refused, somebody opening a
+ * document that is at its limit would be sent out before they had read it.
+ */
+function carriesEdits(message: Uint8Array): boolean {
+  // -> The message's type, the sync step's, and an update of two bytes behind its length
+  return message[1] !== syncProtocol.messageYjsSyncStep1 && message.byteLength > 5
 }
 
 /** What a relayed payload is bound to when it is encrypted: the room it is about. */
@@ -802,7 +815,7 @@ export default {
       identity: member.identity,
       validUntil: member.validUntil ?? null,
       isStillAllowed: member.isStillAllowed ?? null,
-      budget: target.dataRoomId ? { ...MEMBER_BURST, refilledAt: Date.now() } : null,
+      budget: { ...MEMBER_BURST, refilledAt: Date.now() },
       passId: member.passId ?? null
     }
     room.conns.set(conn, state)
@@ -1061,7 +1074,7 @@ export default {
             if (decoding.readVarUint(decoder) === syncProtocol.messageYjsSyncStep1) {
               syncProtocol.readSyncStep1(decoder, encoder, room.doc)
             }
-          } else if (!this.hasSpaceFor(room, message)) {
+          } else if (carriesEdits(message) && !this.hasSpaceFor(room, message)) {
             // -> Closed rather than ignored: every later edit of theirs builds on the one left out
             conn.close(4413, 'This document is too large')
             return
@@ -1239,12 +1252,20 @@ export default {
       stored.dirty = false
       stored.relayed = false
       try {
-        const { revisionDueAt } = await stored.persist({
+        const { revisionDueAt, isFull } = await stored.persist({
           update: Y.encodeStateAsUpdate(room.doc),
           authors,
           lastAuthor,
           final
         })
+        if (isFull) {
+          // -> What they wrote is stored; joining again is refused until there is space (`controllers/collab.ts`)
+          for (const [conn, state] of room.conns) {
+            if (!state.readOnly) {
+              conn.close(4414, 'This data room is full')
+            }
+          }
+        }
         if (stored.revisionTimer) {
           clearTimeout(stored.revisionTimer)
           stored.revisionTimer = null

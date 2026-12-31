@@ -1,5 +1,7 @@
-import { lt, sql } from 'drizzle-orm'
+import { and, isNull, lt, or, sql } from 'drizzle-orm'
 import { rateLimits as rateLimitsTable } from '../db/schema.ts'
+import { durationToSeconds } from '../helpers/common.ts'
+import type { RateLimitSettings } from '../helpers/rateLimit.ts'
 
 /** How a limit is configured: what it allows, over how long, and what it costs to exceed. */
 export interface RateLimitPolicy {
@@ -109,18 +111,32 @@ class RateLimits {
   }
 
   /**
-   * Drop rows nothing has touched for a day.
+   * Drop rows nothing has touched for a day, or for as long as the longest window in use when that is
+   * longer, and that hold no ban still running.
    *
-   * Only ever about reclaiming space: a stale row is already harmless, since the next attempt on that
-   * key rolls its window over before reading it. A key nobody has used in a day is one nobody is
-   * being limited by.
+   * Only ever about reclaiming space: such a row is already harmless, since the next attempt on that
+   * key rolls its window over before reading it.
    *
    * @returns How many rows were dropped
    */
   async purgeStale(): Promise<number> {
+    const windows = [
+      ...Object.values(WIKI.config.security.rateLimits as Record<string, RateLimitSettings>).map(
+        (limit) => durationToSeconds(limit.window, 0)
+      ),
+      WIKI.models.scim.rateLimitPolicy().windowSeconds
+    ]
     const result = await WIKI.db
       .delete(rateLimitsTable)
-      .where(lt(rateLimitsTable.updatedAt, sql`now() - interval '1 day'`))
+      .where(
+        and(
+          lt(
+            rateLimitsTable.updatedAt,
+            sql`now() - make_interval(secs => ${Math.max(86400, ...windows)})`
+          ),
+          or(isNull(rateLimitsTable.bannedUntil), lt(rateLimitsTable.bannedUntil, sql`now()`))
+        )
+      )
     return result.rowCount ?? 0
   }
 }

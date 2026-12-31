@@ -1006,7 +1006,8 @@ Starting values, all in `base.yml` so an administrator can raise them:
   differs from Postgres collation. Server-side sorting is therefore done in JS on the fetched rows, not in
   SQL `ORDER BY`, at least for text.
 - **A deleted field keeps its cells.** `field.delete` only sets `deletedAt`, so restoring it brings its
-  values back. The cells are removed by the retention purge, or never. A CSV export, the API, storage and
+  values back. The cells are removed with the field, once the table's trash holds more fields than it
+  keeps (`trimTrash`). A CSV export, the API, storage and
   search ignore cells of deleted fields (`loadRecords` leaves them out), so a client cannot be
   counted on to hold them, and `field.restore` is a bulk change: everybody reloads the table.
 - **A field id reused across a duplicate.** Duplicating a tab or a base makes new ids for everything and

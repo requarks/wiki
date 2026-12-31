@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto'
+
 import { pathSegmentFromTitle } from './common.ts'
 import { slugifyHeading } from '../models/rendering.ts'
 
@@ -701,6 +703,18 @@ function matchingEnd(text: string, start: number, open: string, close: string): 
   return -1
 }
 
+/**
+ * Whether nothing but spaces stands between a place and the start (`step` -1) or the end (1) of its line.
+ * Walked rather than cut out of the text, which for each of many templates on one line is the whole line.
+ */
+function isBlankTo(text: string, from: number, step: 1 | -1): boolean {
+  let i = from
+  while (i >= 0 && i < text.length && text[i] !== '\n' && /\s/.test(text[i])) {
+    i += step
+  }
+  return i < 0 || i >= text.length || text[i] === '\n'
+}
+
 // ================================================================================================
 // CONVERSION
 // ================================================================================================
@@ -774,6 +788,12 @@ interface Footnote {
   defined: boolean
 }
 
+/**
+ * How deep a block may sit inside others before what it holds is kept as text. Each level reads
+ * everything inside it again, so an unbounded depth is time without end and then the call stack.
+ */
+const MAX_NESTING = 20
+
 class Converter {
   readonly #ctx: MediawikiContext
   readonly #losses: MediawikiLosses
@@ -781,6 +801,13 @@ class Converter {
   readonly #page: ParsedTitle
   /** Lifted-out HTML, by number. */
   readonly #slots: string[] = []
+  /**
+   * What slots are numbered from, unguessable: a body can hold the marking characters itself, and one
+   * that could name its own slots would have them written out inside each other over and over.
+   */
+  readonly #firstSlot = randomInt(2 ** 47)
+  /** How many blocks what is being read sits in. See {@link MAX_NESTING}. */
+  #nesting = 0
   /** Slots that hold a block, which a paragraph of nothing else must not wrap. */
   readonly #blockSlots = new Set<number>()
   readonly #footnotes: Footnote[] = []
@@ -800,7 +827,7 @@ class Converter {
 
   #slot(html: string, { block = false } = {}): string {
     this.#slots.push(html)
-    const n = this.#slots.length - 1
+    const n = this.#firstSlot + this.#slots.length - 1
     if (block) {
       this.#blockSlots.add(n)
     }
@@ -809,16 +836,19 @@ class Converter {
 
   #blockSlot(html: string): string {
     this.#slots.push(html)
-    return `\n\uE000${this.#slots.length - 1}\uE000\n`
+    return `\n\uE000${this.#firstSlot + this.#slots.length - 1}\uE000\n`
   }
 
-  /** Put every slot back, including the ones a slot was built around. */
+  /**
+   * Put every slot back, including the ones a slot was built around. It ends, since a slot holds only
+   * ones made before it, and none that the body named itself (`#firstSlot`).
+   */
   restore(html: string): string {
     let out = html
-    for (let depth = 0; depth < 10 && /[\uE000\uE001]/.test(out); depth++) {
+    while (/\uE000\d+\uE000|\uE001\d+\uE002/.test(out)) {
       out = out
-        .replace(INLINE_SLOT, (_, n) => this.#slots[Number(n)] ?? '')
-        .replace(/\uE000(\d+)\uE000/g, (_, n) => this.#slots[Number(n)] ?? '')
+        .replace(INLINE_SLOT, (_, n) => this.#slots[Number(n) - this.#firstSlot] ?? '')
+        .replace(/\uE000(\d+)\uE000/g, (_, n) => this.#slots[Number(n) - this.#firstSlot] ?? '')
     }
     return out
   }
@@ -1006,16 +1036,13 @@ class Converter {
         out += text.slice(start, end)
         continue
       }
-      const lineStart = text.lastIndexOf('\n', start - 1) + 1
-      const lineEnd = text.indexOf('\n', end)
-      const block =
-        !text.slice(lineStart, start).trim() &&
-        !text.slice(end, lineEnd < 0 ? text.length : lineEnd).trim()
+      const startsLine = isBlankTo(text, start - 1, -1)
+      const block = startsLine && isBlankTo(text, end, 1)
       const replacement = this.#expand(this.#template(inner, block), depth + 1)
       out += replacement
       // -> Gone from the start of a line, it must not leave the space after it there: that would make
       //    the line preformatted text, which a template that drew something did not
-      if (!replacement && !text.slice(lineStart, start).trim()) {
+      if (!replacement && startsLine) {
         while (text[at] === ' ' || text[at] === '\t') {
           at++
         }
@@ -1075,7 +1102,13 @@ class Converter {
         case 'msgnw':
         case 'msg':
         case 'raw':
-          return this.#template([rawName.slice(colon + 1), ...args].join('|'), block)
+          // -> Every one of them at once, since they can be written in front of each other
+          return this.#template(
+            [rawName, ...args]
+              .join('|')
+              .replace(/^(?:\s*(?:safesubst|subst|msgnw|msg|raw)\s*:)+/i, ''),
+            block
+          )
         default:
           if (SILENT_FUNCTIONS.has(fn)) {
             return ''
@@ -1203,8 +1236,25 @@ class Converter {
   // Blocks
   // ----------------------------------------------------------------------------------------------
 
+  /** Read what sits inside a block, or keep it as the text it is where it is nested too deep. */
+  #nested(text: string, read: () => string): string {
+    if (this.#nesting >= MAX_NESTING) {
+      return escapeHtml(text)
+    }
+    this.#nesting++
+    try {
+      return read()
+    } finally {
+      this.#nesting--
+    }
+  }
+
   /** Convert block-level text: templates first, then line by line. */
   blocks(text: string): string {
+    return this.#nested(text, () => this.#readBlocks(text))
+  }
+
+  #readBlocks(text: string): string {
     const source = this.#expand(text).replace(/__[A-Z]+__/g, '')
     const lines = source.split('\n')
     const out: string[] = []
@@ -1816,7 +1866,7 @@ class Converter {
     }
     // -> A framed picture is a block of its own in MediaWiki, its caption under it
     this.#slots.push(`<p>${img}<br><em>${captionHtml}</em></p>`)
-    return `\uE000${this.#slots.length - 1}\uE000`
+    return `\uE000${this.#firstSlot + this.#slots.length - 1}\uE000`
   }
 }
 

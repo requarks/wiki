@@ -22,6 +22,7 @@ import { useDark } from '@/composables/dark'
 import { notify } from '@/composables/notify'
 import {
   collabHandles,
+  pageRefusalMessage,
   pageSession,
   startCollabSession,
   stopCollabSession
@@ -537,7 +538,7 @@ onMounted(async () => {
             enableCollab()
           }
           if (status === 'denied') {
-            notify({ type: 'warning', message: t('editor.collab.notAllowed') })
+            notify({ type: 'warning', message: t(pageRefusalMessage(collabStore.closeCode)) })
           }
           if (status === 'connecting') {
             return

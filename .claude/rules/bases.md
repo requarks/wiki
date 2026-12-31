@@ -58,6 +58,12 @@ editor. **`dev/specs/bases.md` is the design**; `models/bases.ts`, `api/bases.ts
   and positions are meant for structured data too (spec §19), so keep base-specific code out of it.
   Empty is the key absent; a select stores its choice's id; a date without a time is a `PlainDate`
   string, never an instant; the server and the grid sort, filter and group with the same functions.
+- **The trash is limited like what is live** (`BASE_LIMITS.deleted*`): records, fields and views per table,
+  tables per base, the ones deleted longest ago going for good (`trimTrash`, at the end of `write`). A
+  conversion loads a table whole, deleted records too, and the limit on live records says nothing of those.
+  A record takes its comments with it, and a field its values, which stay in the records' cells only for
+  as long as it can be restored. What one batch both adds and deletes has to be stored as deleted, or it
+  comes out live, past every limit.
 - **Positions are fractional keys** (`positions.ts`), compared byte by byte — never with a collator,
   and `COLLATE "C"` if ever sorted in SQL. Equal keys are allowed and ordered by id; place things with
   `positionAt` / `positionBetween`, which step over equal neighbours.

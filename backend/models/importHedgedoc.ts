@@ -34,6 +34,13 @@ const EMAIL_BATCH_SIZE = 500
 const IMAGE_TIMEOUT_MS = 30_000
 
 /**
+ * The most images copied for one note, its revisions included, and how much they may come to. Whoever
+ * wrote the note decides what it names, and the same picture under another query string is another URL.
+ */
+const MAX_IMAGES_PER_NOTE = 500
+const MAX_IMAGE_BYTES_PER_NOTE = 500 * 1024 * 1024
+
+/**
  * What HedgeDoc's note permissions become. A live note has three settings where HedgeDoc has six, and
  * no setting lets a guest write, which `freely` did — such a note becomes `editable`, and the import
  * says how many there were.
@@ -906,9 +913,24 @@ class HedgedocImport {
     const limit = WIKI.config.security?.uploadMaxFileSize ?? 10485760
     const allow = WIKI.models.security.privateFetchAllowList()
     const copies = new Map<string, string>()
+    let tried = 0
+    let bytes = 0
     for (const url of urls) {
+      if (tried >= MAX_IMAGES_PER_NOTE || bytes >= MAX_IMAGE_BYTES_PER_NOTE) {
+        const count = urls.size - tried
+        summary.imagesFailed += count
+        events.push({
+          type: 'log',
+          level: 'warn',
+          key: 'imagesSkipped',
+          params: { title: note.title, count }
+        })
+        break
+      }
+      tried++
       try {
         const data = await fetchPublic(url, { limit, timeout: IMAGE_TIMEOUT_MS, allow })
+        bytes += data.length
         const { url: copy } = await WIKI.models.liveNotes.addImage({
           note,
           data,

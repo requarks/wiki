@@ -4,81 +4,65 @@ import { CustomError, durationToSeconds } from './common.ts'
 import { rateLimitAddress } from './network.ts'
 import { requestUserId } from './requester.ts'
 import type { FastifyReply, FastifyRequest } from 'fastify'
-import type { RateLimitPolicy } from '../models/rateLimits.ts'
+import type { RateLimitVerdict } from '../models/rateLimits.ts'
 
 /**
- * Defaults for the limit on the authentication endpoints, used until an administrator saves their own
- * and whenever a stored value is missing or unusable. Ten attempts in five minutes is far more than a
- * person signing in needs and far less than guessing a password takes.
- */
-const AUTH_DEFAULTS: RateLimitPolicy = {
-  max: 10,
-  windowSeconds: 300,
-  banSeconds: 900
-}
-
-/**
- * The limit on asking for a page to be rendered.
+ * The limits an administrator sets under Admin → Security → Rate Limiting, and what each is called in
+ * a message. Stored in `security.rateLimits` as {@link RateLimitSettings}; the defaults, and why each is
+ * what it is, are in `base.yml`.
  *
- * Not configurable, unlike the authentication limit above: what this protects is the host rather than
- * a secret, and no deployment has a reason to raise it. How many browsers run at once is settled by
- * the render queue rather than here — this only keeps one client from filling that queue faster than
- * anything could drain it. Ten in five minutes is far more than re-rendering a stale page takes.
+ * Not here: a limit that belongs to a feature with a screen of its own (MCP calls, SCIM requests, a
+ * site's comments and feedback ideas), and the guards that no administrator has a reason to move (what
+ * one socket may send, CSP reports, requests to the icon API).
  */
-const RENDER_LIMIT: RateLimitPolicy = {
-  max: 10,
-  windowSeconds: 300,
-  banSeconds: 300
+export const RATE_LIMITS = {
+  auth: 'authentication attempts',
+  tfaAccount: '2FA codes per account',
+  dataRoomPassword: 'data room link passwords',
+  dataRoomChange: 'data room changes',
+  dataRoomRewrite: 'data room renames and restores',
+  pageRender: 'page render requests',
+  suggestion: 'edit suggestions',
+  assistantWrite: 'pages written by AI assistants',
+  oauthRegistration: 'OAuth client registrations'
+} as const
+
+export type RateLimitName = keyof typeof RATE_LIMITS
+
+export const RATE_LIMIT_NAMES = Object.keys(RATE_LIMITS) as RateLimitName[]
+
+/** One limit as it is stored: durations as an operator writes them (`5m`, `15m`, `1d`). */
+export interface RateLimitSettings {
+  isEnabled: boolean
+  max: number
+  window: string
+  ban: string
 }
 
-/**
- * The limit on trying passwords on one link of a data room, from anywhere, on top of the limit on each
- * address.
- *
- * Sixty in a quarter of an hour lets a whole team in at once with the password they were sent, and
- * leaves whoever guesses from a thousand addresses some five thousand tries a day. Reaching it shuts
- * that link's password out for a while and nothing else.
- */
-const DATA_ROOM_PASSWORD_LIMIT: RateLimitPolicy = {
-  max: 60,
-  windowSeconds: 900,
-  banSeconds: 900
-}
+/** The longest window or ban a limit may be given. */
+export const RATE_LIMIT_MAX_SECONDS = 365 * 86400
 
 /**
- * What one person may change in a data room over its API, and how often they may ask for a change
- * that has the server go through every document in it: renaming a file, restoring a recovery copy.
+ * Count something against one of the configured limits, and say whether it may go ahead. Everything may
+ * while the limit is turned off, and nothing is counted.
  *
- * Somebody in a room may be there to do harm (`.claude/rules/data-rooms.md`), and a socket is already
- * held to a budget. Ten changes a second is somebody dropping a folder of small files on a fast
- * connection, and nobody renames a file every two seconds for long.
- */
-const DATA_ROOM_CHANGE_LIMIT: RateLimitPolicy = {
-  max: 600,
-  windowSeconds: 60,
-  banSeconds: 60
-}
-const DATA_ROOM_REWRITE_LIMIT: RateLimitPolicy = {
-  max: 30,
-  windowSeconds: 60,
-  banSeconds: 60
-}
-
-/**
- * The configured policy.
+ * Read per call, so a change applies at once and on every instance.
  *
- * Every field falls back on its own, so one unusable value leaves the rest of the limit standing
- * rather than turning it off — which is the failure mode worth avoiding here. The two durations are
- * stored as an operator wrote them (`5m`, `15m`, `1d`), the way the JWT settings beside them are.
+ * @param key What is being limited and who by, e.g. `auth:203.0.113.4`
  */
-function authPolicy(): RateLimitPolicy {
-  const security = WIKI.config.security ?? {}
-  const max = Number(security.authRateLimitMax)
-  return {
-    max: Number.isFinite(max) && max > 0 ? Math.floor(max) : AUTH_DEFAULTS.max,
-    windowSeconds: durationToSeconds(security.authRateLimitWindow, AUTH_DEFAULTS.windowSeconds),
-    banSeconds: durationToSeconds(security.authRateLimitBan, AUTH_DEFAULTS.banSeconds)
+export async function consumeRateLimit(
+  name: RateLimitName,
+  key: string
+): Promise<RateLimitVerdict> {
+  const limit: RateLimitSettings = WIKI.config.security.rateLimits[name]
+  if (!limit.isEnabled) {
+    return { allowed: true, hits: 0, retryAfter: 0 }
   }
+  return WIKI.models.rateLimits.consume(key, {
+    max: limit.max,
+    windowSeconds: durationToSeconds(limit.window, 60),
+    banSeconds: durationToSeconds(limit.ban, 60)
+  })
 }
 
 /**
@@ -101,13 +85,7 @@ function authPolicy(): RateLimitPolicy {
  * does not come close to them.
  */
 export async function limitAuthAttempts(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  if (WIKI.config.security?.authRateLimitEnabled === false) {
-    return
-  }
-  const verdict = await WIKI.models.rateLimits.consume(
-    `auth:${rateLimitAddress(req.ip)}`,
-    authPolicy()
-  )
+  const verdict = await consumeRateLimit('auth', `auth:${rateLimitAddress(req.ip)}`)
   if (verdict.allowed) {
     return
   }
@@ -136,16 +114,13 @@ export async function limitDataRoomPasswords(
   req: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
-  if (
-    WIKI.config.security?.authRateLimitEnabled === false ||
-    (req.body as { password?: string }).password === undefined
-  ) {
+  if ((req.body as { password?: string }).password === undefined) {
     return
   }
   const { siteId, key } = req.params as { siteId: string; key: string }
   const { secret } = req.body as { secret: string }
   const link = createHash('sha256').update(`${siteId}/${key}/${secret}`).digest('hex')
-  const verdict = await WIKI.models.rateLimits.consume(`dataRoom:${link}`, DATA_ROOM_PASSWORD_LIMIT)
+  const verdict = await consumeRateLimit('dataRoomPassword', `dataRoom:${link}`)
   if (verdict.allowed) {
     return
   }
@@ -171,10 +146,8 @@ export async function limitDataRoomChanges(
   who: string,
   rewrites = false
 ): Promise<void> {
-  const verdict = await WIKI.models.rateLimits.consume(
-    `dataRoom${rewrites ? 'Rewrite' : 'Change'}:${roomId}:${who}`,
-    rewrites ? DATA_ROOM_REWRITE_LIMIT : DATA_ROOM_CHANGE_LIMIT
-  )
+  const name = rewrites ? 'dataRoomRewrite' : 'dataRoomChange'
+  const verdict = await consumeRateLimit(name, `${name}:${roomId}:${who}`)
   if (verdict.allowed) {
     return
   }
@@ -187,7 +160,9 @@ export async function limitDataRoomChanges(
 }
 
 /**
- * Refuse a request to render a page once a client has made too many.
+ * Refuse a request to render a page once a client has made too many. How many browsers run at once is
+ * settled by the render queue; this keeps one client from filling that queue faster than anything could
+ * drain it.
  *
  * Written as a per-route `preHandler` hook — `{ preHandler: limitRenders, schema: … }` — so that the
  * route it guards says so where it is declared. It runs after the session is decoded, which is what
@@ -202,9 +177,9 @@ export async function limitRenders(req: FastifyRequest, reply: FastifyReply): Pr
   if ((req.apiKey?.permissions ?? req.session?.permissions)?.includes('manage:system')) {
     return
   }
-  const verdict = await WIKI.models.rateLimits.consume(
-    `render:${requestUserId(req) ?? rateLimitAddress(req.ip)}`,
-    RENDER_LIMIT
+  const verdict = await consumeRateLimit(
+    'pageRender',
+    `render:${requestUserId(req) ?? rateLimitAddress(req.ip)}`
   )
   if (verdict.allowed) {
     return
@@ -216,4 +191,25 @@ export async function limitRenders(req: FastifyRequest, reply: FastifyReply): Pr
   return reply.tooManyRequests(
     `Too many render requests. Try again in ${Math.ceil(verdict.retryAfter / 60)} minute(s).`
   )
+}
+
+/**
+ * Count a page an assistant is about to write against its token's owner, and refuse it once they have
+ * had too many rendered: 429 `tooManyRenderedWrites`, thrown. Called before anything is written, so that
+ * a page is never saved without the render that readers and search see it by.
+ *
+ * `manage:system` is exempt, as in {@link limitRenders}.
+ */
+export async function limitRenderedWrites(userId: string, permissions: string[]): Promise<void> {
+  if (permissions.includes('manage:system')) {
+    return
+  }
+  const verdict = await consumeRateLimit('assistantWrite', `renderedWrite:${userId}`)
+  if (!verdict.allowed) {
+    throw new CustomError(
+      'tooManyRenderedWrites',
+      `Too many pages written at once, and nothing was changed. Try again in ${verdict.retryAfter} second(s).`,
+      429
+    )
+  }
 }

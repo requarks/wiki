@@ -161,15 +161,25 @@ export function isCollabActive() {
   return doc !== null
 }
 
-/** The session of a page being edited, which shares its header fields and hears of its saves. */
+/**
+ * The session of a page being edited, which shares its header fields and hears of its saves.
+ *
+ * Not shared with this browser's other tabs directly, for the reason given on {@link noteSession}.
+ */
 export function pageSession(siteId, pageId) {
-  return { path: `${siteId}/${pageId}`, isPage: true }
+  return { path: `${siteId}/${pageId}`, isPage: true, options: { disableBc: true } }
 }
 
-/** The session of a live note, by its key. */
+/**
+ * The session of a live note, by its key.
+ *
+ * Not shared with this browser's other tabs directly: one would take in an edit the server refused
+ * ({@link DOCUMENT_TOO_LARGE}), and hand it back to a note opened again because of it.
+ */
 export function noteSession(siteId, noteKey) {
   return {
     path: `${siteId}/notes/${noteKey}`,
+    options: { disableBc: true },
     onEdited: (person) => useLiveNoteStore().markEdited(person)
   }
 }
@@ -177,8 +187,18 @@ export function noteSession(siteId, noteKey) {
 /** What a data room closes every socket with when somebody's access changed, to be decided again. */
 export const DATA_ROOM_REJOIN = 4409
 
-/** What it closes a document's with when the edit just sent would make it larger than one may be. */
-export const DATA_ROOM_TOO_LARGE = 4413
+/** What the server closes a document's socket with when the edit just sent would make it too large. */
+export const DOCUMENT_TOO_LARGE = 4413
+
+/**
+ * What to tell somebody whose session on a page was refused: the key of a message. They go on editing
+ * by themselves either way.
+ *
+ * @param {number} closeCode `closeCode` of the collab store.
+ */
+export function pageRefusalMessage(closeCode) {
+  return closeCode === DOCUMENT_TOO_LARGE ? 'editor.collab.tooLarge' : 'editor.collab.notAllowed'
+}
 
 /** And when the room's documents together take up all it may hold, so that none can be edited. */
 export const DATA_ROOM_FULL = 4414

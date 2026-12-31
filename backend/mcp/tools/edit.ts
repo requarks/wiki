@@ -2,6 +2,7 @@ import { normalizeNewPagePath } from '../../helpers/common.ts'
 import { resolveLink } from '../../helpers/pageLinks.ts'
 import { sourceLinkHrefs } from '../../helpers/linkRewrite.ts'
 import { audit } from '../../helpers/audit.ts'
+import { limitRenderedWrites } from '../../helpers/rateLimit.ts'
 import { retagRefusal } from '../../api/pages.ts'
 import { BASE_EDITOR, PAGE_ICON_COLORS, SOURCE_SYNTAX } from '../../models/pages.ts'
 import { mayOnPage, pageUrl } from '../context.ts'
@@ -395,6 +396,7 @@ const createPage: McpTool<NewPageArgs & { content: string; editor?: McpPageEdito
   async run(ctx, args) {
     const editor = newPageEditor(ctx.siteId, args.editor)
     await assertCanRender()
+    await limitRenderedWrites(writerOf(ctx).id, ctx.actor.permissions)
     const { page, versionId, actor } = await createPageAs(ctx, args, {
       editor,
       content: args.content,
@@ -544,6 +546,9 @@ const updatePage: McpTool<
       await assertIcon(icon)
     }
 
+    if (content !== undefined) {
+      await limitRenderedWrites(actor.id, ctx.actor.permissions)
+    }
     const change = await WIKI.models.pages.updatePage(
       ctx.siteId,
       page.id,

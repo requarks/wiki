@@ -1,7 +1,24 @@
 import type { FastifyInstance } from 'fastify'
 import { CORS_MODES } from '../../helpers/security.ts'
 import { CSP_MODES, FRAMING_MODES } from '../../helpers/csp.ts'
+import { RATE_LIMIT_NAMES } from '../../helpers/rateLimit.ts'
 import { MAX_PROXY_HOPS, PROXY_TRUST_MODES } from '../../helpers/requestTrust.ts'
+import type { RateLimitName } from '../../helpers/rateLimit.ts'
+
+const RATE_LIMIT_DESCRIPTIONS: Record<RateLimitName, string> = {
+  auth: 'Signing in, second factors, password changes from the login screen, passkey ceremonies, page unlocks and entering a data room. Per client address (an IPv6 client by its /64 network), one count for all of them.',
+  tfaAccount: '2FA codes tried on one account at login, regardless of where from.',
+  dataRoomPassword: 'Passwords tried on one data room link, regardless of where from.',
+  dataRoomChange:
+    'Changes made in a data room through the API or an AI assistant. Per member, or per link for external people.',
+  dataRoomRewrite:
+    'File renames and restored recovery copies in a data room. Per member, or per link for external people.',
+  pageRender: 'Asking for a page to be rendered again. Per user; `manage:system` is exempt.',
+  suggestion:
+    'Edit suggestions submitted on a site. Per account, or per client address for a guest; a reviewer of the page is exempt.',
+  assistantWrite: 'Pages written through the MCP server. Per user; `manage:system` is exempt.',
+  oauthRegistration: 'OAuth clients registering themselves. Per client address.'
+}
 
 export async function registerSchemas(app: FastifyInstance): Promise<void> {
   /**
@@ -82,6 +99,40 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         minimum: 1,
         maximum: MAX_PROXY_HOPS,
         description: 'For `HOPS`: how many proxies are in front of the wiki.'
+      }
+    }
+  })
+
+  /**
+   * RATE LIMIT SETTINGS - One of the limits in `rateLimits`
+   */
+  app.addSchema({
+    $id: 'RateLimitSettings',
+    type: 'object',
+    required: ['isEnabled', 'max', 'window', 'ban'],
+    properties: {
+      isEnabled: {
+        type: 'boolean',
+        description: 'Off, nothing is counted and nothing refused.'
+      },
+      max: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 1_000_000,
+        description:
+          'How many are allowed within the window. The one that exceeds it earns the ban.'
+      },
+      window: {
+        type: 'string',
+        maxLength: 16,
+        description:
+          'How long they are counted over, as a duration — e.g. `30s`, `5m`, `2h`, `1d`. A year at most.'
+      },
+      ban: {
+        type: 'string',
+        maxLength: 16,
+        description:
+          'How long a client is refused for once it goes over, as a duration. Attempts made while banned do not extend it. A year at most.'
       }
     }
   })
@@ -196,26 +247,16 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         description:
           'Whether an uploaded SVG is sanitized before it is stored: scripts, event handlers, embedded HTML and script links are taken out, and only elements and attributes that draw are kept. Applies to every asset upload, the images added to live notes and the logo, favicon and login background of a site included — and to a file renamed to `.svg`, and to one imported from a storage target or a backup.'
       },
-      authRateLimitEnabled: {
-        type: 'boolean',
+      rateLimits: {
+        type: 'object',
+        properties: Object.fromEntries(
+          RATE_LIMIT_NAMES.map((name) => [
+            name,
+            { $ref: 'RateLimitSettings#', description: RATE_LIMIT_DESCRIPTIONS[name] }
+          ])
+        ),
         description:
-          'Whether the authentication endpoints — signing in, second factors, password changes from the login screen, passkey ceremonies and page unlocks — refuse a client that has attempted too often. Counted per client address (an IPv6 client by its /64 network), in the database, so the limit holds across instances. Second factors at login are also limited per account, to 10 attempts an hour.'
-      },
-      authRateLimitMax: {
-        type: 'integer',
-        minimum: 1,
-        description: 'Attempts allowed within the window. The one that exceeds it earns the ban.'
-      },
-      authRateLimitWindow: {
-        type: 'string',
-        maxLength: 16,
-        description: 'How long attempts are counted over, as a duration — e.g. `5m`, `2h`, `1d`.'
-      },
-      authRateLimitBan: {
-        type: 'string',
-        maxLength: 16,
-        description:
-          'How long a client is refused for once it goes over, as a duration — e.g. `15m`, `1h`. Attempts made while banned do not extend it.'
+          'How often something may be done, counted in the database so that a limit holds across instances. In an update, a limit that is left out stays as it is. Applies at once.'
       }
     }
   })

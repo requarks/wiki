@@ -512,6 +512,7 @@ import { debounce } from 'es-toolkit/function'
 
 import {
   collabHandles,
+  pageRefusalMessage,
   pageSession,
   startCollabSession,
   stopCollabSession
@@ -1981,7 +1982,7 @@ onMounted(async () => {
             editorStore.isReady = true
           }
           if (status === 'denied') {
-            notify({ type: 'warning', message: t('editor.collab.notAllowed') })
+            notify({ type: 'warning', message: t(pageRefusalMessage(collabStore.closeCode)) })
           }
         }
       ),

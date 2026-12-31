@@ -47,6 +47,7 @@
       <w-tabs v-model="state.tab" no-caps inline-label :aria-label="t('admin.security.title')">
         <w-tab name="general" icon="la:sliders-h" :label="t('admin.security.general')" />
         <w-tab name="csp" icon="la:shield-alt" :label="t('admin.security.csp')" />
+        <w-tab name="rateLimits" icon="la:tachometer-alt" :label="t('admin.security.rateLimit')" />
       </w-tabs>
     </div>
     <div v-if="state.tab === `general`" class="grid grid-cols-12 p-4 gap-4">
@@ -601,96 +602,6 @@
           </template>
         </w-card>
         <!-- ----------------------- -->
-        <!-- Rate Limiting -->
-        <!-- ----------------------- -->
-        <w-card class="pb-2 mt-4">
-          <w-card-header>{{ t('admin.security.rateLimit') }}</w-card-header>
-          <!--
-            First thing in the card, and in the same red as the Security card's warning: both say
-            something that decides whether the settings under them do what they look like they do.
-          -->
-          <w-item class="pt-0">
-            <w-item-section>
-              <w-card class="bg-negative text-white rounded" flat>
-                <w-card-section class="items-center" horizontal>
-                  <w-card-section class="flex-none pr-0">
-                    <w-icon name="la:exclamation-triangle" size="lg" />
-                  </w-card-section>
-                  <w-card-section class="text-caption">
-                    <!-- -> With no proxy trusted behind one, every request carries the proxy's
-                         address, so one visitor going over the limit takes everybody with them -->
-                    <div v-if="state.config.proxyTrust.mode === `NONE`">
-                      {{ t('admin.security.rateLimitProxyWarn') }}
-                    </div>
-                    <div :class="{ 'mt-1': state.config.proxyTrust.mode === `NONE` }">
-                      {{ t('admin.security.rateLimitRecommended') }}
-                    </div>
-                  </w-card-section>
-                </w-card-section>
-              </w-card>
-            </w-item-section>
-          </w-item>
-          <w-item tag="label">
-            <blueprint-icon icon="filtration" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.security.rateLimitEnabled`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.security.rateLimitEnabledHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle
-                v-model="state.config.authRateLimitEnabled"
-                :aria-label="t(`admin.security.rateLimitEnabled`)" />
-            </w-item-section>
-          </w-item>
-          <template v-if="state.config.authRateLimitEnabled">
-            <w-separator class="my-2" inset />
-            <w-item>
-              <blueprint-icon icon="pin-pad" />
-              <w-item-section>
-                <w-item-label>{{ t(`admin.security.rateLimitMax`) }}</w-item-label>
-                <w-item-label caption>{{ t(`admin.security.rateLimitMaxHint`) }}</w-item-label>
-              </w-item-section>
-              <w-item-section style="flex: 0 0 200px">
-                <w-input
-                  v-model.number="state.config.authRateLimitMax"
-                  dense
-                  :suffix="t(`admin.security.rateLimitMaxSuffix`)"
-                  :aria-label="t(`admin.security.rateLimitMax`)" />
-              </w-item-section>
-            </w-item>
-            <w-separator class="my-2" inset />
-            <w-item>
-              <blueprint-icon icon="timer" />
-              <w-item-section>
-                <w-item-label>{{ t(`admin.security.rateLimitWindow`) }}</w-item-label>
-                <w-item-label caption>{{ t(`admin.security.rateLimitWindowHint`) }}</w-item-label>
-              </w-item-section>
-              <w-item-section style="flex: 0 0 200px">
-                <w-input
-                  v-model="state.config.authRateLimitWindow"
-                  dense
-                  :placeholder="t(`admin.security.durationPlaceholder`)"
-                  :aria-label="t(`admin.security.rateLimitWindow`)" />
-              </w-item-section>
-            </w-item>
-            <w-separator class="my-2" inset />
-            <w-item>
-              <blueprint-icon icon="denied" />
-              <w-item-section>
-                <w-item-label>{{ t(`admin.security.rateLimitBan`) }}</w-item-label>
-                <w-item-label caption>{{ t(`admin.security.rateLimitBanHint`) }}</w-item-label>
-              </w-item-section>
-              <w-item-section style="flex: 0 0 200px">
-                <w-input
-                  v-model="state.config.authRateLimitBan"
-                  dense
-                  :placeholder="t(`admin.security.durationPlaceholder`)"
-                  :aria-label="t(`admin.security.rateLimitBan`)" />
-              </w-item-section>
-            </w-item>
-          </template>
-        </w-card>
-        <!-- ----------------------- -->
         <!-- OUTBOUND REQUESTS -->
         <!-- ----------------------- -->
         <w-card class="pb-2 mt-4">
@@ -712,6 +623,113 @@
                 :aria-label="t(`admin.security.privateFetchAllowList`)" />
             </w-item-section>
           </w-item>
+        </w-card>
+      </div>
+    </div>
+    <div v-else-if="state.tab === `rateLimits`" class="grid grid-cols-12 p-4 gap-4">
+      <div class="col-span-12">
+        <w-card class="bg-info text-white rounded" flat>
+          <w-card-section class="items-center" horizontal>
+            <w-card-section class="flex-none pr-0">
+              <w-icon name="la:info-circle" size="lg" />
+            </w-card-section>
+            <w-card-section class="text-caption">
+              {{ t('admin.security.rateLimitInfo') }}
+            </w-card-section>
+          </w-card-section>
+        </w-card>
+      </div>
+      <div
+        v-for="(column, columnIdx) of rateLimitColumns"
+        :key="columnIdx"
+        class="col-span-12 lg:col-span-6">
+        <w-card
+          v-for="(card, cardIdx) of column"
+          :key="card.key"
+          class="pb-2"
+          :class="{ 'mt-4': cardIdx > 0 }">
+          <w-card-header>{{ card.title }}</w-card-header>
+          <!--
+            First thing in the card, and in the same red as the Security card's warning: both say
+            something that decides whether the settings under them do what they look like they do.
+          -->
+          <w-item v-if="card.key === `auth`" class="pt-0">
+            <w-item-section>
+              <w-card class="bg-negative text-white rounded" flat>
+                <w-card-section class="items-center" horizontal>
+                  <w-card-section class="flex-none pr-0">
+                    <w-icon name="la:exclamation-triangle" size="lg" />
+                  </w-card-section>
+                  <w-card-section class="text-caption">
+                    <!-- -> With no proxy trusted behind one, every request carries the proxy's
+                         address, so one visitor going over the limit takes everybody with them -->
+                    <div v-if="state.config.proxyTrust.mode === `NONE`">
+                      {{ t('admin.security.rateLimitProxyWarn') }}
+                    </div>
+                    <div :class="{ 'mt-1': state.config.proxyTrust.mode === `NONE` }">
+                      {{ t('admin.security.rateLimitRecommended') }}
+                    </div>
+                  </w-card-section>
+                </w-card-section>
+              </w-card>
+            </w-item-section>
+          </w-item>
+          <template v-for="(limit, limitIdx) of card.limits" :key="limit.name">
+            <w-separator v-if="limitIdx > 0" class="my-2" inset />
+            <w-item tag="label">
+              <blueprint-icon :icon="limit.icon" />
+              <w-item-section>
+                <w-item-label>{{ limit.label }}</w-item-label>
+                <w-item-label caption>{{ limit.hint }}</w-item-label>
+              </w-item-section>
+              <w-item-section avatar>
+                <w-toggle
+                  v-model="state.config.rateLimits[limit.name].isEnabled"
+                  :aria-label="limit.label" />
+              </w-item-section>
+            </w-item>
+            <div
+              v-if="state.config.rateLimits[limit.name].isEnabled"
+              class="grid grid-cols-1 sm:grid-cols-3 gap-3 pl-[72px] pr-4 pb-2"
+              role="group"
+              :aria-label="limit.label">
+              <w-input
+                v-model.number="state.config.rateLimits[limit.name].max"
+                dense
+                :label="t(`admin.security.rateLimitMax`)" />
+              <w-input
+                v-model="state.config.rateLimits[limit.name].window"
+                dense
+                :label="t(`admin.security.rateLimitWindow`)"
+                :placeholder="t(`admin.security.durationPlaceholder`)" />
+              <w-input
+                v-model="state.config.rateLimits[limit.name].ban"
+                dense
+                :label="t(`admin.security.rateLimitBan`)"
+                :placeholder="t(`admin.security.durationPlaceholder`)" />
+            </div>
+          </template>
+        </w-card>
+        <!-- ----------------------- -->
+        <!-- LIMITS SET ON THE SCREEN OF WHAT THEY LIMIT -->
+        <!-- ----------------------- -->
+        <w-card v-if="columnIdx === 0" class="pb-2 mt-4">
+          <w-card-header>
+            {{ t('admin.security.rateLimitElsewhere') }}
+            <template #hint>{{ t('admin.security.rateLimitElsewhereHint') }}</template>
+          </w-card-header>
+          <w-list separator>
+            <w-item v-for="link of rateLimitLinks" :key="link.to" clickable :to="link.to">
+              <blueprint-icon :icon="link.icon" />
+              <w-item-section>
+                <w-item-label>{{ link.label }}</w-item-label>
+                <w-item-label caption>{{ link.hint }}</w-item-label>
+              </w-item-section>
+              <w-item-section side>
+                <w-icon name="la:angle-right" size="xs" />
+              </w-item-section>
+            </w-item>
+          </w-list>
         </w-card>
       </div>
     </div>
@@ -1039,10 +1057,20 @@ const state = reactive({
     proxyTrust: { mode: 'NONE', addresses: [], hops: 1 },
     trustForwardedHost: false,
     refuseUnknownHostnames: true,
-    authRateLimitEnabled: true,
-    authRateLimitMax: 10,
-    authRateLimitWindow: '5m',
-    authRateLimitBan: '15m',
+    // -> Every limit the screen shows, empty until the settings are loaded
+    rateLimits: Object.fromEntries(
+      [
+        'auth',
+        'tfaAccount',
+        'dataRoomPassword',
+        'dataRoomChange',
+        'dataRoomRewrite',
+        'pageRender',
+        'suggestion',
+        'assistantWrite',
+        'oauthRegistration'
+      ].map((name) => [name, { isEnabled: false, max: 1, window: '', ban: '' }])
+    ),
     uploadMaxFileSize: 0,
     uploadMaxFiles: 0,
     uploadScanSVG: false,
@@ -1054,7 +1082,7 @@ const state = reactive({
     webhookAllowPrivateNetworks: false,
     webhookAllowLoopback: false
   },
-  /** Which of the page's two views is shown: `general` or `csp`. Both are saved together. */
+  /** Which of the page's views is shown: `general`, `csp` or `rateLimits`. All are saved together. */
   tab: 'general',
   humanUploadMaxFileSize: '0',
   // -> A list in the API, one entry per line here
@@ -1126,6 +1154,82 @@ const proxyPreviewRows = computed(() => {
     { label: t('admin.security.proxyPreviewHostname'), value: seen.hostname, isResult: true }
   ]
 })
+
+/** One limit as a card shows it: its own switch, and the three numbers under it while it is on. */
+function rateLimitEntry(name, icon) {
+  return {
+    name,
+    icon,
+    label: t(`admin.security.rateLimits.${name}`),
+    hint: t(`admin.security.rateLimits.${name}Hint`)
+  }
+}
+
+/** The cards of the rate limits view, in the two columns they are laid out in. */
+const rateLimitColumns = computed(() => [
+  [
+    {
+      key: 'auth',
+      title: t('admin.security.rateLimitAuth'),
+      limits: [rateLimitEntry('auth', 'filtration'), rateLimitEntry('tfaAccount', 'pin-pad')]
+    },
+    {
+      key: 'pages',
+      title: t('admin.security.rateLimitPages'),
+      limits: [
+        rateLimitEntry('pageRender', 'synchronize'),
+        rateLimitEntry('suggestion', 'code-fork')
+      ]
+    }
+  ],
+  [
+    {
+      key: 'dataRooms',
+      title: t('admin.security.rateLimitDataRooms'),
+      limits: [
+        rateLimitEntry('dataRoomPassword', 'password'),
+        rateLimitEntry('dataRoomChange', 'folder'),
+        rateLimitEntry('dataRoomRewrite', 'rename')
+      ]
+    },
+    {
+      key: 'mcp',
+      title: t('admin.mcp.title'),
+      limits: [
+        rateLimitEntry('assistantWrite', 'typewriter-with-paper'),
+        rateLimitEntry('oauthRegistration', 'oauth2')
+      ]
+    }
+  ]
+])
+
+/** The limits that are set with the feature they belong to, and where. */
+const rateLimitLinks = computed(() => [
+  {
+    label: t('admin.mcp.title'),
+    hint: t('admin.security.rateLimitElsewhereMcp'),
+    icon: 'api',
+    to: '/_admin/mcp'
+  },
+  {
+    label: t('admin.scim.title'),
+    hint: t('admin.security.rateLimitElsewhereScim'),
+    icon: 'user-groups',
+    to: '/_admin/scim'
+  },
+  {
+    label: t('admin.comments.title'),
+    hint: t('admin.security.rateLimitElsewhereComments'),
+    icon: 'comments2',
+    to: `/_admin/${adminStore.currentSiteId}/comments`
+  },
+  {
+    label: t('admin.editors.title'),
+    hint: t('admin.security.rateLimitElsewhereFeedback'),
+    icon: 'light-on',
+    to: `/_admin/${adminStore.currentSiteId}/editors`
+  }
+])
 
 const framingModes = computed(() => [
   { value: 'NONE', text: t('admin.security.framingModeNone') },

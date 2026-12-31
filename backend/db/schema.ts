@@ -1242,7 +1242,7 @@ export const liveNotes = pgTable(
  *
  * Taken by the room as the note is written (`liveNotes.persist`), at most once per
  * `REVISION_INTERVAL` and once more when the last participant leaves, and only when the content
- * differs from the revision before it.
+ * differs from the revision before it. The oldest go once a note's take up `MAX_REVISION_BYTES`.
  */
 export const liveNoteRevisions = pgTable(
   'liveNoteRevisions',

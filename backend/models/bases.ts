@@ -71,9 +71,14 @@ type Executor = typeof WIKI.db | Parameters<Parameters<typeof WIKI.db.transactio
 /** Limits on what one base holds. A table is loaded whole into the browser, hence the first. */
 export const BASE_LIMITS = {
   recordsPerTable: 20000,
+  // -> As many again, so that deleting every record of a table can still be undone
+  deletedRecordsPerTable: 20000,
   fieldsPerTable: 200,
+  deletedFieldsPerTable: 200,
   tablesPerBase: 50,
+  deletedTablesPerBase: 50,
   viewsPerTable: 50,
+  deletedViewsPerTable: 50,
   opsPerBatch: 10000
 }
 
@@ -2224,7 +2229,10 @@ class Bases {
           name: table.row.name,
           color: table.row.color,
           position: table.row.position,
-          primaryFieldId: table.row.primaryFieldId
+          primaryFieldId: table.row.primaryFieldId,
+          // -> Added and deleted by one batch. Left out, it would be stored as live, past every limit
+          deletedAt: table.row.deletedAt ? sql`now()` : null,
+          deletedBy: table.row.deletedAt ? actorId : null
         })
       } else if (table.dirty) {
         await tx
@@ -2250,7 +2258,9 @@ class Bases {
             type: field.def.type,
             description: field.def.description ?? '',
             options: field.def.options,
-            position: field.def.position
+            position: field.def.position,
+            deletedAt: field.deletedAt ? sql`now()` : null,
+            deletedBy: field.deletedAt ? actorId : null
           })
         } else if (field.dirty) {
           await tx
@@ -2277,7 +2287,8 @@ class Bases {
             name: view.view.name,
             type: view.view.type,
             position: view.view.position,
-            config: view.view.config
+            config: view.view.config,
+            deletedAt: view.deletedAt ? sql`now()` : null
           })
         } else if (view.dirty) {
           await tx
@@ -2331,6 +2342,82 @@ class Bases {
         FROM (VALUES ${sql.join(rows, sql`, `)}) AS v(id, cells, position, touched, deleted)
         WHERE r.id = v.id
       `)
+    }
+
+    await this.trimTrash(state)
+  }
+
+  /**
+   * Drop what was deleted longest ago, past as many of each kind as the trash holds, wherever a batch
+   * deleted something. Adding and deleting over and over would otherwise grow a base without end, and a
+   * conversion loads a table whole.
+   */
+  private async trimTrash(state: CommitState): Promise<void> {
+    const tx = state.tx
+    const isDeleted = (entry: FieldState | ViewState) => entry.dirty && entry.deletedAt
+    const tables = [...state.tables.values()]
+
+    // -> First, since a table takes its records, fields and views with it
+    if (tables.some((table) => table.dirty && table.row.deletedAt)) {
+      await tx.execute(sql`
+        DELETE FROM "baseTables" WHERE id IN (
+          SELECT id FROM "baseTables"
+          WHERE "baseId" = ${state.base.id} AND "deletedAt" IS NOT NULL
+          ORDER BY "deletedAt" DESC, id
+          OFFSET ${BASE_LIMITS.deletedTablesPerBase}
+        )
+      `)
+    }
+
+    const deletedFrom = new Set(
+      [...state.records.values()]
+        .filter((record) => record.deleted && record.moved)
+        .map((record) => record.tableId)
+    )
+    for (const tableId of deletedFrom) {
+      await tx.execute(sql`
+        DELETE FROM "baseRecords" WHERE id IN (
+          SELECT id FROM "baseRecords"
+          WHERE "tableId" = ${tableId} AND "deletedAt" IS NOT NULL
+          ORDER BY "deletedAt" DESC, id
+          OFFSET ${BASE_LIMITS.deletedRecordsPerTable}
+        )
+      `)
+    }
+
+    for (const table of tables) {
+      if ([...(table.views?.values() ?? [])].some(isDeleted)) {
+        await tx.execute(sql`
+          DELETE FROM "baseViews" WHERE id IN (
+            SELECT id FROM "baseViews"
+            WHERE "tableId" = ${table.row.id} AND "deletedAt" IS NOT NULL
+            ORDER BY "deletedAt" DESC, id
+            OFFSET ${BASE_LIMITS.deletedViewsPerTable}
+          )
+        `)
+      }
+      if ([...(table.fields?.values() ?? [])].some(isDeleted)) {
+        const dropped = await tx.execute<{ id: string }>(sql`
+          DELETE FROM "baseFields" WHERE id IN (
+            SELECT id FROM "baseFields"
+            WHERE "tableId" = ${table.row.id} AND "deletedAt" IS NOT NULL
+            ORDER BY "deletedAt" DESC, id
+            OFFSET ${BASE_LIMITS.deletedFieldsPerTable}
+          )
+          RETURNING id
+        `)
+        if (dropped.rows.length > 0) {
+          // -> Its values stayed in the records so that it could be restored, which it no longer can
+          const ids = sql`ARRAY[${sql.join(
+            dropped.rows.map((row) => sql`${row.id}`),
+            sql`, `
+          )}]::text[]`
+          await tx.execute(sql`
+            UPDATE "baseRecords" SET "cells" = "cells" - ${ids}
+            WHERE "tableId" = ${table.row.id} AND "cells" ?| ${ids}
+          `)
+        }
+      }
     }
   }
 

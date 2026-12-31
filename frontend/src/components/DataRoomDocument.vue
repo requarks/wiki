@@ -20,8 +20,8 @@ import { useI18n } from 'vue-i18n'
 
 import {
   DATA_ROOM_FULL,
-  DATA_ROOM_TOO_LARGE,
   dataRoomSession,
+  DOCUMENT_TOO_LARGE,
   startCollabSession,
   stopCollabSession
 } from '@/composables/collab'
@@ -98,7 +98,7 @@ watch(
     if (status !== 'denied' || collabStore.closeCode === DATA_ROOM_FULL) {
       return
     }
-    if (collabStore.closeCode === DATA_ROOM_TOO_LARGE) {
+    if (collabStore.closeCode === DOCUMENT_TOO_LARGE) {
       notify({
         type: 'negative',
         message: t('dataRoom.document.tooLarge'),

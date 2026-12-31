@@ -84,6 +84,12 @@ const KEEP_PAGES = 2
 const MAX_CANVAS_PIXELS = 2 ** 25
 const MAX_CANVAS_DIM = 32767
 
+/**
+ * The most pages laid out. How many a document has is only what it says, and a file of a few hundred
+ * kilobytes can say any number: each is a handful of elements, made before anything is drawn.
+ */
+const MAX_PAGES = 5000
+
 /** Icons, as the path of a 24x24 MDI glyph. */
 const ICONS = {
   previous: 'M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z',
@@ -442,6 +448,7 @@ export class BlockPdfElement extends LitElement {
 
       // Internal Properties
       _error: { state: true },
+      _isCutShort: { state: true },
       _loading: { state: true },
       _progress: { state: true },
       _pageCount: { state: true },
@@ -460,6 +467,7 @@ export class BlockPdfElement extends LitElement {
     this.hideToolbar = false
 
     this._error = ''
+    this._isCutShort = false
     this._loading = false
     this._progress = 0
     this._pageCount = 0
@@ -625,7 +633,8 @@ export class BlockPdfElement extends LitElement {
         return
       }
       this._doc = doc
-      this._pageCount = doc.numPages
+      this._pageCount = Math.min(doc.numPages, MAX_PAGES)
+      this._isCutShort = doc.numPages > MAX_PAGES
       const first = await doc.getPage(1)
       this._baseSize = this._rawSize(first.getViewport({ scale: 1 }))
       this._loading = false
@@ -990,6 +999,7 @@ export class BlockPdfElement extends LitElement {
     this._loadingTask = null
     this._doc = null
     this._baseSize = null
+    this._isCutShort = false
     this._loading = false
     // -> So that opening the same address again is a reload rather than nothing at all
     this._loadedSrc = null
@@ -1145,6 +1155,16 @@ export class BlockPdfElement extends LitElement {
         ${this.hideToolbar ? null : this._renderToolbar()}
         <div class="scroller" style=${this._hasInnerScroll ? `height: ${this.height}px` : ''}>
           <div class="pages"></div>
+          ${
+            this._isCutShort && !this._loading
+              ? html`
+                  <div class="status">
+                    Only the first ${this._pageCount} pages are shown here. Open the document itself
+                    to read the rest.
+                  </div>
+                `
+              : null
+          }
           ${
             this._loading
               ? html`

@@ -3,6 +3,7 @@ paths:
   - "backend/helpers/requestTrust.ts"
   - "backend/helpers/network.ts"
   - "backend/helpers/rateLimit.ts"
+  - "backend/controllers/oauth.ts"
   - "backend/models/rateLimits.ts"
   - "backend/models/security.ts"
   - "backend/index.ts"
@@ -50,3 +51,24 @@ nothing answers at all. So:
 is its /64, since one subscriber has all 2^64 addresses of it, and an IPv4-mapped address is the IPv4
 one. Every limiter does this, the in-memory ones in `controllers/` included. The audit log and the
 allowed-address lists keep the full address.
+
+## Rate limits
+
+**Admin → Security → Rate Limiting** sets `security.rateLimits`: per limit `{ isEnabled, max, window,
+ban }`, durations as written (`5m`). `RATE_LIMITS` in `helpers/rateLimit.ts` is the list, `base.yml` the
+defaults, and **`consumeRateLimit(name, key)` the only way to count against one**: it reads the setting on
+every call, and lets everything through while that limit is off. A new limit is an entry in those two, a
+description in `api/schemas/security.ts`, and a row with its two strings in `AdminSecurity.vue`.
+
+- **Each switch turns off its own limit and nothing else.** Before `rateLimits`, turning authentication
+  attempts off took 2FA codes per account and data room link passwords with it; the `rate-limits`
+  migration keeps those off where they were.
+- **In an update, a limit left out stays as it is** and one that is sent is replaced whole, unlike `csp`,
+  `framing` and `proxyTrust`. The numbers are only checked while the limit is on.
+- **A limit that belongs to a feature with a screen of its own is set there**, and the tab links to it:
+  MCP calls, SCIM requests, a site's comment cooldown and feedback ideas.
+- **Guards no administrator has a reason to move stay constants**: what one socket may send
+  (`core/collab.ts`), CSP reports (`controllers/csp.ts`), requests to the icon API (`models/icons.ts`),
+  the 2FA codes one login may try (`maxTfaAttempts`).
+- `purgeStale` keeps a row for as long as its ban runs, and for the longest window in use, so neither
+  ends early because the client went quiet.

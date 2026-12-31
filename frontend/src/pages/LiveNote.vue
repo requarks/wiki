@@ -244,6 +244,7 @@ import { fileSave } from 'browser-fs-access'
 import { debounce } from 'es-toolkit/function'
 
 import {
+  DOCUMENT_TOO_LARGE,
   isCollabActive,
   noteSession,
   startCollabSession,
@@ -571,12 +572,20 @@ watch(
 /*
   The room refusing this reader for good -- the note deleted under them, live notes switched off, the
   session ended. Which one it was is the note's own route's answer, so the note is asked for again and
-  the screen says whatever it finds in place of an editor that has nothing left to write to.
+  the screen says whatever it finds in place of an editor that has nothing left to write to. Or the note
+  has grown too large, and is opened again as the server has it.
 */
 watch(
   () => collabStore.status,
   (status) => {
     if (status === 'denied' && state.status === 'ready' && !deleting && route.params.noteKey) {
+      if (collabStore.closeCode === DOCUMENT_TOO_LARGE) {
+        notify({
+          type: 'negative',
+          message: t('liveNote.tooLarge'),
+          caption: t('liveNote.tooLargeHint')
+        })
+      }
       load(route.params.noteKey)
     }
   }

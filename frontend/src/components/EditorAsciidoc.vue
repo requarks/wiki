@@ -351,6 +351,7 @@ import { useBlockCompletions } from '@/composables/blockCompletions'
 import {
   bindCollabEditor,
   isCollabActive,
+  pageRefusalMessage,
   pageSession,
   startCollabSession,
   stopCollabSession
@@ -1828,7 +1829,7 @@ onMounted(async () => {
           if (status === 'denied') {
             notify({
               type: 'warning',
-              message: t('editor.collab.notAllowed')
+              message: t(pageRefusalMessage(collabStore.closeCode))
             })
           }
           if (status === 'connecting') {

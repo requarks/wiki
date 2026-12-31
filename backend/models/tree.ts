@@ -192,6 +192,9 @@ const reTitle = /^[^<>"]+$/
 
 /** Ceiling on how many entries one listing returns, and how deep it may recurse. */
 const MAX_LIMIT = 1000
+
+/** The furthest into a listing a window may start: everything before it is read to be counted. */
+export const MAX_OFFSET = 100_000
 const MAX_DEPTH = 10
 
 /** Ceiling on how many entries one browse level returns. */
@@ -433,19 +436,27 @@ async function visibleWindow<R, T>(
   limit: number
 ): Promise<T[]> {
   const wanted = offset + limit
+  // -> What comes before the window is counted and let go of, not held on to
   const found: T[] = []
+  let passed = 0
   let read = 0
   let batch = Math.min(wanted, MAX_LIMIT)
   while (true) {
     const rows = await fetch(batch, read)
     for (const row of rows) {
-      found.push(...pick(row))
-      if (found.length >= wanted) {
-        return found.slice(offset)
+      for (const item of pick(row)) {
+        if (passed < offset) {
+          passed++
+        } else {
+          found.push(item)
+        }
+      }
+      if (found.length >= limit) {
+        return found
       }
     }
     if (rows.length < batch) {
-      return found.slice(offset)
+      return found
     }
     read += batch
     // -> Rows are being refused, so the next batch reads further ahead than what is still missing
@@ -541,6 +552,9 @@ class Tree {
   }): Promise<TreeItem[]> {
     if (offset < 0) {
       throw new CustomError('treeInvalidOffset', 'The offset cannot be negative.')
+    }
+    if (offset > MAX_OFFSET) {
+      throw new CustomError('treeInvalidOffset', `The offset cannot be more than ${MAX_OFFSET}.`)
     }
     if (limit < 1 || limit > MAX_LIMIT) {
       throw new CustomError('treeInvalidLimit', `The limit must be between 1 and ${MAX_LIMIT}.`)

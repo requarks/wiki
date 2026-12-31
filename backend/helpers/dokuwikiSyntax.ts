@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto'
+
 import { pathSegmentFromTitle } from './common.ts'
 import { slugifyHeading } from '../models/rendering.ts'
 
@@ -410,12 +412,25 @@ export function dokuwikiToHtml(
   }
 }
 
+/**
+ * How deep a block may sit inside others before what it holds is kept as text. Each level reads
+ * everything inside it again, so an unbounded depth is time without end and then the call stack.
+ */
+const MAX_NESTING = 20
+
 class Converter {
   readonly #ctx: DokuwikiContext
   readonly #losses: DokuwikiLosses
   readonly #ns: string
   /** Lifted-out HTML, by number. */
   readonly #slots: string[] = []
+  /**
+   * What slots are numbered from, unguessable: a body can hold the marking characters itself, and one
+   * that could name its own slots would have them written out inside each other over and over.
+   */
+  readonly #firstSlot = randomInt(2 ** 47)
+  /** How many blocks what is being read sits in. See {@link MAX_NESTING}. */
+  #nesting = 0
   /** Slots that hold a block (an index), which a paragraph of nothing else must not wrap. */
   readonly #blockSlots = new Set<number>()
   readonly #footnotes: string[] = []
@@ -432,7 +447,7 @@ class Converter {
 
   #slot(html: string, { block = false } = {}): string {
     this.#slots.push(html)
-    const n = this.#slots.length - 1
+    const n = this.#firstSlot + this.#slots.length - 1
     if (block) {
       this.#blockSlots.add(n)
     }
@@ -441,16 +456,19 @@ class Converter {
 
   #blockSlot(html: string): string {
     this.#slots.push(html)
-    return `\n\uE000${this.#slots.length - 1}\uE000\n`
+    return `\n\uE000${this.#firstSlot + this.#slots.length - 1}\uE000\n`
   }
 
-  /** Put every slot back, including the ones a slot was built around. */
+  /**
+   * Put every slot back, including the ones a slot was built around. It ends, since a slot holds only
+   * ones made before it, and none that the body named itself (`#firstSlot`).
+   */
   restore(html: string): string {
     let out = html
-    for (let depth = 0; depth < 8 && /[\uE000\uE001]/.test(out); depth++) {
+    while (/\uE000\d+\uE000|\uE001\d+\uE002/.test(out)) {
       out = out
-        .replace(INLINE_SLOT, (_, n) => this.#slots[Number(n)] ?? '')
-        .replace(/\uE000(\d+)\uE000/g, (_, n) => this.#slots[Number(n)] ?? '')
+        .replace(INLINE_SLOT, (_, n) => this.#slots[Number(n) - this.#firstSlot] ?? '')
+        .replace(/\uE000(\d+)\uE000/g, (_, n) => this.#slots[Number(n) - this.#firstSlot] ?? '')
     }
     return out
   }
@@ -508,8 +526,25 @@ class Converter {
   // Blocks
   // ----------------------------------------------------------------------------------------------
 
+  /** Read what sits inside a block, or keep it as the text it is where it is nested too deep. */
+  #nested(text: string, read: () => string): string {
+    if (this.#nesting >= MAX_NESTING) {
+      return escapeHtml(text)
+    }
+    this.#nesting++
+    try {
+      return read()
+    } finally {
+      this.#nesting--
+    }
+  }
+
   /** Convert block-level text: containers first, then line by line. */
   blocks(text: string, top = false): string {
+    return this.#nested(text, () => this.#readBlocks(text, top))
+  }
+
+  #readBlocks(text: string, top: boolean): string {
     const source = this.#containers(text).replace(
       /~~([A-Z_]+)(?::[^~\n]*)?~~/g,
       (_, name: string) => {
