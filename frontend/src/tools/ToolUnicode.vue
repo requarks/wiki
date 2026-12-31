@@ -175,7 +175,7 @@ const notation = computed(() => toCodePointNotation(state.input))
   padding: 0;
   list-style: none;
   font-size: 0.85rem;
-  color: $negative;
+  color: var(--color-negative);
 
   li {
     display: flex;
@@ -258,7 +258,7 @@ const notation = computed(() => toCodePointNotation(state.input))
 
   &.is-alarm {
     background-color: rgba(193, 0, 21, 0.12);
-    color: $negative;
+    color: var(--color-negative);
   }
 
   .body--dark & {

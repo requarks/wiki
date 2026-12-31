@@ -53,11 +53,13 @@ body::-webkit-scrollbar-thumb {
 .bg-header {
   background: #000;
   background: var(--q-header);
+  --w-surface-ink: var(--color-on-header);
 }
 .sidebar,
 .bg-sidebar {
   background: #1976d2;
   background: var(--q-sidebar);
+  --w-surface-ink: var(--color-on-sidebar);
 }
 
 .bg-dark-6 {
@@ -260,8 +262,7 @@ body::-webkit-scrollbar-thumb {
     box-shadow: 0 1px 0 0 theme.$dark-6;
   }
   // -> After the light rule, so that on a dark surface in light mode (see `tailwind.css`) it wins
-  @at-root .body--dark &,
-    .w-dark-surface & {
+  @at-root .body--dark &, .w-dark-surface & {
     border-bottom: 1px solid #000;
     box-shadow: 0 1px 0 0 color.adjust(theme.$dark-3, $lightness: 2%);
   }

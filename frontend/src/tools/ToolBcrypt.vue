@@ -177,7 +177,7 @@ async function runVerify() {
 
   &.is-mismatch {
     background-color: rgba(193, 0, 21, 0.1);
-    color: $negative;
+    color: var(--color-negative);
 
     @at-root .body--dark & {
       background-color: rgba(255, 82, 82, 0.18);

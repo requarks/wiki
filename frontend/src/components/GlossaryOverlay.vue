@@ -1924,7 +1924,7 @@ $glossary-hdr-wrap-max: 899.98px;
   &-field-error {
     margin-top: 0.25rem;
     font-size: 0.8rem;
-    color: $negative;
+    color: var(--color-negative);
   }
 
   &-doc-picker {

@@ -1,5 +1,5 @@
 <template>
-  <div class="site-header bg-header text-white">
+  <div class="site-header bg-header text-on-header">
     <div class="flex flex-nowrap">
       <!-- -> `min-w-0` so this half is the one that gives way when the bar is short of room: a flex item
               will not shrink below its content otherwise, and a long site title then pushed the search
@@ -39,7 +39,7 @@
           round
           dense
           :icon="searchRowIsOpen ? `la:times` : `la:search`"
-          color="white"
+          color="on-header"
           :aria-label="searchRowIsOpen ? t(`common.actions.close`) : t(`common.header.search`)"
           :aria-expanded="searchRowIsOpen"
           @click="toggleSearchRow" />
@@ -56,7 +56,7 @@
             round
             dense
             icon="la:plus-circle"
-            color="blue-4"
+            :color="iconColor(`blue-4`)"
             :aria-label="t(`common.header.create`)">
             <w-tooltip>{{ t('common.header.create') }}</w-tooltip>
             <new-menu offer-shared />
@@ -69,7 +69,7 @@
             round
             dense
             icon="mdi:museum-outline"
-            color="positive"
+            :color="iconColor(`browse`)"
             :aria-label="t(`common.header.library`)">
             <w-tooltip>{{ t('common.header.library') }}</w-tooltip>
             <header-library-menu />
@@ -81,7 +81,7 @@
             round
             dense
             icon="mdi:inbox-full"
-            color="amber"
+            :color="iconColor(`amber`)"
             to="/_inbox"
             :aria-label="inboxLabel">
             <!-- -> The unread count, which `boot/notifications.js` keeps current -->
@@ -100,7 +100,7 @@
             round
             dense
             icon="la:tools"
-            color="pink"
+            :color="iconColor(`pink`)"
             to="/_admin"
             :aria-label="t(`common.header.admin`)">
             <w-tooltip>{{ t('common.header.admin') }}</w-tooltip>
@@ -117,7 +117,7 @@
               round
               dense
               :icon="appearanceIcon"
-              color="white"
+              color="on-header"
               :aria-label="appearanceLabel"
               @click="cycleAppearance">
               <w-tooltip>{{ appearanceLabel }}</w-tooltip>
@@ -127,7 +127,7 @@
               flat
               rounded
               icon="la:sign-in-alt"
-              color="white"
+              color="on-header"
               :label="$t(`common.actions.login`)"
               :aria-label="$t(`common.actions.login`)"
               :to="loginLocationFrom(route.fullPath)"
@@ -164,6 +164,7 @@ import { confirmDiscardUnsaved } from '@/composables/editorBuffer'
 import { useMinWidth } from '@/composables/screen'
 import { loginLocationFrom } from '@/helpers/loginRedirect'
 import { splitLocalePath } from '@/helpers/pagePaths'
+import { hasColoredHeaderIcons } from '@/helpers/themeColors'
 
 import { useCommonStore } from '@/stores/common'
 import { useDataRoomAccessStore } from '@/stores/dataRoomAccess'
@@ -330,6 +331,11 @@ onBeforeUnmount(() => {
 
 // METHODS
 
+/** The color of one of the header's action icons: its own where the header has them, or the header's ink. */
+function iconColor(own) {
+  return hasColoredHeaderIcons(siteStore.theme) ? own : 'on-header'
+}
+
 /**
  * Out of the editor, on the way home. The navigation itself is the link's.
  *
@@ -385,19 +391,19 @@ function toggleSearchRow() {
 <style scoped lang="scss">
 /*
   A faint fill under Login, so its icon and label read as one pill rather than an icon followed by a
-  word -- the round icon buttons beside it have no label to hold together. White over the header, as
+  word -- the round icon buttons beside it have no label to hold together. The header's ink, as
   the label is, rather than the site's colours. Unlayered, so it beats the hover-tint utility `WBtn`
   emits, which is why the hover step is restated here.
 */
 .header-login-btn {
-  background-color: rgb(255 255 255 / 0.18);
+  background-color: color-mix(in srgb, var(--color-on-header) 18%, transparent);
   // -> Round on the icon's side only; also beats `rounded`'s utility for being unlayered
   border-radius: 28px 8px 8px 28px;
 }
 
 @media (hover: hover) {
   .header-login-btn:hover {
-    background-color: rgb(255 255 255 / 0.26);
+    background-color: color-mix(in srgb, var(--color-on-header) 26%, transparent);
   }
 }
 

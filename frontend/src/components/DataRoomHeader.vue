@@ -1,5 +1,5 @@
 <template>
-  <div class="site-header data-room-header bg-header text-white">
+  <div class="site-header data-room-header bg-header text-on-header">
     <w-toolbar class="flex-nowrap" style="height: 64px">
       <div class="data-room-header-side">
         <w-btn
@@ -9,7 +9,7 @@
           round
           dense
           icon="la:bars"
-          color="white"
+          color="on-header"
           :aria-label="t(`dataRoom.files`)"
           @click="emit(`toggleFiles`)" />
         <!-- -> A page load, as every way out of a room is: see `isDataRoomPath` -->
@@ -55,7 +55,7 @@
             class="data-room-header-btn ml-4"
             flat
             no-caps
-            color="white"
+            color="on-header"
             icon="la:user-plus"
             :padding="isAtLeast600 ? `sm md` : `sm`"
             :label="isAtLeast600 ? t(`dataRoom.share.action`) : null"
@@ -65,7 +65,7 @@
             class="data-room-header-btn ml-2"
             flat
             icon="la:cog"
-            color="white"
+            color="on-header"
             padding="sm"
             :aria-label="t(`dataRoom.menu.title`)">
             <w-tooltip>{{ t('dataRoom.menu.title') }}</w-tooltip>
@@ -222,7 +222,7 @@ function share() {
     margin-inline: 12px;
     padding: 4px 10px;
     border-radius: 6px;
-    background-color: rgb(255 255 255 / 0.16);
+    background-color: color-mix(in srgb, var(--color-on-header) 16%, transparent);
     font-size: 0.6875rem;
     font-weight: 600;
     letter-spacing: 0.08em;

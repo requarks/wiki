@@ -1585,8 +1585,9 @@ $bar-gradient-dark: linear-gradient(to bottom, $bar-gradient-top-dark, $bar-bg-d
   stylesheet Vite happened to inject last.
 */
 .layout-tags .w-footer .site-footer {
-  background-color: var(--color-dark-4);
-  color: rgb(255 255 255 / 0.4);
+  background-color: var(--q-footer, var(--color-dark-4));
+  /* -> A text colour picked without a background was picked for the light footer, so not on this one */
+  color: var(--q-on-footer, rgb(255 255 255 / 0.4));
 }
 
 body.body--dark {

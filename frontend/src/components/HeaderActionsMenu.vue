@@ -13,7 +13,7 @@
         Every row's icon takes its colour as a literal `text-*` class rather than through `WIcon`'s
         `color` prop, which builds `text-${color}` at runtime: Tailwind generates a utility only for a
         class name it can find as literal text in the source, so a constructed one resolves to nothing
-        and the icon falls back to the menu's own ink. `color="positive"` happens to work because that
+        and the icon falls back to the menu's own ink. `color="negative"` happens to work because that
         string is written literally elsewhere in the app; `color="amber"` and `color="blue-4"` are not,
         and rendered black. The colours themselves match the buttons these rows stand in for.
       -->
@@ -62,7 +62,7 @@
                 too, and this opens the same one. Everybody's, since only its File Manager row is gated -->
         <w-item clickable>
           <w-item-section avatar>
-            <w-icon name="mdi:museum-outline" class="text-positive" />
+            <w-icon name="mdi:museum-outline" class="text-browse" />
           </w-item-section>
           <w-item-section>{{ t('common.header.library') }}</w-item-section>
           <w-item-section side>
@@ -213,6 +213,6 @@ function logout() {
 // -> Where the button gets its colour, so it carries no `color` prop: `WBtn` emits an inline `color`,
 //    which would outrank this rule. Matches `.account-avbtn`, the button it stands in for.
 .header-actions-btn {
-  color: rgba(255, 255, 255, 0.75);
+  color: color-mix(in srgb, var(--w-surface-ink, #fff) 75%, transparent);
 }
 </style>

@@ -512,7 +512,7 @@ watch(
   }
 
   .is-error {
-    color: $negative;
+    color: var(--color-negative);
   }
 
   .is-warning > .w-icon {
@@ -527,7 +527,7 @@ watch(
 .tool-dns-ok {
   display: flex;
   align-items: center;
-  color: $positive;
+  color: var(--color-positive);
 }
 
 .tool-dns-table-wrap {

@@ -477,6 +477,6 @@ onMounted(() => {
 
 .tool-error {
   font-size: 0.85rem;
-  color: $negative;
+  color: var(--color-negative);
 }
 </style>

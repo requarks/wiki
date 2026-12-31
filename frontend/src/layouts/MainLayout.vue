@@ -29,7 +29,7 @@
           class="py-4"
           flat
           icon="la:globe"
-          color="white"
+          color="on-sidebar"
           aria-label="Switch Locale">
           <locale-selector-menu anchor="top right" self="top left" />
           <w-tooltip anchor="center right" self="center left">Switch Locale</w-tooltip>
@@ -39,7 +39,7 @@
           class="py-4"
           flat
           icon="la:sitemap"
-          color="white"
+          color="on-sidebar"
           :aria-label="t(`common.sidebar.browse`)">
           <nav-browse-menu anchor="top right" self="top left" />
           <w-tooltip anchor="center right" self="center left">
@@ -52,7 +52,7 @@
           class="py-1"
           flat
           icon="la:dharmachakra"
-          color="white"
+          color="on-sidebar"
           aria-label="Edit Nav"
           size="sm">
           <w-menu ref="navEditMenuMini" anchor="top right" self="bottom left">
@@ -96,7 +96,7 @@
         </div>
         <nav-sidebar />
         <!-- -> Edit Nav is the whole bar now, so it is also what decides whether there is one -->
-        <w-bar v-if="showEditNav" class="sidebar-footerbtns text-white" dense flush>
+        <w-bar v-if="showEditNav" class="sidebar-footerbtns text-on-sidebar" dense flush>
           <w-btn class="flex-1" icon="la:dharmachakra" label="Edit Nav" flat>
             <w-menu ref="navEditMenu" anchor="top left" self="bottom left" :offset="[0, 10]">
               <nav-edit-menu
@@ -171,6 +171,7 @@
           class="corner-btn corner-btn--right"
           icon="la:arrow-up"
           :color="scrollerAnchorX ? `sidebar-light` : `primary`"
+          :text-color="scrollerAnchorX ? `on-sidebar` : `white`"
           round
           size="md"
           :unelevated="Boolean(scrollerAnchorX)" />
@@ -461,14 +462,14 @@ function openSidebar() {
   // -> Where the two buttons above get their colour, so neither carries a `color` prop: `WBtn` emits
   //    an inline `color`, which would outrank this rule
   .w-btn {
-    color: rgba(255, 255, 255, 0.8);
+    color: color-mix(in srgb, var(--color-on-sidebar) 80%, transparent);
   }
 
   /*
     The rule between the two buttons is the same dark-then-light hairline pair as the bar's bottom
     edge, drawn as ONE separator two lines wide so the hairline transform thins both halves alike.
-    Colours are pinned rather than left to `--w-hairline-color`, which flips to white in dark mode,
-    and the sidebar is dark in both.
+    Colours are pinned rather than left to `--w-hairline-color`, which is one colour: an engraved
+    line is dark and light side by side, and reads on a sidebar of any colour.
   */
   .sidebar-actions-sep {
     width: 2px;
@@ -486,11 +487,12 @@ function openSidebar() {
 /*
   No background of its own, and nothing sticky: the drawer is the height of the shell and the nav list
   above scrolls inside itself, so this bar sits at the bottom of the window by being last in the
-  column. WBar's own translucent tint is what colours it -- the `background-color` that used to be
-  declared here never applied, its scoped rule outranking a single class.
+  column. WBar's translucent tint is restated in the sidebar's own shade, which is a softer one under
+  dark ink. Two classes, since WBar's scoped rule outranks a single one.
 */
-.sidebar-footerbtns {
+.sidebar-footerbtns.w-bar {
   flex-shrink: 0;
+  background: color-mix(in srgb, var(--q-sidebar-shade) 20%, transparent);
 }
 
 body.body--dark {

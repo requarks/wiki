@@ -76,7 +76,8 @@ const classes = computed(() => [
   `dark:` half keys off the app theme, so in light mode a caption stayed the black one.
 */
 .w-list--dark {
-  color: #fff;
+  /* -> White, but on a surface whose ink is the site's to choose: see `--w-surface-ink` in `_base.scss` */
+  color: var(--w-surface-ink, #fff);
 }
 
 .w-list--dark :deep(.w-item-label--caption),
@@ -88,7 +89,7 @@ const classes = computed(() => [
   full contrast there and keeps it here.
 */
 .w-list--dark :deep(.w-item-section--side:not(.w-item-section--avatar)) {
-  color: rgb(255 255 255 / 0.7);
+  color: color-mix(in srgb, var(--w-surface-ink, #fff) 70%, transparent);
 }
 
 /*
@@ -100,12 +101,12 @@ const classes = computed(() => [
 */
 @media (hover: hover) {
   .w-list--dark :deep(> .w-item--clickable:not(:has(:disabled)):hover) {
-    background-color: rgb(255 255 255 / 0.14);
+    background-color: color-mix(in srgb, var(--w-surface-ink, #fff) 14%, transparent);
   }
 }
 
 .w-list--dark :deep(> .w-item--clickable:not(:has(:disabled)):active) {
-  background-color: rgb(255 255 255 / 0.22);
+  background-color: color-mix(in srgb, var(--w-surface-ink, #fff) 22%, transparent);
 }
 
 /*

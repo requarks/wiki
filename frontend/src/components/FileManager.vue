@@ -4094,7 +4094,7 @@ $fileman-bottom-row-height: 45px;
 
     > div {
       height: 12px;
-      background-color: $positive;
+      background-color: var(--color-positive);
       border-radius: 3px 0 0 3px;
       background-image: linear-gradient(
         -45deg,
@@ -4109,7 +4109,7 @@ $fileman-bottom-row-height: 45px;
       background-size: 50px 50px;
       background-position: 0 0;
       animation: fileman-progress 2s linear infinite;
-      box-shadow: 0 0 5px 0 $positive;
+      box-shadow: 0 0 5px 0 var(--color-positive);
       font-size: 9px;
       letter-spacing: 2px;
       font-weight: 700;

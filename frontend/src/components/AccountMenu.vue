@@ -88,6 +88,7 @@ const {
 // -> Where the button gets its colour, so it carries no `color` prop: `WBtn` emits an inline
 //    `color`, which would outrank this rule
 .account-avbtn {
-  color: rgba(255, 255, 255, 0.6);
+  /* -> The surface's ink rather than the site header's: the admin header, always black, has one too */
+  color: color-mix(in srgb, var(--w-surface-ink, #fff) 60%, transparent);
 }
 </style>

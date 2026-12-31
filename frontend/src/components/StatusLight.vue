@@ -37,10 +37,10 @@ const cssClasses = computed(() => {
   background-image: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.4));
 
   &.negative {
-    color: $negative;
+    color: var(--color-negative);
   }
   &.positive {
-    color: $positive;
+    color: var(--color-positive);
   }
   &.warning {
     color: $warning;

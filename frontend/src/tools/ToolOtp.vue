@@ -515,7 +515,7 @@ onBeforeUnmount(stopClock)
 
 .tool-otp-match {
   font-size: 0.85rem;
-  color: $positive;
+  color: var(--color-positive);
 }
 
 .tool-otp-caution {

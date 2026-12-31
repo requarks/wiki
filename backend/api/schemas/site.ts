@@ -566,7 +566,13 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
           },
           codeBlocksTheme: {
             type: 'string',
-            description: 'Name of a highlight.js stylesheet, e.g. `github-dark`.',
+            description:
+              'Name of a highlight.js stylesheet, e.g. `github-dark`. Used in the light theme and on paper.',
+            maxLength: 255
+          },
+          codeBlocksThemeDark: {
+            type: 'string',
+            description: 'The same as `codeBlocksTheme`, in the dark theme.',
             maxLength: 255
           },
           colorPrimary: {
@@ -585,9 +591,101 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
             type: 'string',
             format: 'hexcolor'
           },
+          colorHeaderText: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'Color of the text and icons on the header. Null picks black or white, whichever contrasts better with `colorHeader`.'
+          },
           colorSidebar: {
             type: 'string',
             format: 'hexcolor'
+          },
+          colorSidebarText: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'Color of the text and icons on the sidebar. Null picks black or white, whichever contrasts better with `colorSidebar`.'
+          },
+          colorLink: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'Color of the links in page content, in the light theme. Null is automatic: `colorPrimary`.'
+          },
+          colorLinkDark: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'The same as `colorLink`, in the dark theme, where `colorPrimary` is lightened.'
+          },
+          colorHeading: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'Color of the headings in page content, in the light theme. Null is automatic: `colorPrimary` for a top-level heading and the color of the text for the others.'
+          },
+          colorHeadingDark: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'The same as `colorHeading`, in the dark theme, where `colorPrimary` is lightened.'
+          },
+          colorTableHeader: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'The background of the header row of tables in page content, in the light theme. Null is automatic: a near-black.'
+          },
+          colorTableHeaderDark: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description: 'The same as `colorTableHeader`, in the dark theme.'
+          },
+          colorPageHeader: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'The background of the page header and the breadcrumbs, in the light theme. Null is automatic: a near-white in the light theme, a near-black in the dark.'
+          },
+          colorPageHeaderDark: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description: 'The same as `colorPageHeader`, in the dark theme.'
+          },
+          colorFooter: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'The background of the footer, in the light theme. Null is automatic: a light grey in the light theme, a near-black in the dark.'
+          },
+          colorFooterDark: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description: 'The same as `colorFooter`, in the dark theme.'
+          },
+          colorFooterText: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'Color of the text in the footer, in the light theme. Null is automatic: a grey, or black or white on a footer color that was picked.'
+          },
+          colorFooterTextDark: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description: 'The same as `colorFooterText`, in the dark theme.'
+          },
+          colorPositive: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'Color of what succeeded, and of actions that save or confirm. Null is automatic: green.'
+          },
+          colorNegative: {
+            type: ['string', 'null'],
+            format: 'hexcolor',
+            description:
+              'Color of errors, and of actions that delete or discard. Null is automatic: red.'
           },
           injectCSS: {
             type: 'string'

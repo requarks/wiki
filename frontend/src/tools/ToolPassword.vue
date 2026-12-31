@@ -461,7 +461,7 @@ onMounted(generate)
   /* -> The same colour lit at each score in light and dark mode alike: all three read on both grounds */
   &[data-score='0'] > .is-lit,
   &[data-score='1'] > .is-lit {
-    background-color: $negative;
+    background-color: var(--color-negative);
   }
 
   &[data-score='2'] > .is-lit {
@@ -470,7 +470,7 @@ onMounted(generate)
 
   &[data-score='3'] > .is-lit,
   &[data-score='4'] > .is-lit {
-    background-color: $positive;
+    background-color: var(--color-positive);
   }
 }
 

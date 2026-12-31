@@ -482,7 +482,7 @@ async function toggleWatch() {
     white-space: nowrap;
 
     &.is-live .base-page-header-dot {
-      background-color: $positive;
+      background-color: var(--color-positive);
     }
     /* -> `page-base-pulse` is declared with the base itself, in `PageBase.vue` */
     &.is-saving .base-page-header-dot {
@@ -493,7 +493,7 @@ async function toggleWatch() {
       background-color: #fb8c00;
     }
     &.is-offline .base-page-header-dot {
-      background-color: $negative;
+      background-color: var(--color-negative);
     }
   }
   &-dot {

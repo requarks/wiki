@@ -191,7 +191,7 @@ function userActive(id) {
 }
 
 .record-cell-check {
-  color: $positive;
+  color: var(--color-positive);
 }
 
 .record-text {

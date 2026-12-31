@@ -22,6 +22,14 @@ import { useI18n } from 'vue-i18n'
 
 import { loadCodeBlocksTheme } from '@/helpers/codeBlocksTheme'
 import { setCssVar } from '@/helpers/cssVars'
+import {
+  chromeColors,
+  PAGE_BACKGROUND,
+  sidebarNotch,
+  sidebarShades,
+  STATUS_COLORS,
+  tableHeaderShades
+} from '@/helpers/themeColors'
 import { destinationOf, loginLocation, redirectTargetOr } from '@/helpers/loginRedirect'
 import {
   isDataRoomPath,
@@ -132,6 +140,9 @@ watch(
     dark.set(wantsDark())
   }
 )
+
+// -> The page chrome is colored for the theme on screen alone, which can change without the rest
+watch(() => dark.isActive, applyChromeColors)
 
 watch(
   () => userStore.cvd,
@@ -258,14 +269,75 @@ async function applyTheme() {
   setCssVar('accent', userStore.getAccessibleColor('accent', brand.accent))
   setCssVar('header', userStore.getAccessibleColor('header', siteStore.theme.colorHeader))
   setCssVar('sidebar', userStore.getAccessibleColor('sidebar', siteStore.theme.colorSidebar))
-  setCssVar('positive', userStore.getAccessibleColor('positive', '#02C39A'))
-  setCssVar('negative', userStore.getAccessibleColor('negative', '#f03a47'))
+  setCssVar('on-header', siteStore.headerInk)
+  setCssVar('on-sidebar', siteStore.sidebarInk)
+  const { shade, lift } = sidebarShades(siteStore.theme, 'var(--q-sidebar)')
+  setCssVar('sidebar-shade', shade)
+  setCssVar('sidebar-lift', lift)
+  setCssVar('sidebar-notch', sidebarNotch(siteStore.theme, PAGE_BACKGROUND.light))
+  setCssVar('sidebar-notch-dark', sidebarNotch(siteStore.theme, PAGE_BACKGROUND.dark))
+  applyContentColors()
+  applyChromeColors()
+  // -> The site's own only for a reader with no color vision setting: these two are told apart by color,
+  //    and a pair somebody else picked may not be one this reader can
+  const hasOwnStatus = userStore.cvd === 'none' && !isAdminArea()
+  for (const [name, own] of [
+    ['positive', siteStore.theme.colorPositive],
+    ['negative', siteStore.theme.colorNegative]
+  ]) {
+    setCssVar(
+      name,
+      userStore.getAccessibleColor(name, (hasOwnStatus && own) || STATUS_COLORS[name])
+    )
+  }
 
   // -> Highlight.js Theme
   await applyCodeBlocksTheme()
 
   // -> CSS Override. Last, so that it is the last stylesheet in the document
   applyCssOverride()
+}
+
+/**
+ * The colors picked for page content, each with a value for the light theme and one for the dark. One
+ * left on automatic is unset, and `css/_page-contents.scss` falls back to its own.
+ */
+function applyContentColors() {
+  const { theme } = siteStore
+  // -> A link is told from the text by its color, so a reader's color vision setting comes first: left
+  //    unset, it follows the primary color that setting has already replaced
+  const hasOwnLinks = userStore.cvd === 'none'
+  setCssVar('link', hasOwnLinks ? theme.colorLink : null)
+  setCssVar('link-dark', hasOwnLinks ? theme.colorLinkDark : null)
+  setCssVar('heading', theme.colorHeading)
+  setCssVar('heading-dark', theme.colorHeadingDark)
+  for (const [name, color] of [
+    ['table-header', theme.colorTableHeader],
+    ['table-header-dark', theme.colorTableHeaderDark]
+  ]) {
+    const shades = color ? tableHeaderShades(color) : null
+    setCssVar(name, color)
+    setCssVar(`${name}-ink`, shades?.ink)
+    setCssVar(`${name}-grade`, shades?.grade)
+  }
+}
+
+/**
+ * The colors picked for the page header, the breadcrumbs and the footer, for the theme on screen. The
+ * admin area has the footer too, and keeps the wiki's own.
+ *
+ * The page header's is a class as well as a color, since everything written on it changes with it: the
+ * rules are under `.body--own-page-header` in `css/_page-chrome.scss`.
+ */
+function applyChromeColors() {
+  const chrome = chromeColors(isAdminArea() ? {} : siteStore.theme, dark.isActive)
+  document.body.classList.toggle('body--own-page-header', chrome.pageHeader !== null)
+  setCssVar('page-header', chrome.pageHeader)
+  setCssVar('page-header-ink', chrome.pageHeaderInk)
+  setCssVar('footer', chrome.footer)
+  setCssVar('footer-ink', chrome.footerInk)
+  // -> For a footer drawn on a ground of its own, which takes the ink only along with the background
+  setCssVar('on-footer', chrome.footer && chrome.footerInk)
 }
 
 /**
@@ -305,34 +377,57 @@ function applyCssOverride() {
 }
 
 /**
- * Paint code blocks in the theme chosen under Admin → Theme.
+ * Paint code blocks in the themes chosen under Admin → Theme, one for light mode and one for dark.
  *
  * The stylesheet is wrapped in `.page-contents { ... }` and applied through CSS nesting, for two
  * reasons: a highlight.js theme is written as bare `.hljs*` rules that would otherwise reach every
  * code sample in the interface, and nesting lifts its selectors to the same weight as the fallback
  * palette in `_page-contents.scss` -- so this one wins on being applied later, which is exactly the
- * relationship wanted. With no theme chosen, nothing is injected and that fallback is what shows.
+ * relationship wanted. With no theme chosen, that fallback is what shows.
+ *
+ * Both are applied at once, so that switching modes has nothing to fetch. The mode is asked in a
+ * `:where()`, which weighs nothing and leaves the weight as above. Paper takes the light one regardless
+ * of the mode on screen, as the rest of a printed page does (`css/_print.scss`).
  */
 async function applyCodeBlocksTheme() {
-  document.querySelector('#hljs-theme')?.remove()
-
   // -> A colour-vision-deficient palette cannot be honoured per theme, so it takes a neutral one
-  const desiredHljsTheme = userStore.cvd !== 'none' ? 'github' : siteStore.theme.codeBlocksTheme
-  if (!desiredHljsTheme) {
-    return
-  }
+  const [lightCss, darkCss] = await Promise.all(
+    userStore.cvd !== 'none'
+      ? [codeBlocksCss('github'), codeBlocksCss('github')]
+      : [
+          codeBlocksCss(siteStore.theme.codeBlocksTheme),
+          codeBlocksCss(siteStore.theme.codeBlocksThemeDark)
+        ]
+  )
 
-  const css = await loadCodeBlocksTheme(desiredHljsTheme)
-  if (css === null) {
-    // -> A name the admin area offers that highlight.js does not ship; the fallback palette stands in
-    console.warn(`Unknown code blocks theme: ${desiredHljsTheme}`)
-    return
-  }
-
+  // -> A preview of a theme under Admin → Theme is painted in that theme alone
+  const contents = '.page-contents:where(:not([data-code-preview]))'
   const styleEl = document.createElement('style')
   styleEl.id = 'hljs-theme'
-  styleEl.textContent = `.page-contents {\n${css}\n}`
+  styleEl.textContent = `
+@media screen {
+:where(.body--light) ${contents} {\n${lightCss}\n}
+:where(.body--dark) ${contents} {\n${darkCss}\n}
+}
+@media print {
+${contents} {\n${lightCss}\n}
+}`
+  // -> Only now, so that a page being read keeps its colors while the new ones are fetched
+  document.querySelector('#hljs-theme')?.remove()
   document.head.appendChild(styleEl)
+}
+
+/** The stylesheet of a code blocks theme, empty for none: the fallback palette then stands in. */
+async function codeBlocksCss(name) {
+  if (!name) {
+    return ''
+  }
+  const css = await loadCodeBlocksTheme(name)
+  if (css === null) {
+    // -> A name the admin area offers that highlight.js does not ship
+    console.warn(`Unknown code blocks theme: ${name}`)
+  }
+  return css ?? ''
 }
 
 // INIT SITE STORE

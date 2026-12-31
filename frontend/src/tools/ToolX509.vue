@@ -333,7 +333,7 @@ watch(
 
   &.is-bad {
     background-color: rgba(193, 0, 21, 0.1);
-    color: $negative;
+    color: var(--color-negative);
 
     .body--dark & {
       background-color: rgba(255, 82, 82, 0.18);

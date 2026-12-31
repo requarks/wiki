@@ -43,14 +43,25 @@
       </div>
     </div>
     <w-separator inset />
-    <div class="grid grid-cols-12 p-4 gap-4">
+    <div class="px-4 pt-4">
+      <w-tabs v-model="state.tab" no-caps inline-label :aria-label="t('admin.theme.title')">
+        <w-tab name="appearance" icon="la:palette" :label="t('admin.theme.appearance')" />
+        <w-tab name="layout" icon="la:columns" :label="t('admin.theme.layout')" />
+        <w-tab name="codeBlocks" icon="la:file-code" :label="t('admin.theme.codeBlocks')" />
+        <w-tab name="codeInjection" icon="la:code" :label="t('admin.theme.codeInjection')" />
+      </w-tabs>
+    </div>
+    <div v-if="state.tab === `appearance`" class="grid grid-cols-12 p-4 gap-4">
       <div class="col-span-12 lg:col-span-6">
         <!-- ----------------------- -->
-        <!-- Theme Options -->
+        <!-- Colors, a card per group -->
         <!-- ----------------------- -->
-        <w-card class="pb-2">
+        <w-card v-for="card of colorCards" :key="card.name" class="mb-4 pb-2">
           <w-card-header>
-            {{ t('admin.theme.appearance') }}
+            {{ t(`admin.theme.${card.name}Colors`) }}
+            <template v-if="card.hasHint" #hint>{{
+              t(`admin.theme.${card.name}ColorsHint`)
+            }}</template>
             <template #action>
               <w-btn
                 class="acrylic-btn"
@@ -59,147 +70,66 @@
                 flat
                 size="sm"
                 color="pink"
-                @click="resetColors" />
+                @click="resetColors(card)" />
             </template>
           </w-card-header>
-          <w-item tag="label">
-            <blueprint-icon icon="light-on" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.theme.darkMode`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.theme.darkModeHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle v-model="state.config.dark" :aria-label="t(`admin.theme.darkMode`)" />
-            </w-item-section>
-          </w-item>
-          <template v-for="cl of colorKeys" :key="cl">
+          <template v-if="card.name === `main`">
+            <w-item tag="label">
+              <blueprint-icon icon="light-on" />
+              <w-item-section>
+                <w-item-label>{{ t(`admin.theme.darkMode`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.theme.darkModeHint`) }}</w-item-label>
+              </w-item-section>
+              <w-item-section avatar>
+                <w-toggle v-model="state.config.dark" :aria-label="t(`admin.theme.darkMode`)" />
+              </w-item-section>
+            </w-item>
             <w-separator class="my-2" inset />
+          </template>
+          <template v-for="(field, idx) of card.fields" :key="field.name">
+            <w-separator v-if="idx > 0" class="my-2" inset />
             <w-item>
               <blueprint-icon icon="fill-color" />
               <w-item-section>
-                <w-item-label>{{ t(`admin.theme.` + cl + `Color`) }}</w-item-label>
-                <w-item-label caption>{{ t(`admin.theme.` + cl + `ColorHint`) }}</w-item-label>
+                <w-item-label>{{ t(`admin.theme.${field.name}Color`) }}</w-item-label>
+                <w-item-label caption>{{ t(`admin.theme.${field.name}ColorHint`) }}</w-item-label>
+                <w-item-label
+                  v-for="warning of contrastWarnings(field)"
+                  :key="warning"
+                  class="text-negative"
+                  caption
+                  role="status"
+                  >{{ warning }}</w-item-label
+                >
               </w-item-section>
-              <w-item-section side>
-                <div class="text-caption text-grey-6">
-                  {{ state.config[`color` + startCase(cl)] }}
+              <w-item-section class="flex-none">
+                <div class="flex flex-col gap-2">
+                  <theme-color-field
+                    v-for="swatch of field.swatches"
+                    :key="swatch.key"
+                    v-model="state.config[swatch.key]"
+                    :auto="swatch.auto?.(state.config)"
+                    :label="swatchLabel(field, swatch)"
+                    :caption="swatch.mode ? t(`admin.theme.${swatch.mode}Swatch`) : null" />
                 </div>
-              </w-item-section>
-              <w-item-section side>
-                <w-btn
-                  class="mr-2"
-                  :key="`btnpick-` + cl"
-                  glossy
-                  padding="xs md"
-                  no-caps
-                  size="sm"
-                  :style="`background-color: ` + state.config[`color` + startCase(cl)] + `;`"
-                  text-color="white">
-                  <w-icon class="mr-2" name="la:fill" size="xs" />
-                  <span>{{ t('admin.theme.pickColor') }}</span>
-                  <w-menu
-                    ><w-color-picker v-model="state.config[`color` + startCase(cl)]"
-                  /></w-menu>
-                </w-btn>
               </w-item-section>
             </w-item>
           </template>
-          <w-card-section>
-            <w-banner :class="dark.isActive ? `bg-teal-9 text-white` : `bg-teal-1 text-teal-9`">{{
-              t('admin.theme.colorsHint')
-            }}</w-banner>
-          </w-card-section>
         </w-card>
-        <!-- ----------------------- -->
-        <!-- Code Blocks -->
-        <!-- ----------------------- -->
-        <w-card class="pb-2 mt-4">
-          <w-card-header>
-            {{ t('admin.theme.codeBlocks') }}
-            <template #action>
-              <w-btn
-                class="acrylic-btn"
-                icon="la:redo-alt"
-                :label="t(`admin.theme.resetDefaults`)"
-                flat
-                size="sm"
-                color="pink"
-                @click="resetCodeBlocks" />
-            </template>
-          </w-card-header>
-          <w-item>
-            <blueprint-icon icon="code" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.theme.codeBlocksAppearance`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.theme.codeBlocksAppearanceHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section>
-              <w-select
-                v-model="state.config.codeBlocksTheme"
-                :options="codeThemes"
-                emit-value
-                map-options
-                dense
-                options-dense
-                :aria-label="t(`admin.theme.codeBlocksAppearance`)" />
-            </w-item-section>
-          </w-item>
-          <!--
-            The markup a titled, numbered fence renders to (`codeBlock` in `renderers/shared.js`), inside
-            a `.page-contents` of its own so the article's code block styles apply as they would on a
-            page. The selected theme is injected scoped to this element; see `applyCodeBlocksPreview`.
-          -->
-          <w-card-section>
-            <div
-              class="page-contents admin-theme-code-preview"
-              role="figure"
-              :aria-label="t(`admin.theme.codeBlocksPreview`)">
-              <div class="codeblock-titled hljs !m-0">
-                <div class="codeblock-title">{{ CODE_PREVIEW_TITLE }}</div>
-                <pre class="codeblock hljs line-numbers !m-0"><code
-                  class="language-javascript"
-                  v-html="codePreviewHtml" /></pre>
-              </div>
-            </div>
-          </w-card-section>
-        </w-card>
-        <!-- ----------------------- -->
-        <!-- Animations -->
-        <!-- ----------------------- -->
-        <w-card class="mt-4 pb-2">
-          <w-card-header>{{ t('admin.theme.animations') }}</w-card-header>
-          <w-item tag="label">
-            <blueprint-icon icon="navigation-toolbar-top" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.theme.showPageProgress`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.theme.showPageProgressHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle
-                v-model="state.config.showPageProgress"
-                :aria-label="t(`admin.theme.showPageProgress`)" />
-            </w-item-section>
-          </w-item>
-          <w-separator class="my-2" inset />
-          <w-item tag="label">
-            <blueprint-icon icon="swipe-right" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.theme.pageTransitions`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.theme.pageTransitionsHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle
-                v-model="state.config.pageTransitions"
-                :aria-label="t(`admin.theme.pageTransitions`)" />
-            </w-item-section>
-          </w-item>
-        </w-card>
+        <w-banner :class="dark.isActive ? `bg-teal-9 text-white` : `bg-teal-1 text-teal-9`">{{
+          t('admin.theme.colorsHint')
+        }}</w-banner>
       </div>
-      <div class="col-span-12 lg:col-span-6">
+      <!-- -> Kept on screen beside the cards, which are far taller: it is what a color is judged by -->
+      <div class="col-span-12 lg:sticky lg:top-4 lg:col-span-6 lg:self-start">
+        <!-- ----------------------- -->
+        <!-- Preview -->
+        <!-- ----------------------- -->
+        <theme-preview :theme="state.config" />
         <!-- ----------------------- -->
         <!-- Fonts -->
         <!-- ----------------------- -->
-        <w-card class="pb-2" v-if="flagStore.experimental">
+        <w-card class="mt-4 pb-2" v-if="flagStore.experimental">
           <w-card-header>
             {{ t('admin.theme.fonts') }}
             <template #action>
@@ -246,10 +176,14 @@
             </w-item-section>
           </w-item>
         </w-card>
+      </div>
+    </div>
+    <div v-else-if="state.tab === `layout`" class="grid grid-cols-12 p-4 gap-4">
+      <div class="col-span-12 lg:col-span-6">
         <!-- ----------------------- -->
-        <!-- Theme Layout -->
+        <!-- Layout -->
         <!-- ----------------------- -->
-        <w-card :class="['pb-2', { 'mt-4': flagStore.experimental }]">
+        <w-card class="pb-2">
           <w-card-header>{{ t('admin.theme.layout') }}</w-card-header>
           <w-item>
             <blueprint-icon icon="width" />
@@ -325,10 +259,12 @@
             </w-item-section>
           </w-item>
         </w-card>
+      </div>
+      <div class="col-span-12 lg:col-span-6">
         <!-- ----------------------- -->
         <!-- Accessibility -->
         <!-- ----------------------- -->
-        <w-card class="mt-4 pb-2">
+        <w-card class="pb-2">
           <w-card-header>{{ t('admin.theme.accessibility') }}</w-card-header>
           <w-item tag="label">
             <blueprint-icon icon="navigation-toolbar-top" />
@@ -357,10 +293,90 @@
           </w-item>
         </w-card>
         <!-- ----------------------- -->
-        <!-- Code Injection -->
+        <!-- Animations -->
         <!-- ----------------------- -->
         <w-card class="mt-4 pb-2">
-          <w-card-header>{{ t('admin.theme.codeInjection') }}</w-card-header>
+          <w-card-header>{{ t('admin.theme.animations') }}</w-card-header>
+          <w-item tag="label">
+            <blueprint-icon icon="navigation-toolbar-top" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.theme.showPageProgress`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.theme.showPageProgressHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.showPageProgress"
+                :aria-label="t(`admin.theme.showPageProgress`)" />
+            </w-item-section>
+          </w-item>
+          <w-separator class="my-2" inset />
+          <w-item tag="label">
+            <blueprint-icon icon="swipe-right" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.theme.pageTransitions`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.theme.pageTransitionsHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section avatar>
+              <w-toggle
+                v-model="state.config.pageTransitions"
+                :aria-label="t(`admin.theme.pageTransitions`)" />
+            </w-item-section>
+          </w-item>
+        </w-card>
+      </div>
+    </div>
+    <div v-else-if="state.tab === `codeBlocks`" class="grid grid-cols-12 p-4 gap-4">
+      <div v-for="mode of codeModes" :key="mode.key" class="col-span-12 lg:col-span-6">
+        <!-- ----------------------- -->
+        <!-- Code Blocks, in light mode and in dark -->
+        <!-- ----------------------- -->
+        <w-card class="pb-2">
+          <w-card-header>
+            {{ mode.title }}
+            <template #action>
+              <w-btn
+                class="acrylic-btn"
+                icon="la:redo-alt"
+                :label="t(`admin.theme.resetDefaults`)"
+                flat
+                size="sm"
+                color="pink"
+                @click="resetCodeBlocks(mode)" />
+            </template>
+          </w-card-header>
+          <w-item>
+            <blueprint-icon icon="code" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.theme.codeBlocksTheme`) }}</w-item-label>
+              <w-item-label caption>{{ mode.hint }}</w-item-label>
+            </w-item-section>
+            <w-item-section>
+              <w-select
+                v-model="state.config[mode.key]"
+                :options="codeThemes"
+                emit-value
+                map-options
+                dense
+                options-dense
+                :aria-label="`${t(`admin.theme.codeBlocksTheme`)} (${mode.title})`" />
+            </w-item-section>
+          </w-item>
+          <w-card-section>
+            <theme-code-preview
+              :theme="state.config[mode.key]"
+              :mode="mode.name"
+              :aria-label="mode.previewLabel" />
+          </w-card-section>
+        </w-card>
+      </div>
+    </div>
+    <div v-else-if="state.tab === `codeInjection`" class="grid grid-cols-12 p-4 gap-4">
+      <div class="col-span-12">
+        <!-- ----------------------- -->
+        <!-- Custom CSS -->
+        <!-- ----------------------- -->
+        <w-card class="pb-2">
+          <w-card-header>{{ t('admin.theme.customCSS') }}</w-card-header>
           <w-item>
             <blueprint-icon icon="css" />
             <w-item-section>
@@ -376,7 +392,12 @@
                 :aria-label="t(`admin.theme.cssOverride`)" />
             </w-item-section>
           </w-item>
-          <w-separator class="my-2" inset />
+        </w-card>
+        <!-- ----------------------- -->
+        <!-- Custom HTML -->
+        <!-- ----------------------- -->
+        <w-card class="mt-4 pb-2">
+          <w-card-header>{{ t('admin.theme.customHTML') }}</w-card-header>
           <w-item>
             <blueprint-icon icon="html" />
             <w-item-section>
@@ -417,7 +438,7 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { apiFailureMessage } from '@/helpers/apiError'
-import { computed, onBeforeUnmount, onMounted, reactive, watch } from 'vue'
+import { computed, onMounted, reactive, watch } from 'vue'
 
 import { useDark } from '@/composables/dark'
 import { useMeta } from '@/composables/meta'
@@ -428,14 +449,21 @@ import { useAdminStore } from '@/stores/admin'
 import { useFlagsStore } from '@/stores/flags'
 import { useSiteStore } from '@/stores/site'
 
-import { loadCodeBlocksTheme } from '@/helpers/codeBlocksTheme'
+import {
+  contentColors,
+  contrastRatio,
+  headerInk,
+  MIN_TEXT_CONTRAST,
+  PAGE_BACKGROUND,
+  shownChrome,
+  sidebarInk,
+  STATUS_COLORS
+} from '@/helpers/themeColors'
 
 import { toMerged } from 'es-toolkit/object'
-import { startCase } from 'es-toolkit/string'
-// -> `lib/core` and one language, as `UtilCodeEditor` does, NOT the `highlight.js` root the page
-//    renderer imports: a preview of one snippet is no reason to fetch all ~190 languages
-import hljs from 'highlight.js/lib/core'
-import javascript from 'highlight.js/lib/languages/javascript'
+import ThemeCodePreview from '../components/ThemeCodePreview.vue'
+import ThemeColorField from '../components/ThemeColorField.vue'
+import ThemePreview from '../components/ThemePreview.vue'
 import UtilCodeEditor from '../components/UtilCodeEditor.vue'
 
 // DARK MODE
@@ -474,8 +502,25 @@ function defaultConfig() {
     colorSecondary: '#02C39A',
     colorAccent: '#FF9800',
     colorHeader: '#000000',
+    colorHeaderText: null,
     colorSidebar: '#1976D2',
+    colorSidebarText: null,
+    colorLink: null,
+    colorLinkDark: null,
+    colorHeading: null,
+    colorHeadingDark: null,
+    colorTableHeader: null,
+    colorTableHeaderDark: null,
+    colorPageHeader: null,
+    colorPageHeaderDark: null,
+    colorFooter: null,
+    colorFooterDark: null,
+    colorFooterText: null,
+    colorFooterTextDark: null,
+    colorPositive: null,
+    colorNegative: null,
     codeBlocksTheme: 'github-dark',
+    codeBlocksThemeDark: 'github-dark',
     contentWidth: 'full',
     sidebarPosition: 'left',
     tocPosition: 'right',
@@ -491,11 +536,108 @@ function defaultConfig() {
 }
 
 const state = reactive({
+  /** The tab shown. None holds a form of its own: Apply saves them all. */
+  tab: 'appearance',
   loading: 0,
   config: defaultConfig()
 })
 
-const colorKeys = ['primary', 'secondary', 'accent', 'header', 'sidebar']
+/*
+  The colors, a card per group, in the order they are listed. Each has one swatch, or one per theme
+  (`mode`).
+
+  A swatch with an `auto` may be left null, and that is what it then comes to. One with a `surface` is
+  text on that color, and is checked for contrast against it -- where there is one to check.
+*/
+const colorCards = [
+  {
+    name: 'main',
+    fields: [
+      { name: 'primary', swatches: [{ key: 'colorPrimary' }] },
+      { name: 'secondary', swatches: [{ key: 'colorSecondary' }] },
+      { name: 'accent', swatches: [{ key: 'colorAccent' }] },
+      { name: 'header', swatches: [{ key: 'colorHeader' }] },
+      { name: 'sidebar', swatches: [{ key: 'colorSidebar' }] }
+    ]
+  },
+  {
+    name: 'navigation',
+    hasHint: true,
+    fields: [
+      {
+        name: 'headerText',
+        swatches: [
+          { key: 'colorHeaderText', auto: headerInk, surface: (theme) => theme.colorHeader }
+        ]
+      },
+      {
+        name: 'sidebarText',
+        swatches: [
+          { key: 'colorSidebarText', auto: sidebarInk, surface: (theme) => theme.colorSidebar }
+        ]
+      }
+    ]
+  },
+  {
+    name: 'content',
+    hasHint: true,
+    fields: [
+      { name: 'link', swatches: contentSwatches('colorLink', 'link', true) },
+      { name: 'heading', swatches: contentSwatches('colorHeading', 'heading', true) },
+      { name: 'tableHeader', swatches: contentSwatches('colorTableHeader', 'tableHeader', false) }
+    ]
+  },
+  {
+    name: 'chrome',
+    hasHint: true,
+    fields: [
+      { name: 'pageHeader', swatches: chromeSwatches('colorPageHeader', 'pageHeader') },
+      { name: 'footer', swatches: chromeSwatches('colorFooter', 'footer') },
+      {
+        name: 'footerText',
+        swatches: chromeSwatches('colorFooterText', 'footerInk').map((swatch) => ({
+          ...swatch,
+          // -> Only a picked one: the automatic one is meant to be faint, or is the readable one
+          surface: (theme) =>
+            theme[swatch.key] ? shownChrome(theme, swatch.mode === 'dark').footer : null
+        }))
+      }
+    ]
+  },
+  {
+    name: 'status',
+    hasHint: true,
+    fields: [
+      {
+        name: 'positive',
+        swatches: [{ key: 'colorPositive', auto: () => STATUS_COLORS.positive }]
+      },
+      {
+        name: 'negative',
+        swatches: [{ key: 'colorNegative', auto: () => STATUS_COLORS.negative }]
+      }
+    ]
+  }
+]
+
+/** The light and dark swatches of a color of the page chrome. */
+function chromeSwatches(key, name) {
+  return ['light', 'dark'].map((mode) => ({
+    key: mode === 'dark' ? `${key}Dark` : key,
+    mode,
+    auto: (theme) => shownChrome(theme, mode === 'dark')[name]
+  }))
+}
+
+/** The light and dark swatches of a color of page content, `isText` for one that is written in. */
+function contentSwatches(key, name, isText) {
+  return ['light', 'dark'].map((mode) => ({
+    key: mode === 'dark' ? `${key}Dark` : key,
+    mode,
+    auto: (theme) => contentColors(theme, mode === 'dark')[name],
+    ...(isText && { surface: () => PAGE_BACKGROUND[mode] })
+  }))
+}
 
 // -> Computed so the labels follow the interface locale if it changes while the screen is open
 const widthOptions = computed(() => [
@@ -518,6 +660,24 @@ const fonts = computed(() => [
   { label: 'Rubik', value: 'rubik' },
   { label: 'Tajawal', value: 'tajawal' },
   { label: t('admin.theme.fontUserDefaults'), value: 'user' }
+])
+
+/** The modes a code block theme is picked for, a card each. */
+const codeModes = computed(() => [
+  {
+    name: 'light',
+    key: 'codeBlocksTheme',
+    title: t('admin.theme.lightMode'),
+    hint: t('admin.theme.codeBlocksLightHint'),
+    previewLabel: t('admin.theme.codeBlocksLightPreview')
+  },
+  {
+    name: 'dark',
+    key: 'codeBlocksThemeDark',
+    title: t('admin.theme.darkMode'),
+    hint: t('admin.theme.codeBlocksDarkHint'),
+    previewLabel: t('admin.theme.codeBlocksDarkPreview')
+  }
 ])
 
 const codeThemes = [
@@ -773,68 +933,6 @@ const codeThemes = [
   { label: 'Xt 256', value: 'xt256' }
 ]
 
-// CODE BLOCKS PREVIEW
-
-hljs.registerLanguage('javascript', javascript)
-
-const CODE_PREVIEW_TITLE = 'example.js'
-
-// -> Written to touch most of the token kinds a theme colours: comment, keyword, string, number,
-//    class and function titles, a built-in, a template literal
-const CODE_PREVIEW_SOURCE = `// Greet everyone on the list, once each
-class Greeter extends Base {
-  constructor(names = []) {
-    super()
-    this.names = new Set(names)
-  }
-
-  greet(limit = 3) {
-    return [...this.names].slice(0, limit).map((name) => \`Hello, \${name}!\`)
-  }
-}`
-
-/** The source line washed as `linesHighlight` would, so the theme's take on that shows too. */
-const CODE_PREVIEW_HIGHLIGHTED_LINE = 9
-
-/*
-  Highlighted once: the code never changes, only the stylesheet painting it does. The row layer after
-  the code is the one `lineRows` in `renderers/shared.js` emits, which draws the gutter's numbers and
-  the highlighted line's wash.
-*/
-const codePreviewHtml = (() => {
-  const code = hljs.highlight(CODE_PREVIEW_SOURCE, { language: 'javascript' }).value
-  const rows = CODE_PREVIEW_SOURCE.split('\n').map((line, index) =>
-    index + 1 === CODE_PREVIEW_HIGHLIGHTED_LINE
-      ? '<span class="is-highlighted"></span>'
-      : '<span></span>'
-  )
-  return `${code}<span aria-hidden="true" class="line-numbers-rows">${rows.join('')}</span>`
-})()
-
-/** The `<style>` holding the theme being previewed, while this screen is open. */
-let codePreviewStyle = null
-
-/** Bumped per request, so a slow theme cannot land on top of one picked after it. */
-let codePreviewRequest = 0
-
-/**
- * Paint the preview in the theme currently SELECTED, saved or not.
- *
- * Scoped as `App.vue`'s `applyCodeBlocksTheme` scopes the site's own, but under
- * `.page-contents.admin-theme-code-preview` -- one class more than the site's theme and the fallback
- * palette in `_page-contents.scss`, so the selection wins over both on specificity, and the rest of
- * the interface is untouched. An unknown name empties it, leaving the fallback palette showing, which
- * is also what a page would show.
- */
-async function applyCodeBlocksPreview(theme) {
-  const request = ++codePreviewRequest
-  const css = theme ? await loadCodeBlocksTheme(theme) : null
-  if (request !== codePreviewRequest || !codePreviewStyle) {
-    return
-  }
-  codePreviewStyle.textContent = css ? `.page-contents.admin-theme-code-preview {\n${css}\n}` : ''
-}
-
 // WATCHERS
 
 watch(
@@ -844,22 +942,48 @@ watch(
   }
 )
 
-watch(
-  () => state.config.codeBlocksTheme,
-  (newValue) => {
-    applyCodeBlocksPreview(newValue)
-  }
-)
-
 // METHODS
 
-function resetColors() {
-  state.config.dark = false
-  state.config.colorPrimary = '#1976D2'
-  state.config.colorSecondary = '#02C39A'
-  state.config.colorAccent = '#FF9800'
-  state.config.colorHeader = '#000'
-  state.config.colorSidebar = '#1976D2'
+/** What a swatch is of, with the theme it is for where the color has one per theme. */
+function swatchLabel(field, swatch) {
+  const name = t(`admin.theme.${field.name}Color`)
+  return swatch.mode ? `${name} (${t(`admin.theme.${swatch.mode}Swatch`)})` : name
+}
+
+/**
+ * What to say about the text colors of a field that are too close to their background to read
+ * comfortably. An automatic one is told too: a pale primary color makes for pale links, and picking
+ * the link color is what fixes it. The ratio is rounded down, so that 4.49 is not reported as the 4.5
+ * asked for.
+ */
+function contrastWarnings(field) {
+  return field.swatches.flatMap((swatch) => {
+    const surface = swatch.surface?.(state.config)
+    if (!surface) {
+      return []
+    }
+    const color = state.config[swatch.key] ?? swatch.auto(state.config)
+    const contrast = contrastRatio(color, surface)
+    if (contrast >= MIN_TEXT_CONTRAST) {
+      return []
+    }
+    const ratio = (Math.floor(contrast * 10) / 10).toFixed(1)
+    const mode = swatch.mode && t(`admin.theme.${swatch.mode}Swatch`)
+    return mode
+      ? t('admin.theme.lowContrastIn', { mode, ratio })
+      : t('admin.theme.lowContrast', { ratio })
+  })
+}
+
+/** Back to the defaults for the colors of one card, and for dark mode on the card it is on. */
+function resetColors(card) {
+  const defaults = defaultConfig()
+  for (const { key } of card.fields.flatMap((field) => field.swatches)) {
+    state.config[key] = defaults[key]
+  }
+  if (card.name === 'main') {
+    state.config.dark = defaults.dark
+  }
 }
 
 function resetFonts() {
@@ -867,8 +991,8 @@ function resetFonts() {
   state.config.contentFont = 'roboto'
 }
 
-function resetCodeBlocks() {
-  state.config.codeBlocksTheme = 'github-dark'
+function resetCodeBlocks(mode) {
+  state.config[mode.key] = 'github-dark'
 }
 
 async function load() {
@@ -896,11 +1020,28 @@ async function save() {
     const patchTheme = {
       dark: state.config.dark,
       codeBlocksTheme: state.config.codeBlocksTheme,
+      codeBlocksThemeDark: state.config.codeBlocksThemeDark,
       colorPrimary: state.config.colorPrimary,
       colorSecondary: state.config.colorSecondary,
       colorAccent: state.config.colorAccent,
       colorHeader: state.config.colorHeader,
+      colorHeaderText: state.config.colorHeaderText,
       colorSidebar: state.config.colorSidebar,
+      colorSidebarText: state.config.colorSidebarText,
+      colorLink: state.config.colorLink,
+      colorLinkDark: state.config.colorLinkDark,
+      colorHeading: state.config.colorHeading,
+      colorHeadingDark: state.config.colorHeadingDark,
+      colorTableHeader: state.config.colorTableHeader,
+      colorTableHeaderDark: state.config.colorTableHeaderDark,
+      colorPageHeader: state.config.colorPageHeader,
+      colorPageHeaderDark: state.config.colorPageHeaderDark,
+      colorFooter: state.config.colorFooter,
+      colorFooterDark: state.config.colorFooterDark,
+      colorFooterText: state.config.colorFooterText,
+      colorFooterTextDark: state.config.colorFooterTextDark,
+      colorPositive: state.config.colorPositive,
+      colorNegative: state.config.colorNegative,
       injectCSS: state.config.injectCSS,
       injectHead: state.config.injectHead,
       injectBody: state.config.injectBody,
@@ -958,19 +1099,9 @@ async function save() {
 // MOUNTED
 
 onMounted(() => {
-  codePreviewStyle = document.createElement('style')
-  codePreviewStyle.id = 'hljs-theme-preview'
-  document.head.appendChild(codePreviewStyle)
-  applyCodeBlocksPreview(state.config.codeBlocksTheme)
-
   if (adminStore.currentSiteId) {
     load()
   }
-})
-
-onBeforeUnmount(() => {
-  codePreviewStyle?.remove()
-  codePreviewStyle = null
 })
 </script>
 

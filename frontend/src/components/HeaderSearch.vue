@@ -17,7 +17,11 @@
     <div class="header-search relative flex h-full min-w-0 flex-1 flex-col justify-center">
       <div
         class="header-search-field"
-        :class="{ 'is-focused': state.searchIsFocused, 'header-search-field--row': row }">
+        :class="{
+          'is-focused': state.searchIsFocused,
+          'header-search-field--row': row,
+          'header-search-field--dark-ink': hasDarkInk
+        }">
         <w-circular-progress
           v-if="siteStore.searchIsLoading && route.path !== `/_search`"
           class="header-search-lead"
@@ -192,6 +196,8 @@ import { useRouter, useRoute } from 'vue-router'
 import { DEFAULT_PAGE_ICON } from '@/stores/page'
 import { useSiteStore } from '@/stores/site'
 
+import { isLightInk } from '@/helpers/themeColors'
+
 import { debounce } from 'es-toolkit/function'
 
 /** Characters typed before pages are suggested. One matches nearly every title on the wiki. */
@@ -247,6 +253,9 @@ const searchPanel = ref(null)
 const searchField = ref(null)
 
 // COMPUTED
+
+/** Whether the header's text is darker than the header, which decides how the field is shaded. */
+const hasDarkInk = computed(() => !isLightInk(siteStore.headerInk, siteStore.theme.colorHeader))
 
 const searchPanelIsShown = computed(() => {
   return (
@@ -535,26 +544,38 @@ $searchpanel-header-gap: 0.15rem;
       syntax rather than a precomputed token, so a site re-themed at runtime takes its shade with it.
     */
     background-color: oklch(
-      from var(--color-header) calc(l - 0.1 + clamp(0, (0.3 - l) * 1000, 1) * (max(0.25 - l, 0.1) + 0.1)) c h
+      from var(--color-header)
+        calc(l - 0.1 + clamp(0, (0.3 - l) * 1000, 1) * (max(0.25 - l, 0.1) + 0.1)) c h
     );
-    color: rgba(255, 255, 255, 0.85);
+    color: color-mix(in srgb, var(--color-on-header) 85%, transparent);
     transition:
       background-color 0.25s var(--ease-standard),
       color 0.25s var(--ease-standard);
   }
 
   /*
-    In `row` form, a wash of black over whatever is behind rather than a grey of its own.
+    Under dark ink the step goes the other way, away from the text: lighter by 0.1, and darker only on
+    a header too light for that to show (above L 0.88, by the same step made of `clamp()`).
+  */
+  &-field--dark-ink {
+    background-color: oklch(
+      from var(--color-header) calc(l + 0.1 - clamp(0, (l - 0.88) * 1000, 1) * 0.2) c h
+    );
+  }
+
+  /*
+    In `row` form, a wash of the sidebar's shade over whatever is behind rather than a grey of its own.
 
     The row is the site's sidebar colour (see `HeaderNav`), which is the site's to choose -- so a fixed
     grey is a slab of a foreign colour sitting on it, right for one theme and wrong for the rest. A
-    translucent black darkens whatever it is given and reads as a well sunk into the row on any of them.
+    translucent shade darkens whatever it is given and reads as a well sunk into the row on any of them.
 
     The inline form takes a shade of the header's colour instead (see above): it sits on the HEADER,
     which is black by default, and a translucent black on black is no field at all.
   */
   &-field--row {
-    background-color: rgb(0 0 0 / 0.25);
+    background-color: color-mix(in srgb, var(--q-sidebar-shade) 25%, transparent);
+    color: color-mix(in srgb, var(--color-on-sidebar) 85%, transparent);
   }
 
   /*
@@ -567,6 +588,8 @@ $searchpanel-header-gap: 0.15rem;
   &-field.is-focused {
     background-color: #fff;
     color: rgba(0, 0, 0, 0.87);
+    /* -> The field's edge on a bar as white as it is */
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
   }
 
   &-lead {

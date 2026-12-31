@@ -1217,19 +1217,10 @@ onBeforeUnmount(() => {
     cursor: text;
 
     &:hover {
-      background-color: rgb(0 0 0 / 0.06);
+      background-color: color-mix(in srgb, currentcolor 8%, transparent);
     }
     &:focus {
-      background-color: rgb(0 0 0 / 0.09);
-    }
-
-    @at-root .body--dark & {
-      &:hover {
-        background-color: rgb(255 255 255 / 0.08);
-      }
-      &:focus {
-        background-color: rgb(255 255 255 / 0.12);
-      }
+      background-color: color-mix(in srgb, currentcolor 12%, transparent);
     }
   }
 

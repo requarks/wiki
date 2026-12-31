@@ -42,6 +42,37 @@
 */
 @use 'palette' as *;
 
+/* The fallback colors of code tokens in each mode; see where they are included in `.page-contents`. */
+@mixin code-tokens-light {
+  --content-code-comment: #6a737d;
+  --content-code-keyword: #cf222e;
+  --content-code-string: #0a3069;
+  --content-code-number: #0550ae;
+  --content-code-title: #7c3aed;
+  --content-code-type: #953800;
+  --content-code-attr: #0550ae;
+  --content-code-meta: #57606a;
+  --content-code-addition: #1a7f37;
+  --content-code-addition-wash: rgba(26, 127, 55, 0.12);
+  --content-code-deletion: #cf222e;
+  --content-code-deletion-wash: rgba(207, 34, 46, 0.12);
+}
+
+@mixin code-tokens-dark {
+  --content-code-comment: #8b949e;
+  --content-code-keyword: #ff7b72;
+  --content-code-string: #a5d6ff;
+  --content-code-number: #79c0ff;
+  --content-code-title: #d2a8ff;
+  --content-code-type: #ffa657;
+  --content-code-attr: #79c0ff;
+  --content-code-meta: #8b949e;
+  --content-code-addition: #56d364;
+  --content-code-addition-wash: rgba(46, 160, 67, 0.15);
+  --content-code-deletion: #ffa198;
+  --content-code-deletion-wash: rgba(248, 81, 73, 0.15);
+}
+
 /*
   A table that spans the column regardless of how little it holds -- markdown's `{.table-full-width}`,
   and AsciiDoc's `stretch`, which is that syntax's default (`_page-contents-asciidoc.scss`).
@@ -99,17 +130,25 @@
   --content-ink-muted: #5b616b;
   --content-ink-faint: #8a9099;
 
-  --content-link: var(--color-primary);
+  /*
+    A colour the site can choose for itself -- links, headings, a table's head -- reads the site's choice
+    first (`--q-*`, set by `applyContentColors` in `App.vue`, with a `-dark` of its own for the dark
+    block below) and falls back to what it is on a site that chose none.
+  */
+  --content-link: var(--q-link, var(--color-primary));
   /* A link to a page that does not exist yet -- see `.is-broken-link` under LINKS */
   --content-link-broken: var(--color-red-8);
   /* The page's own title, in the site's colour -- see the gradient rule under `h1` */
-  --content-h1: var(--color-primary);
+  --content-h1: var(--q-heading, var(--color-primary));
   /*
     The rule under it stays the brand colour itself in BOTH themes: the lightening the title's text
     needs to stay legible would leave the rule washed out, and a 2px band has no legibility problem to
     solve -- it only has to read as the site's colour.
   */
-  --content-h1-rule: var(--color-primary);
+  --content-h1-rule: var(--q-heading, var(--color-primary));
+  /* The headings under it: in the ink of the text around them, and the last level in the muted one */
+  --content-heading: var(--q-heading, currentcolor);
+  --content-h6: var(--q-heading, var(--content-ink-muted));
 
   /*
     How far the rule under an h1 reaches back into the padding of whatever is holding the content, so
@@ -159,16 +198,16 @@
     The far end and the ink are the same in both themes, because a bar this dark is already the chrome
     it is meant to be on either.
   */
-  --content-table-head: #292f39;
-  --content-table-head-grade: #0d1117;
+  --content-table-head: var(--q-table-header, #292f39);
+  --content-table-head-grade: var(--q-table-header-grade, #0d1117);
   /*
     Dimmed rather than pure white: the head labels the columns, and at full strength white on
     near-black it reads louder than the content it introduces.
   */
-  --content-table-head-ink: rgba(255, 255, 255, 0.82);
+  --content-table-head-ink: var(--q-table-header-ink, rgba(255, 255, 255, 0.82));
   /* -> The grid lines INSIDE the bar, which `--content-rule` cannot draw: a 12%-black hairline is
         invisible on near-black */
-  --content-table-head-rule: rgba(255, 255, 255, 0.12);
+  --content-table-head-rule: color-mix(in srgb, var(--q-table-header-ink, #fff) 12%, transparent);
   /*
     The body's two row colours. The plain row is tinted too, faintly: on the white article column an
     untinted row IS the page, and a table whose rows are half page and half band reads as stripes drawn
@@ -284,18 +323,7 @@
     precedence over everything below at equal weight. Without either, a code block would render as
     uncoloured monospace, which is what it did before both halves existed.
   */
-  --content-code-comment: #6a737d;
-  --content-code-keyword: #cf222e;
-  --content-code-string: #0a3069;
-  --content-code-number: #0550ae;
-  --content-code-title: #7c3aed;
-  --content-code-type: #953800;
-  --content-code-attr: #0550ae;
-  --content-code-meta: #57606a;
-  --content-code-addition: #1a7f37;
-  --content-code-addition-wash: rgba(26, 127, 55, 0.12);
-  --content-code-deletion: #cf222e;
-  --content-code-deletion-wash: rgba(207, 34, 46, 0.12);
+  @include code-tokens-light;
 
   color: var(--content-ink);
   /*
@@ -354,9 +382,12 @@
       --content-ink-faint: rgba(255, 255, 255, 0.42);
 
       /* -> The mid-tone brand blue is too dim on a dark surface; see `--color-primary-light` */
-      --content-link: var(--color-primary-light);
+      --content-link: var(--q-link-dark, var(--color-primary-light));
       --content-link-broken: var(--color-red-3);
-      --content-h1: var(--color-primary-light);
+      --content-h1: var(--q-heading-dark, var(--color-primary-light));
+      --content-h1-rule: var(--q-heading-dark, var(--color-primary));
+      --content-heading: var(--q-heading-dark, currentcolor);
+      --content-h6: var(--q-heading-dark, var(--content-ink-muted));
 
       --content-rule: rgba(255, 255, 255, 0.16);
       --content-rule-strong: rgba(255, 255, 255, 0.32);
@@ -380,7 +411,15 @@
 
       /* -> Back to `.card-header`'s own near end: on a dark page the bar reads as dark as it measures,
             and the extra step the light theme needs would leave the head sitting above the page */
-      --content-table-head: #1e232a;
+      --content-table-head: var(--q-table-header-dark, #1e232a);
+      /* -> Restated for the site's dark colour alone; without one they are the light theme's */
+      --content-table-head-grade: var(--q-table-header-dark-grade, #0d1117);
+      --content-table-head-ink: var(--q-table-header-dark-ink, rgba(255, 255, 255, 0.82));
+      --content-table-head-rule: color-mix(
+        in srgb,
+        var(--q-table-header-dark-ink, #fff) 12%,
+        transparent
+      );
 
       --content-mark: #6b5d13;
       --content-flash: color-mix(in srgb, var(--color-accent) 45%, transparent);
@@ -427,19 +466,20 @@
       --content-important: #c4a7ff;
       --content-important-wash: rgba(196, 167, 255, 0.12);
 
-      --content-code-comment: #8b949e;
-      --content-code-keyword: #ff7b72;
-      --content-code-string: #a5d6ff;
-      --content-code-number: #79c0ff;
-      --content-code-title: #d2a8ff;
-      --content-code-type: #ffa657;
-      --content-code-attr: #79c0ff;
-      --content-code-meta: #8b949e;
-      --content-code-addition: #56d364;
-      --content-code-addition-wash: rgba(46, 160, 67, 0.15);
-      --content-code-deletion: #ffa198;
-      --content-code-deletion-wash: rgba(248, 81, 73, 0.15);
+      @include code-tokens-dark;
     }
+  }
+
+  /*
+    A code block shown in a mode that may not be the one on screen: the previews under Admin -> Theme
+    (`ThemeCodePreview.vue`). A code theme leaves some tokens to the fallback, which has to be that
+    mode's. After the dark palette above, at the same weight.
+  */
+  &[data-code-preview='light'] {
+    @include code-tokens-light;
+  }
+  &[data-code-preview='dark'] {
+    @include code-tokens-dark;
   }
 
   /* -> The page's own margins are the container's business; the first and last block give theirs up */
@@ -498,6 +538,7 @@
   h5,
   h6 {
     margin: 1.5em 0 0.6em;
+    color: var(--content-heading);
     font-weight: 600;
     line-height: 1.3;
     /*
@@ -726,7 +767,7 @@
   /* The last level reads as a label rather than a title; there is no room left to go smaller */
   h6 {
     font-size: 0.875em;
-    color: var(--content-ink-muted);
+    color: var(--content-h6);
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }

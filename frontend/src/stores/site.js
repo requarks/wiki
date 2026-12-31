@@ -5,6 +5,7 @@ import { sortBy } from 'es-toolkit/array'
 import { useCommonStore } from './common'
 import { useFlagsStore } from './flags'
 import { useUserStore } from './user'
+import { headerInk, sidebarInk } from '@/helpers/themeColors'
 
 /**
  * Turn the site's active locale CODES into the descriptors the UI reads.
@@ -264,8 +265,25 @@ export const useSiteStore = defineStore('site', {
       colorSecondary: '#02C39A',
       colorAccent: '#f03a47',
       colorHeader: '#000',
+      colorHeaderText: null,
       colorSidebar: '#1976D2',
+      colorSidebarText: null,
+      colorLink: null,
+      colorLinkDark: null,
+      colorHeading: null,
+      colorHeadingDark: null,
+      colorTableHeader: null,
+      colorTableHeaderDark: null,
+      colorPageHeader: null,
+      colorPageHeaderDark: null,
+      colorFooter: null,
+      colorFooterDark: null,
+      colorFooterText: null,
+      colorFooterTextDark: null,
+      colorPositive: null,
+      colorNegative: null,
       codeBlocksTheme: '',
+      codeBlocksThemeDark: '',
       contentWidth: 'full',
       sidebarPosition: 'left',
       tocPosition: 'right',
@@ -309,6 +327,10 @@ export const useSiteStore = defineStore('site', {
     }
   }),
   getters: {
+    /** What the header's text and icons are drawn in: the theme's choice, or black or white by itself. */
+    headerInk: (state) => headerInk(state.theme),
+    /** The same for the sidebar. */
+    sidebarInk: (state) => sidebarInk(state.theme),
     /**
      * The maintenance mode as it applies to this reader: the site's own, or `off` when they bypass
      * it. `restricted` is what swaps every screen but the login for the maintenance page (`App.vue`).

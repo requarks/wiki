@@ -24,9 +24,9 @@
         }}</w-item-label>
         <w-item v-for="page of folderPages" :key="page.id" :to="pageHref(page.path)">
           <w-item-section side
-            ><w-icon :name="page.icon || `la:file-alt`" color="white"
+            ><w-icon :name="page.icon || `la:file-alt`" color="on-sidebar"
           /></w-item-section>
-          <w-item-section class="wrap-anywhere text-white" :title="fullLabel(page.title)">{{
+          <w-item-section class="wrap-anywhere text-on-sidebar" :title="fullLabel(page.title)">{{
             page.title
           }}</w-item-section>
         </w-item>
@@ -36,8 +36,8 @@
       <!-- -> Only in a menu opened from a `menu` item: back to the one it was opened from -->
       <template v-if="siteStore.nav.stack.length > 0">
         <w-item clickable @click="siteStore.closeNavigationMenu">
-          <w-item-section side><w-icon name="la:arrow-left" color="white" /></w-item-section>
-          <w-item-section class="text-white">{{ t('navEdit.goBack') }}</w-item-section>
+          <w-item-section side><w-icon name="la:arrow-left" color="on-sidebar" /></w-item-section>
+          <w-item-section class="text-on-sidebar">{{ t('navEdit.goBack') }}</w-item-section>
         </w-item>
         <w-separator dark />
       </template>
@@ -47,8 +47,8 @@
       -->
       <template v-else-if="parentHref">
         <w-item :to="parentHref">
-          <w-item-section side><w-icon name="la:arrow-up" color="white" /></w-item-section>
-          <w-item-section class="text-white">{{ t('navEdit.goUp') }}</w-item-section>
+          <w-item-section side><w-icon name="la:arrow-up" color="on-sidebar" /></w-item-section>
+          <w-item-section class="text-on-sidebar">{{ t('navEdit.goUp') }}</w-item-section>
         </w-item>
         <w-separator dark />
       </template>
@@ -71,8 +71,8 @@
           <!-- The icon goes through a header slot rather than the `icon` prop, so that an Iconify -->
           <!-- reference is drawn by w-icon like everywhere else -->
           <template #header>
-            <w-item-section side><w-icon :name="item.icon" color="white" /></w-item-section>
-            <w-item-section class="wrap-anywhere text-white" :title="fullLabel(item.label)">{{
+            <w-item-section side><w-icon :name="item.icon" color="on-sidebar" /></w-item-section>
+            <w-item-section class="wrap-anywhere text-on-sidebar" :title="fullLabel(item.label)">{{
               item.label
             }}</w-item-section>
           </template>
@@ -81,9 +81,11 @@
               v-for="itemChild of item.children"
               v-bind="destination(itemChild)"
               :key="itemChild.id">
-              <w-item-section side><w-icon :name="itemChild.icon" color="white" /></w-item-section>
+              <w-item-section side
+                ><w-icon :name="itemChild.icon" color="on-sidebar"
+              /></w-item-section>
               <w-item-section
-                class="wrap-anywhere text-white"
+                class="wrap-anywhere text-on-sidebar"
                 :title="fullLabel(itemChild.label)"
                 >{{ itemChild.label }}</w-item-section
               >
@@ -91,8 +93,8 @@
           </w-list>
         </w-expansion-item>
         <w-item v-else-if="item.type === `link`" v-bind="destination(item)">
-          <w-item-section side><w-icon :name="item.icon" color="white" /></w-item-section>
-          <w-item-section class="wrap-anywhere text-white" :title="fullLabel(item.label)">{{
+          <w-item-section side><w-icon :name="item.icon" color="on-sidebar" /></w-item-section>
+          <w-item-section class="wrap-anywhere text-on-sidebar" :title="fullLabel(item.label)">{{
             item.label
           }}</w-item-section>
         </w-item>
@@ -106,8 +108,8 @@
           <!-- -> `dense` on each: the list's own density reaches its direct rows only, and these two
                   sit in the split row's box -->
           <w-item class="sidebar-nav-split__link" dense :to="pageHref(item.targetPage)">
-            <w-item-section side><w-icon :name="item.icon" color="white" /></w-item-section>
-            <w-item-section class="wrap-anywhere text-white" :title="fullLabel(item.label)">{{
+            <w-item-section side><w-icon :name="item.icon" color="on-sidebar" /></w-item-section>
+            <w-item-section class="wrap-anywhere text-on-sidebar" :title="fullLabel(item.label)">{{
               item.label
             }}</w-item-section>
           </w-item>
@@ -117,7 +119,9 @@
             clickable
             :aria-label="t('navEdit.showMenu', { label: item.label })"
             @click="siteStore.openNavigationMenu(item.targetNavId)">
-            <w-item-section side><w-icon name="mdi:chevron-right" color="white" /></w-item-section>
+            <w-item-section side
+              ><w-icon name="mdi:chevron-right" color="on-sidebar"
+            /></w-item-section>
           </w-item>
         </div>
         <!-- -> Drawn as a link, with a chevron for what it does instead: open a menu, not a page -->
@@ -125,11 +129,13 @@
           v-else-if="item.type === `menu`"
           clickable
           @click="siteStore.openNavigationMenu(item.targetNavId)">
-          <w-item-section side><w-icon :name="item.icon" color="white" /></w-item-section>
-          <w-item-section class="wrap-anywhere text-white" :title="fullLabel(item.label)">{{
+          <w-item-section side><w-icon :name="item.icon" color="on-sidebar" /></w-item-section>
+          <w-item-section class="wrap-anywhere text-on-sidebar" :title="fullLabel(item.label)">{{
             item.label
           }}</w-item-section>
-          <w-item-section side><w-icon name="mdi:chevron-right" color="white" /></w-item-section>
+          <w-item-section side
+            ><w-icon name="mdi:chevron-right" color="on-sidebar"
+          /></w-item-section>
         </w-item>
         <w-separator v-else-if="item.type === `separator`" dark />
       </template>
@@ -171,7 +177,7 @@ const { t } = useI18n()
 const thumbStyle = {
   right: '2px',
   borderRadius: '5px',
-  backgroundColor: '#FFF',
+  backgroundColor: 'var(--color-on-sidebar)',
   width: '5px',
   opacity: 0.5
 }
@@ -396,7 +402,7 @@ onBeforeUnmount(() => {
 $sidebar-overlay-max: 1199.98px;
 
 .sidebar-nav {
-  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: 1px solid color-mix(in srgb, var(--color-on-sidebar) 15%, transparent);
   /* -> Fills whatever the drawer's flex column has left over, rather than subtracting the action bar
      and footer bar by hand: both are conditional, so a fixed `calc()` left dead space at the bottom
      for an anonymous reader (no footer bar) and for a site with no action bar at all. `min-height: 0`
@@ -536,7 +542,7 @@ $sidebar-overlay-max: 1199.98px;
 
     &__menu {
       flex: 0 0 auto;
-      border-inline-start: 1px solid rgba(255, 255, 255, 0.15);
+      border-inline-start: 1px solid color-mix(in srgb, var(--color-on-sidebar) 15%, transparent);
     }
 
     /* -> The chevron's section is the row's only one, so it reads as LEADING and keeps the gap a leading
@@ -552,11 +558,11 @@ $sidebar-overlay-max: 1199.98px;
       padding-top: 10px;
     }
 
-    /* -> Full white, like the icons and labels this sidebar sets by hand: the chevron is what says the
+    /* -> The full ink, like the icons and labels this sidebar sets by hand: the chevron is what says the
        row opens, so it is not the secondary content a trailing section is dimmed for. Set on the icon
        rather than on its section, which is what makes it beat the inherited dimmed colour. */
     .w-expansion-item__arrow {
-      color: #fff;
+      color: var(--color-on-sidebar);
     }
 
     .w-item-section--avatar {
@@ -569,6 +575,8 @@ $sidebar-overlay-max: 1199.98px;
       Painted in the colour of what is on the other side of that edge -- the page itself, which is the
       body's own background, since nothing between here and the article column paints one. So it is not a
       marker drawn ON the sidebar but a piece of the sidebar missing, with the content showing through.
+      But for a sidebar as good as the page's own colour, where a missing piece cannot be seen: there it
+      is drawn in the sidebar's ink instead (`sidebarNotch` in `helpers/themeColors.js`).
 
       `router-link-exact-active` is `RouterLink`'s own, so the mark follows the reader without this
       component tracking anything: a row rendered as a plain `<a>` -- an address that leaves the wiki or
@@ -591,10 +599,10 @@ $sidebar-overlay-max: 1199.98px;
         transform: translateY(-50%);
         border-style: solid;
         border-width: 7px 7px 7px 0;
-        border-color: transparent #fff transparent transparent;
+        border-color: transparent var(--q-sidebar-notch, #fff) transparent transparent;
 
         @at-root .body--dark & {
-          border-color: transparent $dark-6 transparent transparent;
+          border-color: transparent var(--q-sidebar-notch-dark, #{$dark-6}) transparent transparent;
         }
       }
     }
@@ -619,14 +627,14 @@ $sidebar-overlay-max: 1199.98px;
     */
     .w-expansion-item__content {
       position: relative;
-      border-inline-start: 10px solid rgba(255, 255, 255, 0.25);
+      border-inline-start: 10px solid color-mix(in srgb, var(--color-on-sidebar) 25%, transparent);
       /*
         And a step DOWN from the sidebar rather than up, which is the one place this parts company with
         `NavEditOverlay`: there the nested rows lift off a near-black panel, here they sit in a coloured
         one, and a lighter wash on a mid-tone blue reads as a highlight -- as if the whole group were
         selected.
 
-        A translucent black, not a colour: the sidebar's own is the site's to choose (`--q-sidebar`,
+        A translucent shade, not a colour: the sidebar's own is the site's to choose (`--q-sidebar`,
         rewritten at runtime for per-site theming), so anything fixed would be right for the default blue
         and wrong for every other site.
 
@@ -634,7 +642,7 @@ $sidebar-overlay-max: 1199.98px;
         default `border-box` clip the darkened wash behind it would leave the rule a different colour
         along the children than at the two elbows, which have nothing behind them.
       */
-      background-color: rgb(0 0 0 / 0.12);
+      background-color: color-mix(in srgb, var(--q-sidebar-shade) 12%, transparent);
       background-clip: padding-box;
 
       /*
@@ -664,8 +672,8 @@ $sidebar-overlay-max: 1199.98px;
         border-width: 0;
         border-block-end-width: 10px;
         border-inline-end-width: 10px;
-        border-block-end-color: rgba(255, 255, 255, 0.25);
-        border-inline-start-color: rgba(255, 255, 255, 0.25);
+        border-block-end-color: color-mix(in srgb, var(--color-on-sidebar) 25%, transparent);
+        border-inline-start-color: color-mix(in srgb, var(--color-on-sidebar) 25%, transparent);
       }
 
       /* -> And closed under the last child, turning inwards again */
@@ -673,8 +681,8 @@ $sidebar-overlay-max: 1199.98px;
         top: 100%;
         border-width: 10px;
         border-inline-start-width: 0;
-        border-block-start-color: rgba(255, 255, 255, 0.25);
-        border-inline-start-color: rgba(255, 255, 255, 0.25);
+        border-block-start-color: color-mix(in srgb, var(--color-on-sidebar) 25%, transparent);
+        border-inline-start-color: color-mix(in srgb, var(--color-on-sidebar) 25%, transparent);
       }
     }
   }
@@ -690,10 +698,10 @@ $sidebar-overlay-max: 1199.98px;
     right: auto;
     left: 0;
     border-width: 7px 0 7px 7px;
-    border-color: transparent transparent transparent #fff;
+    border-color: transparent transparent transparent var(--q-sidebar-notch, #fff);
 
     @at-root .body--dark & {
-      border-color: transparent transparent transparent $dark-6;
+      border-color: transparent transparent transparent var(--q-sidebar-notch-dark, #{$dark-6});
     }
   }
 
@@ -744,7 +752,7 @@ $sidebar-overlay-max: 1199.98px;
   }
 
   &-header {
-    color: rgba(255, 255, 255, 0.75) !important;
+    color: color-mix(in srgb, var(--color-on-sidebar) 75%, transparent) !important;
     /* -> WItemLabel's uniform `p-4` leaves the heading floating between its own group and the one
        above it; tightening the bottom side ties it to the links it labels */
     padding-bottom: 4px;

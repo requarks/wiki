@@ -1769,8 +1769,8 @@ onBeforeUnmount(() => {
 .nav-edit-item-separator,
 .nav-edit-item-menu {
   & + .nav-edit-item-link.is-nested {
-    background-color: $negative !important;
-    border-left-color: color.adjust($negative, $lightness: -10%) !important;
+    background-color: var(--color-negative) !important;
+    border-left-color: color-mix(in srgb, var(--color-negative) 80%, black) !important;
 
     & + div:not(.is-nested) {
       &::before {
@@ -1786,8 +1786,8 @@ onBeforeUnmount(() => {
   }
 
   .is-nested:first-child {
-    background-color: $negative !important;
-    border-left-color: color.adjust($negative, $lightness: -10%) !important;
+    background-color: var(--color-negative) !important;
+    border-left-color: color-mix(in srgb, var(--color-negative) 80%, black) !important;
 
     & + div:not(.is-nested) {
       &::before {

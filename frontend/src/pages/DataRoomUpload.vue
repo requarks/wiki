@@ -6,7 +6,7 @@
     @dragleave="onDragLeave"
     @drop.prevent="onDrop">
     <w-header class="site-header-wrap">
-      <div class="site-header bg-header text-white">
+      <div class="site-header bg-header text-on-header">
         <w-toolbar class="flex-nowrap" style="height: 64px">
           <w-avatar v-if="siteStore.logoText" size="34px" square>
             <img :src="`/_site/current/logo`" alt="" />

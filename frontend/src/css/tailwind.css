@@ -81,6 +81,10 @@
   --q-warning: #f99d4d;
   --q-header: #000;
   --q-sidebar: #1976d2;
+  --q-on-header: #fff;
+  --q-on-sidebar: #fff;
+  --q-sidebar-shade: black;
+  --q-sidebar-lift: white;
 }
 
 /*
@@ -117,6 +121,14 @@ body.body--dark,
   --color-sidebar: var(--q-sidebar);
 
   /*
+    The ink of the two: the site's own choice, or black or white by which reads better on the surface
+    (`headerInk` and `sidebarInk` in `stores/site.js`). Anything drawn straight on the header or the
+    sidebar takes its colour from here, and a wash or a rule there is a mix of it, never of white.
+  */
+  --color-on-header: var(--q-on-header);
+  --color-on-sidebar: var(--q-on-sidebar);
+
+  /*
     The brand blue lightened for text on a dark surface: `primary` itself is a mid-tone picked to
     read on white, and at #1976d2 on `dark-3` it lands around 2.7:1 -- too dim for a heading. Mixing
     towards white rather than naming a palette blue keeps a re-themed site's own hue.
@@ -138,19 +150,19 @@ body.body--dark,
   --color-secondary-lighter: color-mix(in srgb, var(--color-secondary) 35%, white);
 
   /*
-    And the sidebar's colour a shade lighter, for the one control that sits INSIDE that column and has
+    And the sidebar's colour a shade lighter -- or darker, under dark ink -- for the one control that sits INSIDE that column and has
     to read as a button against it rather than as a second accent beside it: scroll-to-top, tucked into
     the bottom of the sidebar in `MainLayout`. Mixed, for the reason above -- a themed sidebar takes its
     lighter shade with it.
   */
-  --color-sidebar-light: color-mix(in srgb, var(--color-sidebar) 88%, white);
+  --color-sidebar-light: color-mix(in srgb, var(--color-sidebar) 88%, var(--q-sidebar-lift));
 
   /*
     And a shade darker, for a band of the sidebar that has to read as a panel of its own while staying
-    the sidebar's colour: the "In this folder" list `NavSidebar` draws above the menu. Mixed towards
-    black for the same reason the step above is mixed towards white.
+    the sidebar's colour: the "In this folder" list `NavSidebar` draws above the menu. Mixed for
+    the same reason as the step above, and towards a softer shade under dark ink (`applyTheme`).
   */
-  --color-sidebar-dark: color-mix(in srgb, var(--color-sidebar) 78%, black);
+  --color-sidebar-dark: color-mix(in srgb, var(--color-sidebar) 78%, var(--q-sidebar-shade));
 
   /*
     Restated here rather than inherited from Tailwind's default theme: the defaults live in a
@@ -329,6 +341,9 @@ body.body--dark,
 
   /* -> Tailwind's own emerald-600, declared here only so that it is emitted for a `color` prop */
   --color-emerald-600: oklch(59.6% 0.145 163.225);
+  /* -> The header's Browse icon: the default positive, and not the token, which a site can set to a
+        colour that reads on a page and is lost on a black header */
+  --color-browse: #02c39a;
 
   --color-yellow: #ffeb3b;
   --color-yellow-6: #ffeb3b;
@@ -933,7 +948,8 @@ body.body--dark,
   body.body--dark .w-hairline,
   .w-dark-surface .w-hairline,
   .w-hairline--dark {
-    --w-hairline-color: rgb(255 255 255 / 0.15);
+    /* -> `--w-surface-ink` is set by a surface whose ink is the site's to choose: see `_base.scss` */
+    --w-hairline-color: color-mix(in srgb, var(--w-surface-ink, #fff) 15%, transparent);
   }
 
   /*

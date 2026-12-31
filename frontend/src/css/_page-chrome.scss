@@ -944,3 +944,81 @@ $toc-overlay-max: 749.98px;
   -webkit-line-clamp: 3;
   line-clamp: 3;
 }
+
+/*
+  A site that picked a colour of its own for the page header and the breadcrumbs (Admin -> Theme).
+
+  `App.vue` puts the class on <body> while the theme on screen has one, with the colour as
+  `--q-page-header` and black or white, whichever reads on it, as `--q-page-header-ink`. Everything
+  written on the two bars turns to that ink, action buttons included: their greys and orange were picked
+  for a near-white bar and a near-black one. What is left alone is what brings a background of its own --
+  a filled button, a badge -- and an icon in a colour picked for the page.
+
+  Not the version view's bar, whose indigo is what says a snapshot is being read.
+
+  Last in this file, over rules of the same specificity, and on a screen only: paper has no background
+  for the ink to be read against, and `_print.scss` restates the plain rules.
+*/
+@media screen {
+  .body--own-page-header {
+    .page-header,
+    .page-breadcrumbs:not(.page-breadcrumbs--version) {
+      --page-chrome-rule: color-mix(in srgb, var(--q-page-header-ink) 14%, transparent);
+      /* -> What a dark separator on the bar is drawn in: see `.w-hairline--dark` in `tailwind.css` */
+      --w-surface-ink: var(--q-page-header-ink);
+      color: var(--q-page-header-ink);
+    }
+
+    .page-breadcrumbs:not(.page-breadcrumbs--version) {
+      background: var(--q-page-header);
+      --page-breadcrumbs-rule: var(--page-chrome-rule);
+
+      /* -> The greys the crumbs, their separators and the date are written in, by name */
+      --color-grey: color-mix(in srgb, var(--q-page-header-ink) 60%, transparent);
+      --color-grey-5: color-mix(in srgb, var(--q-page-header-ink) 80%, transparent);
+      --color-grey-6: var(--color-grey-5);
+      --color-grey-7: var(--color-grey-5);
+    }
+
+    .page-header {
+      background:
+        var(--page-header-glow) border-box,
+        var(--q-page-header) border-box;
+      --page-header-rule: transparent;
+
+      &-title {
+        color: inherit;
+      }
+      &-subtitle {
+        color: color-mix(in srgb, var(--q-page-header-ink) 80%, transparent);
+      }
+      /* -> `text-primary` is a page with no icon colour of its own (`pageIconColorClass`) */
+      .w-icon.text-primary {
+        color: inherit;
+      }
+
+      /* -> `!important` over the colour `WBtn` writes inline, which nothing else outranks */
+      .w-btn--unfilled {
+        --w-btn-color: var(--q-page-header-ink) !important;
+        color: var(--q-page-header-ink) !important;
+      }
+
+      .collab-presence .collab-presence-bubble {
+        box-shadow: 0 0 0 2px var(--q-page-header);
+      }
+      .base-page-header-peer {
+        border-color: var(--q-page-header);
+      }
+    }
+
+    /* -> A base's header is inside the column, so the column's top hairline falls between the two bars */
+    .page-container:has(.base-page-header) {
+      border-top-color: var(--q-page-header);
+    }
+
+    /* -> The dark theme draws no underline, and has no border holding a place for one */
+    &.body--light .page-header {
+      --page-header-underline: var(--page-chrome-rule);
+    }
+  }
+}

@@ -260,7 +260,9 @@ const classes = computed(() => [
     than with `currentcolor` -- which is the label, and on a button whose `textColor` differs from
     its `color` those are two different answers.
   */
-  isSolid.value ? 'hover:brightness-110' : 'hover:bg-(--w-btn-tint)',
+  // -> `w-btn--unfilled` marks the ones whose label sits on the surface behind them, for a surface with an
+  //    ink of its own (`.body--own-page-header` in `css/_page-chrome.scss`)
+  isSolid.value ? 'hover:brightness-110' : 'w-btn--unfilled hover:bg-(--w-btn-tint)',
   props.glossy ? 'w-glossy' : ''
 ])
 

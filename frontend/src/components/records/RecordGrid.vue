@@ -2107,8 +2107,8 @@ onBeforeUnmount(() => {
     &:hover,
     &:focus-visible {
       opacity: 1 !important;
-      background-color: rgba($negative, 0.1);
-      color: $negative;
+      background-color: color-mix(in srgb, var(--color-negative) 10%, transparent);
+      color: var(--color-negative);
     }
   }
   &-row:hover &-delete {
@@ -2127,7 +2127,7 @@ onBeforeUnmount(() => {
     cursor: pointer;
 
     &.is-checked {
-      background-color: $positive;
+      background-color: var(--color-positive);
       box-shadow: none;
       color: #fff;
     }

@@ -106,16 +106,17 @@ async function reopenConsentPrompt() {
 </script>
 
 <style scoped>
+/* -> `--q-footer` and `--q-footer-ink` are the site's own, set where it picked one (`App.vue`) */
 .site-footer {
-  background-color: var(--color-grey-3);
-  color: var(--color-grey-8);
+  background-color: var(--q-footer, var(--color-grey-3));
+  color: var(--q-footer-ink, var(--color-grey-8));
   padding: 4px 12px;
   font-size: 11px;
 }
 
 :global(body.body--dark .site-footer) {
-  background-color: var(--color-dark-4);
-  color: rgb(255 255 255 / 0.4);
+  background-color: var(--q-footer, var(--color-dark-4));
+  color: var(--q-footer-ink, rgb(255 255 255 / 0.4));
 }
 
 .site-footer-line {
