@@ -96,7 +96,7 @@ export const setHostname: Command = {
     }
 
     // -> A passkey is bound to the hostname it was registered on unless a shared RP ID says otherwise
-    if (!WIKI.config.auth?.passkeyRpId && WIKI.models.authentication.arePasskeysAllowed()) {
+    if (!WIKI.config.auth?.passkeyRpId && WIKI.models.authentication.isOffered('allowPasskeys')) {
       const withPasskeys = await WIKI.db.$count(
         usersTable,
         sql`jsonb_array_length(coalesce(${usersTable.passkeys}->'authenticators', '[]'::jsonb)) > 0`

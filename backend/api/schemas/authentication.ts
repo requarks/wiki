@@ -1,3 +1,4 @@
+import { AUTH_AUDIENCE_MODES } from '../../helpers/authAudience.ts'
 import type { FastifyInstance } from 'fastify'
 
 export async function registerSchemas(app: FastifyInstance): Promise<void> {
@@ -95,28 +96,57 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
   })
 
   /**
+   * AUTH AUDIENCE - Who an instance-wide authentication setting is for
+   */
+  app.addSchema({
+    $id: 'AuthAudience',
+    type: 'object',
+    required: ['mode'],
+    properties: {
+      mode: {
+        type: 'string',
+        enum: [...AUTH_AUDIENCE_MODES],
+        description:
+          '`ALL` is everybody and `NONE` nobody. `ONLY` is the members of any of `groups`, and nobody when it is empty. `EXCEPT` is everybody but the members of any of `groups`.'
+      },
+      groups: {
+        type: 'array',
+        maxItems: 1000,
+        items: { type: 'string', format: 'uuid' },
+        description:
+          'The groups `ONLY` and `EXCEPT` are about, and ignored for the other two modes. The guests group is refused.'
+      }
+    }
+  })
+
+  /**
+   * AUTH ALLOWANCES - What the instance-wide authentication settings come to for one requester
+   */
+  app.addSchema({
+    $id: 'AuthAllowances',
+    type: 'object',
+    description:
+      'Whether the signed-in user is allowed each of these. For a requester who has not signed in, whether anybody is.',
+    properties: {
+      allowPasskeys: { type: 'boolean' },
+      allowProfileEditing: { type: 'boolean' },
+      allowPersonalTokens: { type: 'boolean' }
+    }
+  })
+
+  /**
    * AUTH CONFIG - The instance-wide authentication settings. Used both ways: as the response, and
    * as a partial update body
    */
   app.addSchema({
     $id: 'AuthConfig',
     type: 'object',
+    description:
+      '`allowPasskeys` is who may register a passkey and sign in with one, `allowProfileEditing` who may edit their own profile, and `allowPersonalTokens` who may create and use personal access tokens. A passkey or a token whose owner is not allowed it is kept, and works again the moment they are. Holding `manage:system` makes no difference to any of them.',
     properties: {
-      allowPasskeys: {
-        type: 'boolean',
-        description:
-          'Whether a passkey may be registered or signed in with. Turned off, the passkeys already registered are kept and start working again the moment it is turned back on.'
-      },
-      allowProfileEditing: {
-        type: 'boolean',
-        description:
-          'Whether a user may edit their own profile. Off for an instance whose user records are owned by an identity provider.'
-      },
-      allowPersonalTokens: {
-        type: 'boolean',
-        description:
-          'Whether users may create personal access tokens. Turned off, the tokens already created stop working too; they are kept, and work again the moment it is turned back on.'
-      },
+      allowPasskeys: { $ref: 'AuthAudience#' },
+      allowProfileEditing: { $ref: 'AuthAudience#' },
+      allowPersonalTokens: { $ref: 'AuthAudience#' },
       clearCredentialsOnProviderLink: {
         type: 'boolean',
         description:

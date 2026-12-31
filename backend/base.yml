@@ -235,19 +235,28 @@ defaults:
       hideLocal: false
       loginBgUrl: ''
       secret: 'abcdef1234567890abcdef1234567890abcdef'
-      # Whether passkeys may be used at all. Off, a passkey can neither be registered nor signed in
-      # with — the ones already registered are kept, and work again the moment it is back on.
-      allowPasskeys: true
+      # Each `allow*` setting says who it is for: a mode — ALL, ONLY, EXCEPT or NONE — and the ids of
+      # the groups that ONLY and EXCEPT are about. See `helpers/authAudience.ts`.
+      #
+      # Who may use passkeys. Anybody else can neither register one nor sign in with one — the ones
+      # already registered are kept, and work again the moment their owner is allowed again.
+      allowPasskeys:
+        mode: ALL
+        groups: []
       # A shared domain that passkeys are bound to (the WebAuthn RP ID), so one passkey works on every
       # site whose hostname is that domain or a subdomain of it. Empty binds each passkey to the
       # hostname of the site it was registered on.
       passkeyRpId: ''
-      # Whether a user may edit their own profile — their name, their location, their avatar. Off
-      # for an instance whose user records come from an identity provider and are written there.
-      allowProfileEditing: true
-      # Whether users may create personal access tokens under their profile. Off, the tokens already
-      # created stop working as well — they are kept, and work again the moment it is back on.
-      allowPersonalTokens: true
+      # Who may edit their own profile — their name, their location, their avatar. Not the users whose
+      # records come from an identity provider and are written there.
+      allowProfileEditing:
+        mode: ALL
+        groups: []
+      # Who may have personal access tokens. For anybody else, the tokens already created stop working
+      # as well — they are kept, and work again the moment their owner is allowed again.
+      allowPersonalTokens:
+        mode: ALL
+        groups: []
       # Whether the first sign-in through an identity provider that links into an account that already
       # existed takes away every other way into that account: its local password, 2FA, passkeys,
       # personal access tokens and sessions. Off, an account somebody created (or registered) under a

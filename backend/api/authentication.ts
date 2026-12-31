@@ -1089,7 +1089,7 @@ async function routes(app: FastifyInstance) {
       }
     },
     async (req, reply) => {
-      if (!WIKI.models.authentication.arePasskeysAllowed()) {
+      if (!WIKI.models.authentication.isOffered('allowPasskeys')) {
         return reply.forbidden('Passkeys are turned off on this wiki.')
       }
       try {
@@ -1159,7 +1159,8 @@ async function routes(app: FastifyInstance) {
     async (req, reply) => {
       // -> The challenge is refused too, so this is the case of one issued before the setting was
       //    turned off. A passkey stops being a way in the moment it is: nothing here is deleted.
-      if (!WIKI.models.authentication.arePasskeysAllowed()) {
+      //    Whether its owner is among those allowed one is `verifyLogin`'s to ask, once it has a name.
+      if (!WIKI.models.authentication.isOffered('allowPasskeys')) {
         return reply.forbidden('Passkeys are turned off on this wiki.')
       }
       try {
@@ -1547,7 +1548,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get the instance-wide authentication settings',
         description:
-          'The settings that apply to every site: whether passkeys may be used and which domain they are bound to, whether a user may edit their own profile, whether users may create personal access tokens, and whether a first sign-in through an identity provider clears the other credentials of an account that already existed. The strategies a site offers are part of that site’s own configuration.',
+          'The settings that apply to every site: who may use passkeys and which domain they are bound to, who may edit their own profile, who may have personal access tokens, and whether a first sign-in through an identity provider clears the other credentials of an account that already existed. The strategies a site offers are part of that site’s own configuration.',
         tags: ['Authentication'],
         response: {
           200: { $ref: 'AuthConfig#' }
@@ -1571,7 +1572,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Update the instance-wide authentication settings',
         description:
-          'Accepts any subset of the fields, and applies at once on every instance — nothing here is read at boot. Turning passkeys off leaves the registered ones in place: they cannot be used while it is off, and work again as soon as it is back on.',
+          'Accepts any subset of the fields, and applies at once on every instance — nothing here is read at boot. Passkeys and personal access tokens whose owner is no longer allowed them are left in place: they cannot be used, and work again as soon as their owner is allowed them again.',
         tags: ['Authentication'],
         body: { $ref: 'AuthConfig#' },
         response: {
@@ -1596,7 +1597,7 @@ async function routes(app: FastifyInstance) {
         return reply.badRequest('No valid authentication setting was provided.')
       }
 
-      const invalid = WIKI.models.authentication.validate(patch)
+      const invalid = await WIKI.models.authentication.validate(patch)
       if (invalid) {
         return reply.badRequest(invalid)
       }
@@ -1607,7 +1608,16 @@ async function routes(app: FastifyInstance) {
 
       // -> Recorded in full, as the security settings are: none of these is a secret, and what
       //    they were set to is exactly what gets asked about after somebody loses a way in
-      await audit(req, 'admin', 'updateAuthConfig', patch)
+      //    -- under names of their own for the two whose key reads like a secret's, which the log
+      //    would redact (`sanitizeMeta`)
+      const { allowPersonalTokens, clearCredentialsOnProviderLink, ...recorded } = patch
+      await audit(req, 'admin', 'updateAuthConfig', {
+        ...recorded,
+        ...(allowPersonalTokens === undefined ? {} : { allowPats: allowPersonalTokens }),
+        ...(clearCredentialsOnProviderLink === undefined
+          ? {}
+          : { clearLoginsOnProviderLink: clearCredentialsOnProviderLink })
+      })
 
       return {
         ok: true,

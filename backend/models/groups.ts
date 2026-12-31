@@ -4,6 +4,7 @@ import { and, count, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm'
 import {
   authentication as authenticationTable,
   groups as groupsTable,
+  settings as settingsTable,
   sites as sitesTable,
   userGroups,
   users as usersTable
@@ -17,6 +18,7 @@ import {
   ruleIsScopedTo,
   type RulePageRef
 } from '../helpers/pageRules.ts'
+import { AUTH_AUDIENCE_SETTINGS } from './authentication.ts'
 import type { SystemIds } from './types.ts'
 import type { FastifyRequest } from 'fastify'
 
@@ -968,7 +970,8 @@ class Groups {
    * foreign key reaches. Left there, the id has no option in the strategy's Assign To picker to be
    * unselected by, and `authentication.validateStrategy` refuses every later save of that strategy.
    * And out of every site's maintenance bypass list (`config.maintenance.bypassGroups`), for the same
-   * reason: the site update route refuses a bypass list naming a group that does not exist.
+   * reason: the site update route refuses a bypass list naming a group that does not exist. And out of
+   * the instance-wide authentication settings that are for some groups only, for the same reason again.
    *
    * @param id Group ID
    * @param req The request making the change, whose own session is kept
@@ -1001,9 +1004,28 @@ class Groups {
           ))`
         })
         .where(sql`${sitesTable.config} -> 'maintenance' -> 'bypassGroups' ? ${id}::text`)
+      let authChanged = false
+      for (const setting of AUTH_AUDIENCE_SETTINGS) {
+        const audience = await tx
+          .update(settingsTable)
+          .set({
+            value: sql`jsonb_set(${settingsTable.value}, ARRAY[${setting}::text, 'groups'], (${settingsTable.value} -> ${setting}::text -> 'groups') - ${id}::text)`
+          })
+          .where(
+            and(
+              eq(settingsTable.key, 'auth'),
+              sql`${settingsTable.value} -> ${setting}::text -> 'groups' ? ${id}::text`
+            )
+          )
+        authChanged ||= (audience.rowCount ?? 0) > 0
+      }
       const deleted = await tx.delete(groupsTable).where(eq(groupsTable.id, id))
-      return { deleted, sitesChanged: (bypass.rowCount ?? 0) > 0 }
+      return { deleted, sitesChanged: (bypass.rowCount ?? 0) > 0, authChanged }
     })
+    if (result.authChanged) {
+      await WIKI.configSvc.loadFromDb()
+      WIKI.events.outbound.emit('reloadConfig')
+    }
     if (result.sitesChanged) {
       await WIKI.models.sites.reloadCacheEverywhere()
     }

@@ -422,7 +422,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: "Update the logged in user's own profile",
         description:
-          'Updates any subset of the profile fields; omitted ones are left unchanged. The name, handle, location, job title and pronouns require profile editing to be enabled on this wiki (Administration → Authentication) and are refused otherwise; the language, time zone, date and time formats, appearance and accessibility settings are the user’s own and are always accepted. The email cannot be changed here, and neither can any field an administrator owns.',
+          'Updates any subset of the profile fields; omitted ones are left unchanged. The name, handle, location, job title and pronouns require profile editing to be allowed for the account (Administration → Authentication) and are refused otherwise; the language, time zone, date and time formats, appearance and accessibility settings are the user’s own and are always accepted. The email cannot be changed here, and neither can any field an administrator owns.',
         tags: ['Users'],
         body: {
           $ref: 'UserProfileUpdate#'
@@ -468,11 +468,11 @@ async function routes(app: FastifyInstance) {
           ;(patch as Record<string, any>)[key] = req.body[key]
         }
       }
-      if (!WIKI.models.authentication.isProfileEditingAllowed()) {
+      if (!WIKI.models.authentication.isAllowedForRequest('allowProfileEditing', req)) {
         const refused = IDENTITY_PROFILE_FIELDS.filter((key) => patch[key] !== undefined)
         if (refused.length > 0) {
           return reply.forbidden(
-            `Profile editing is disabled on this wiki: ${refused.join(', ')} cannot be changed here.`
+            `Profile editing is turned off for your account: ${refused.join(', ')} cannot be changed here.`
           )
         }
       }
@@ -537,14 +537,14 @@ async function routes(app: FastifyInstance) {
         if (!requestUserId(req)) {
           throw app.httpErrors.unauthorized()
         }
-        if (!WIKI.models.authentication.isProfileEditingAllowed()) {
-          throw app.httpErrors.forbidden('Profile editing is disabled on this wiki.')
+        if (!WIKI.models.authentication.isAllowedForRequest('allowProfileEditing', req)) {
+          throw app.httpErrors.forbidden('Profile editing is turned off for your account.')
         }
         return payload
       },
       schema: {
         summary: "Replace the logged in user's own avatar",
-        description: `The body is the raw image, not a multipart form — send the file itself with its \`Content-Type\`. At most ${avatarUploadLimit / 1024 / 1024} MB, and it must really be one of the accepted formats: the bytes are checked, not the declared type. Resized to a 180x180 JPEG when the Sharp extension is installed, which refuses an image that is damaged; otherwise stored as uploaded. Requires profile editing to be enabled on this wiki (Administration → Authentication).`,
+        description: `The body is the raw image, not a multipart form — send the file itself with its \`Content-Type\`. At most ${avatarUploadLimit / 1024 / 1024} MB, and it must really be one of the accepted formats: the bytes are checked, not the declared type. Resized to a 180x180 JPEG when the Sharp extension is installed, which refuses an image that is damaged; otherwise stored as uploaded. Requires profile editing to be allowed for the account (Administration → Authentication).`,
         tags: ['Users'],
         consumes: [...imageMimeTypes],
         response: {
@@ -606,7 +606,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: "Remove the logged in user's own avatar",
         description:
-          'Leaves the user to be rendered as a placeholder again. Succeeds even if there was no avatar to remove. Requires profile editing to be enabled on this wiki (Administration → Authentication).',
+          'Leaves the user to be rendered as a placeholder again. Succeeds even if there was no avatar to remove. Requires profile editing to be allowed for the account (Administration → Authentication).',
         tags: ['Users'],
         response: {
           200: {
@@ -629,8 +629,8 @@ async function routes(app: FastifyInstance) {
       if (!userId) {
         return reply.unauthorized()
       }
-      if (!WIKI.models.authentication.isProfileEditingAllowed()) {
-        return reply.forbidden('Profile editing is disabled on this wiki.')
+      if (!WIKI.models.authentication.isAllowedForRequest('allowProfileEditing', req)) {
+        return reply.forbidden('Profile editing is turned off for your account.')
       }
 
       await WIKI.models.users.clearAvatar(userId)
@@ -1221,8 +1221,8 @@ async function routes(app: FastifyInstance) {
         return reply.unauthorized()
       }
 
-      if (!WIKI.models.authentication.arePasskeysAllowed()) {
-        return reply.forbidden('Passkeys are turned off on this wiki.')
+      if (!WIKI.models.authentication.isAllowedForRequest('allowPasskeys', req)) {
+        return reply.forbidden('Passkeys are turned off for your account.')
       }
 
       try {
@@ -1288,8 +1288,8 @@ async function routes(app: FastifyInstance) {
         return reply.unauthorized()
       }
 
-      if (!WIKI.models.authentication.arePasskeysAllowed()) {
-        return reply.forbidden('Passkeys are turned off on this wiki.')
+      if (!WIKI.models.authentication.isAllowedForRequest('allowPasskeys', req)) {
+        return reply.forbidden('Passkeys are turned off for your account.')
       }
 
       try {

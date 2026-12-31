@@ -4,10 +4,12 @@ paths:
   - "backend/index.ts"
   - "backend/models/personalTokens.ts"
   - "backend/models/apiKeys.ts"
+  - "backend/helpers/authAudience.ts"
   - "backend/helpers/requester.ts"
   - "frontend/src/helpers/personalTokens.js"
   - "frontend/src/pages/ProfileTokens.vue"
   - "frontend/src/components/PersonalToken*.vue"
+  - "frontend/src/components/AuthAudienceSetting.vue"
 ---
 
 # Personal access tokens
@@ -31,7 +33,12 @@ request, narrowed to its scopes.
   The categories are `TOKEN_SCOPE_CATEGORIES`, mirrored in `frontend/src/helpers/personalTokens.js`.
   `datarooms` is on no route, being for the MCP tools alone: a data room refuses every token on `/_api`.
   There is no admin category by design; automating the admin area is what system keys are for.
-- **`auth.allowPersonalTokens` (Admin → Authentication → Configuration) switches use off as well as
-  creation**, as does the API's own switch. The rows are kept and work again when it is turned back
-  on. Revoking deletes the row; the audit log keeps the record (`meta.patId` — never `tokenId`, which
+- **`auth.allowPersonalTokens` (Admin → Authentication → Configuration) decides use as well as
+  creation**, as does the API's own switch. It is one of the settings that are each for everybody, only
+  some groups, everybody except some groups, or nobody (`helpers/authAudience.ts`), so ask
+  `authentication.isAllowedForRequest(setting, req)` — or `isAllowed(setting, groupIds)` for an account
+  that is not the requester — and `isOffered(setting)` only where nobody has been named yet.
+  `verifyClaims` asks on every request, OAuth at the consent, the exchange and the refresh.
+  `manage:system` does not bypass it. The rows are kept and work again when the owner is allowed
+  again. Revoking deletes the row; the audit log keeps the record (`meta.patId` — never `tokenId`, which
   `sanitizeMeta` would redact as a secret).

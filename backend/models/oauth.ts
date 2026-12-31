@@ -137,12 +137,15 @@ class OAuth {
     return `${origin}/_mcp`
   }
 
-  /** Whether the flow is offered at all: it exists to connect MCP clients. */
+  /**
+   * Whether the flow is offered at all: it exists to connect MCP clients. Whether an account may grant
+   * anything is asked where one is known: at the consent, and at every exchange and refresh.
+   */
   isAvailable(): boolean {
     return (
       WIKI.models.mcp.isEnabled() &&
       WIKI.config.api?.isEnabled === true &&
-      WIKI.models.authentication.arePersonalTokensAllowed()
+      WIKI.models.authentication.isOffered('allowPersonalTokens')
     )
   }
 
@@ -412,6 +415,7 @@ class OAuth {
     if (!client) {
       throw invalid()
     }
+    await this.assertMayHoldTokens(row.userId)
     const held = await WIKI.db.$count(tokensTable, eq(tokensTable.userId, row.userId))
     if (held >= MAX_TOKENS_PER_USER) {
       throw new OAuthError(
@@ -493,6 +497,7 @@ class OAuth {
     if (!row.isActive) {
       throw invalid()
     }
+    await this.assertMayHoldTokens(row.userId)
     const next = randomSecret()
     const swapped = await WIKI.db
       .update(tokensTable)
@@ -503,6 +508,21 @@ class OAuth {
       throw invalid()
     }
     return this.tokenResponse(id, row.userId, next, row.scopes as TokenScope[])
+  }
+
+  /**
+   * Refuse a token to an account that personal access tokens are turned off for, which is what a grant
+   * is. `verifyClaims` would refuse the token anyway; saying so here is what tells the client to stop
+   * refreshing. The grant itself is kept, as every other personal token is.
+   */
+  private async assertMayHoldTokens(userId: string): Promise<void> {
+    const groupIds = await WIKI.models.users.getUserGroupIds(userId)
+    if (!WIKI.models.authentication.isAllowed('allowPersonalTokens', groupIds)) {
+      throw new OAuthError(
+        'invalid_grant',
+        'Personal access tokens are turned off for this account.'
+      )
+    }
   }
 
   /** An access token for a grant: the personal-token audience, naming the grant's row, for an hour. */

@@ -437,18 +437,13 @@
             {{ t('admin.auth.config') }}
             <template #hint>{{ t('admin.auth.configHint') }}</template>
           </w-card-header>
-          <w-item tag="label">
-            <blueprint-icon class="self-start" icon="fingerprint-scan" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.auth.allowPasskeys`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.auth.allowPasskeysHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle
-                v-model="state.config.allowPasskeys"
-                :aria-label="t(`admin.auth.allowPasskeys`)" />
-            </w-item-section>
-          </w-item>
+          <auth-audience-setting
+            v-model="state.config.allowPasskeys"
+            icon="fingerprint-scan"
+            :label="t(`admin.auth.allowPasskeys`)"
+            :hint="t(`admin.auth.allowPasskeysHint`)"
+            :groups="state.groups"
+            :loading-groups="state.loadingGroups" />
           <w-separator class="my-2" inset />
           <w-item>
             <blueprint-icon class="self-start" icon="website" />
@@ -466,31 +461,21 @@
             </w-item-section>
           </w-item>
           <w-separator class="my-2" inset />
-          <w-item tag="label">
-            <blueprint-icon class="self-start" icon="administrator-male" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.auth.allowProfileEditing`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.auth.allowProfileEditingHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle
-                v-model="state.config.allowProfileEditing"
-                :aria-label="t(`admin.auth.allowProfileEditing`)" />
-            </w-item-section>
-          </w-item>
+          <auth-audience-setting
+            v-model="state.config.allowProfileEditing"
+            icon="administrator-male"
+            :label="t(`admin.auth.allowProfileEditing`)"
+            :hint="t(`admin.auth.allowProfileEditingHint`)"
+            :groups="state.groups"
+            :loading-groups="state.loadingGroups" />
           <w-separator class="my-2" inset />
-          <w-item tag="label">
-            <blueprint-icon class="self-start" icon="api" />
-            <w-item-section>
-              <w-item-label>{{ t(`admin.auth.allowPersonalTokens`) }}</w-item-label>
-              <w-item-label caption>{{ t(`admin.auth.allowPersonalTokensHint`) }}</w-item-label>
-            </w-item-section>
-            <w-item-section avatar>
-              <w-toggle
-                v-model="state.config.allowPersonalTokens"
-                :aria-label="t(`admin.auth.allowPersonalTokens`)" />
-            </w-item-section>
-          </w-item>
+          <auth-audience-setting
+            v-model="state.config.allowPersonalTokens"
+            icon="api"
+            :label="t(`admin.auth.allowPersonalTokens`)"
+            :hint="t(`admin.auth.allowPersonalTokensHint`)"
+            :groups="state.groups"
+            :loading-groups="state.loadingGroups" />
           <w-separator class="my-2" inset />
           <w-item tag="label">
             <blueprint-icon class="self-start" icon="password-reset" />
@@ -526,6 +511,8 @@ import { useMeta } from '@/composables/meta'
 import { notify } from '@/composables/notify'
 import { loading } from '@/composables/loading'
 import { confirm } from '@/composables/dialog'
+
+import AuthAudienceSetting from '@/components/AuthAudienceSetting.vue'
 
 import { useAuthConfigStore } from '@/stores/authConfig'
 import { useSiteStore } from '@/stores/site'
@@ -572,10 +559,10 @@ const state = reactive({
   },
   /** The instance-wide settings, which belong to no strategy — the Configuration screen. */
   config: {
-    allowPasskeys: true,
+    allowPasskeys: { mode: 'ALL', groups: [] },
     passkeyRpId: '',
-    allowProfileEditing: true,
-    allowPersonalTokens: true,
+    allowProfileEditing: { mode: 'ALL', groups: [] },
+    allowPersonalTokens: { mode: 'ALL', groups: [] },
     clearCredentialsOnProviderLink: false
   },
   // -> Read only, and only to warn: with the proxy headers untrusted, a redirect strategy's
@@ -710,12 +697,12 @@ async function load() {
     state.trustsProxies = security?.proxyTrust?.mode !== 'NONE'
     state.config = { ...state.config, ...config }
     /*
-      The running app holds these from `bootstrap`, which answered before this screen touched them —
-      so without this, an administrator who turns passkeys off goes on being offered a passkey on the
-      login screen (and their own profile goes on offering to register one) until the next full load.
-      Here rather than in `save`, so opening the screen also settles a change made from elsewhere.
+      The running app holds what these come to for this account from `bootstrap`, which answered before
+      this screen touched them — so without this, an administrator who turns passkeys off goes on being
+      offered to register one on their own profile until the next full load. Here rather than in `save`,
+      so opening the screen also settles a change made from elsewhere.
     */
-    authConfigStore.apply(state.config)
+    await authConfigStore.refresh()
     state.activeStrategies = (strategies ?? []).map((str) => {
       const mod = state.strategies.find((m) => m.key === str.module) ?? {
         key: str.module,

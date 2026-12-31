@@ -2,8 +2,14 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { load } from 'js-yaml'
 import { asc, eq } from 'drizzle-orm'
+import { uniq } from 'es-toolkit/array'
+import { pick } from 'es-toolkit/object'
+import { hasAudience, isInAudience } from '../helpers/authAudience.ts'
 import { isSensitiveMask, parseModuleProps } from '../helpers/common.ts'
 import { authentication as authenticationTable, groups as groupsTable } from '../db/schema.ts'
+import { requestUser } from '../helpers/requester.ts'
+import type { FastifyRequest } from 'fastify'
+import type { AuthAudience } from '../helpers/authAudience.ts'
 import type { ModuleProp } from '../helpers/common.ts'
 import type { SystemIds } from './types.ts'
 
@@ -169,15 +175,34 @@ function isBuiltInLocal(id: string): boolean {
 }
 
 /**
- * The instance-wide authentication switches: the on/off half of the settings a person sets on the
- * Configuration screen. The rest of the `auth` settings blob — the session secret, the signing
- * keypair, the seeded IDs — is the installation's own and is never read or written through here.
+ * The instance-wide authentication settings that are each for everybody, for some groups or for nobody
+ * (`helpers/authAudience.ts`). Ask `isAllowed` / `isAllowedForRequest` about somebody, and `isOffered`
+ * where nobody has been named yet.
+ *
+ * `manage:system` bypasses none of them: they are about how an account may be used rather than about
+ * what it may do, and a wiki that refuses its administrators personal access tokens means it. An
+ * administrator is one change on this screen away from any of them.
+ *
+ * What somebody already has is kept while they are left out, and works again once they are not: a
+ * wiki that forgot every passkey or token in the meantime would have made these a one-way door.
+ *
+ * - `allowPasskeys` — registering a passkey and signing in with one.
+ * - `allowProfileEditing` — editing the fields of one's own profile that an identity provider would
+ *   own. Instance-wide rather than per site: the profile is one record on one account, and an account
+ *   that reaches two sites cannot have it editable on one of them and not the other.
+ * - `allowPersonalTokens` — creating personal access tokens AND using them: an administrator taking
+ *   this away wants the tokens already out there to stop working, and the other way to get that,
+ *   regenerating the certificates, would take every system API key down with them.
+ *
+ * The rest of the `auth` settings blob — the session secret, the signing keypair, the seeded IDs — is
+ * the installation's own and is never read or written through here.
  */
-export const AUTH_SWITCHES = [
+export const AUTH_AUDIENCE_SETTINGS = [
   'allowPasskeys',
   'allowProfileEditing',
   'allowPersonalTokens'
 ] as const
+export type AuthAudienceSetting = (typeof AUTH_AUDIENCE_SETTINGS)[number]
 
 /**
  * A domain name as WebAuthn accepts one for an RP ID: dot-separated labels of letters, digits and
@@ -191,25 +216,45 @@ const RP_ID_PATTERN =
  * Authentication model
  */
 class Authentication {
+  /** Whether somebody belonging to these groups is allowed what a setting is about. */
+  isAllowed(setting: AuthAudienceSetting, groupIds: readonly string[]): boolean {
+    return isInAudience(WIKI.config.auth[setting], groupIds)
+  }
+
+  /** `isAllowed`, for the account a request acts as. */
+  isAllowedForRequest(setting: AuthAudienceSetting, req: FastifyRequest): boolean {
+    return this.isAllowed(setting, WIKI.models.groups.groupIdsForRequest(req))
+  }
+
   /**
-   * The instance-wide switches, which say what is on offer and so are anybody's to know —
-   * `bootstrap` hands them to a browser before there is a session.
+   * Whether anybody at all is allowed what a setting is about. For where it is asked before it is
+   * known who is asking: the login screen offering passkeys, and the OAuth endpoints.
    */
-  getPublicConfig(): Record<string, any> {
-    const auth = WIKI.config.auth ?? {}
-    const config: Record<string, any> = {}
-    for (const field of AUTH_SWITCHES) {
-      config[field] = auth[field] !== false
-    }
-    return config
+  isOffered(setting: AuthAudienceSetting): boolean {
+    return hasAudience(WIKI.config.auth[setting])
+  }
+
+  /**
+   * What the app is told as it loads, by `bootstrap`: whether the requester is allowed each of these,
+   * or, for one who has not signed in, whether anybody is. Never the groups, which are not a visitor's
+   * to know.
+   */
+  getPublicConfig(req: FastifyRequest): Record<AuthAudienceSetting, boolean> {
+    const isSignedIn = requestUser(req) !== null
+    return Object.fromEntries(
+      AUTH_AUDIENCE_SETTINGS.map((setting) => [
+        setting,
+        isSignedIn ? this.isAllowedForRequest(setting, req) : this.isOffered(setting)
+      ])
+    ) as Record<AuthAudienceSetting, boolean>
   }
 
   /** The instance-wide authentication settings, as the admin area expects them. */
   getConfig(): Record<string, any> {
     return {
-      ...this.getPublicConfig(),
+      ...pick(WIKI.config.auth, [...AUTH_AUDIENCE_SETTINGS]),
       passkeyRpId: WIKI.config.auth?.passkeyRpId ?? '',
-      // -> Not one of the public switches: it says nothing about what a visitor is offered, only
+      // -> Not one `bootstrap` reports on: it says nothing about what a visitor is offered, only
       //    what happens to an account behind the scenes
       clearCredentialsOnProviderLink: this.clearsCredentialsOnProviderLink()
     }
@@ -223,9 +268,11 @@ class Authentication {
    */
   pickFields(body: Record<string, any>): Record<string, any> {
     const patch: Record<string, any> = {}
-    for (const field of AUTH_SWITCHES) {
+    for (const field of AUTH_AUDIENCE_SETTINGS) {
       if (body[field] !== undefined) {
-        patch[field] = Boolean(body[field])
+        const { mode, groups } = body[field] as AuthAudience
+        const isAboutGroups = mode === 'ONLY' || mode === 'EXCEPT'
+        patch[field] = { mode, groups: isAboutGroups ? uniq(groups ?? []) : [] }
       }
     }
     if (body.clearCredentialsOnProviderLink !== undefined) {
@@ -244,9 +291,22 @@ class Authentication {
    *
    * @returns The reason it is invalid, or null when it is fine
    */
-  validate(patch: Record<string, any>): string | null {
+  async validate(patch: Record<string, any>): Promise<string | null> {
     if (patch.passkeyRpId && !RP_ID_PATTERN.test(patch.passkeyRpId)) {
       return `"${patch.passkeyRpId}" is not a valid passkey domain. Enter a domain name only, such as example.com, without a protocol, port or path.`
+    }
+    for (const field of AUTH_AUDIENCE_SETTINGS) {
+      const audience: AuthAudience | undefined = patch[field]
+      if (!audience || audience.groups.length < 1) {
+        continue
+      }
+      const known = await WIKI.models.groups.resolveGroupIds(audience.groups)
+      if (known.length !== audience.groups.length) {
+        return `A group selected for ${field} does not exist.`
+      }
+      if (known.includes(WIKI.data.systemIds.guestsGroupId)) {
+        return `The guests group cannot be selected for ${field}.`
+      }
     }
     return null
   }
@@ -265,38 +325,6 @@ class Authentication {
       return false
     }
     return true
-  }
-
-  /**
-   * Whether a passkey may be registered or signed in with.
-   *
-   * Turned off, the passkeys already registered are left where they are rather than deleted — this
-   * is a setting an administrator can turn back on, and a wiki that forgot every passkey in the
-   * meantime would have made that a one-way door.
-   */
-  arePasskeysAllowed(): boolean {
-    return WIKI.config.auth?.allowPasskeys !== false
-  }
-
-  /**
-   * Whether a user may edit their own profile.
-   *
-   * Instance-wide rather than per site: the profile is one record on one account, and an account
-   * that reaches two sites of an instance cannot have it editable on one of them and not the other.
-   */
-  isProfileEditingAllowed(): boolean {
-    return WIKI.config.auth?.allowProfileEditing !== false
-  }
-
-  /**
-   * Whether personal access tokens may be created and used.
-   *
-   * Both, not only created: an administrator turning this off wants the tokens already out there to
-   * stop working, and the alternative way to get that — regenerating the certificates — would take
-   * every system API key down with them. The tokens are kept, so turning it back on restores them.
-   */
-  arePersonalTokensAllowed(): boolean {
-    return WIKI.config.auth?.allowPersonalTokens !== false
   }
 
   /**

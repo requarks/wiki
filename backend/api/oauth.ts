@@ -17,10 +17,16 @@ import type { KeyExpiration } from '../models/apiKeys.ts'
  * token reaches these. Granting access is something a person does, in the wiki, looking at it.
  */
 
-/** Whether this session's account may connect an AI assistant at all. */
+/**
+ * Whether this session's account may connect an AI assistant at all: it takes `use:mcp`, and being
+ * allowed personal access tokens, since a grant is one.
+ */
 function mayUseMcp(req: FastifyRequest): boolean {
   const permissions = req.session.permissions ?? []
-  return permissions.includes('use:mcp') || permissions.includes('manage:system')
+  return (
+    (permissions.includes('use:mcp') || permissions.includes('manage:system')) &&
+    WIKI.models.authentication.isAllowedForRequest('allowPersonalTokens', req)
+  )
 }
 
 /** The answer for a request that cannot go on, as the screen needs it. */
@@ -60,7 +66,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Describe an OAuth sign-in request',
         description:
-          'What the consent screen shows: which client is asking, where it will send the browser back to, and the scopes it asked for (or the read-only default when it asked for none). Checked here exactly as `/_oauth/authorize` checks it. Needs a signed-in session; `mayUse` says whether this account holds `use:mcp`, without which it cannot grant anything.',
+          'What the consent screen shows: which client is asking, where it will send the browser back to, and the scopes it asked for (or the read-only default when it asked for none). Checked here exactly as `/_oauth/authorize` checks it. Needs a signed-in session; `mayUse` says whether this account holds `use:mcp` and is allowed personal access tokens, without which it cannot grant anything.',
         tags: ['OAuth'],
         querystring: requestProperties
       }
@@ -109,7 +115,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Approve or deny an OAuth sign-in request',
         description:
-          "Answers with where to send the browser: back to the client with a code, or with `access_denied`. An approval grants the scopes given — at least `mcp:read`, since the grant is for the MCP server alone — for the lifetime given, and is listed with the account's personal access tokens once the client has exchanged the code. Needs a signed-in session holding `use:mcp`.",
+          "Answers with where to send the browser: back to the client with a code, or with `access_denied`. An approval grants the scopes given — at least `mcp:read`, since the grant is for the MCP server alone — for the lifetime given, and is listed with the account's personal access tokens once the client has exchanged the code. Needs a signed-in session holding `use:mcp`, of an account allowed personal access tokens.",
         tags: ['OAuth'],
         body: {
           type: 'object',
@@ -152,7 +158,7 @@ async function routes(app: FastifyInstance) {
       }
       if (!mayUseMcp(req)) {
         return reply.forbidden(
-          'You may not connect an AI assistant to this wiki: that takes the use:mcp permission.'
+          'You may not connect an AI assistant to this wiki: that takes the use:mcp permission, and being allowed personal access tokens.'
         )
       }
       const siteId = WIKI.sitesMappings[req.hostname] || WIKI.sitesMappings['*']

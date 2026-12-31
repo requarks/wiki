@@ -105,7 +105,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Create a personal access token',
         description:
-          'The response carries the token, which is the only time it can be read: only its last characters are stored. Sent as a bearer token, it acts as the user who created it — their groups, their page rules, their name on whatever it writes — on the routes its scopes reach, and on no others.\n\nRefused while personal access tokens are turned off on this wiki (Administration → Authentication). Needs a signed-in session: no personal access token can create another.',
+          'The response carries the token, which is the only time it can be read: only its last characters are stored. Sent as a bearer token, it acts as the user who created it — their groups, their page rules, their name on whatever it writes — on the routes its scopes reach, and on no others.\n\nRefused for an account that personal access tokens are turned off for (Administration → Authentication). Needs a signed-in session: no personal access token can create another.',
         tags: ['Personal Access Tokens'],
         body: {
           type: 'object',
@@ -147,8 +147,8 @@ async function routes(app: FastifyInstance) {
       if (!userId) {
         return reply
       }
-      if (!WIKI.models.authentication.arePersonalTokensAllowed()) {
-        return reply.forbidden('Personal access tokens are disabled on this wiki.')
+      if (!WIKI.models.authentication.isAllowedForRequest('allowPersonalTokens', req)) {
+        return reply.forbidden('Personal access tokens are turned off for your account.')
       }
       if (!/^[^<>"]+$/.test(req.body.name)) {
         return reply.badRequest('Token name contains invalid characters.')
@@ -195,7 +195,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Delete a personal access token',
         description:
-          'The token stops working on its next request. Allowed while personal access tokens are turned off, so that a user can clean up.\n\nNeeds a signed-in session: no personal access token can delete one.',
+          'The token stops working on its next request. Allowed while personal access tokens are turned off for the account, so that a user can clean up.\n\nNeeds a signed-in session: no personal access token can delete one.',
         tags: ['Personal Access Tokens'],
         params: {
           type: 'object',

@@ -281,12 +281,6 @@ class PersonalTokens {
    * @throws ApiKeyError with a reason suitable for a 401 response
    */
   async verifyClaims(claims: JwtClaims): Promise<ApiKeyIdentity> {
-    // -> Switching the feature off switches the tokens off, not only the button that makes them: an
-    //    administrator turning this off wants what is out there to stop working. The rows are kept,
-    //    and work again if it is turned back on.
-    if (!WIKI.models.authentication.arePersonalTokensAllowed()) {
-      throw new ApiKeyError('Personal access tokens are disabled on this wiki.')
-    }
     if (typeof claims.id !== 'string' || typeof claims.sub !== 'string') {
       throw new ApiKeyError('Token is not a personal access token.')
     }
@@ -327,6 +321,14 @@ class PersonalTokens {
       .from(userGroups)
       .innerJoin(groupsTable, eq(groupsTable.id, userGroups.groupId))
       .where(eq(userGroups.userId, row.userId))
+    const groupIds = groups.map((g) => g.id)
+
+    // -> Taking the feature away takes the tokens away, not only the button that makes them: an
+    //    administrator doing so wants what is out there to stop working. The rows are kept, and work
+    //    again once their owner is allowed them again.
+    if (!WIKI.models.authentication.isAllowed('allowPersonalTokens', groupIds)) {
+      throw new ApiKeyError('Personal access tokens are turned off for this account.')
+    }
 
     this.#touch(claims.id)
 
@@ -334,7 +336,7 @@ class PersonalTokens {
     return {
       kind: 'personal',
       id: claims.id,
-      groupIds: groups.map((g: any) => g.id),
+      groupIds,
       permissions: uniq(flatten(groups.map((g: any) => (g.permissions ?? []) as string[]))),
       // -> The same fields `users.updateSession` copies onto a session, so that a route reading the
       //    user cannot tell which of the two it was handed

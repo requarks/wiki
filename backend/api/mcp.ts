@@ -115,7 +115,10 @@ async function routes(app: FastifyInstance) {
             type: 'object',
             properties: {
               isApiEnabled: { type: 'boolean' },
-              arePersonalTokensAllowed: { type: 'boolean' },
+              arePersonalTokensAllowed: {
+                type: 'boolean',
+                description: 'Whether anybody may have personal access tokens.'
+              },
               isRendererAvailable: { type: 'boolean' }
             }
           }
@@ -125,7 +128,7 @@ async function routes(app: FastifyInstance) {
     async () => {
       return {
         isApiEnabled: WIKI.config.api.isEnabled === true,
-        arePersonalTokensAllowed: WIKI.models.authentication.arePersonalTokensAllowed(),
+        arePersonalTokensAllowed: WIKI.models.authentication.isOffered('allowPersonalTokens'),
         isRendererAvailable: await WIKI.models.rendering.isAvailable()
       }
     }

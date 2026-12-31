@@ -26,7 +26,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Everything the app needs to start',
         description:
-          'The site for the hostname, the system flags, the instance-wide authentication settings and the current session — the same answers `sites/{hostname}`, `system/flags`, `authentication/config` and `users/whoami` give, in one request.\n\nThe authentication settings are here rather than read from their own endpoint because that one is behind `manage:system`, while what they decide — whether a passkey may be signed in with, whether a profile may be edited — has to be known to whoever is looking, logged in or not.\n\nCarries the session, so it is never cached.',
+          'The site for the hostname, the system flags, what the instance-wide authentication settings allow the requester and the current session, in one request.\n\nThe settings themselves are `authentication/config`, behind `manage:system`. What is here is what they come to for whoever is looking, logged in or not — whether a passkey may be signed in with, whether a profile may be edited.\n\nCarries the session, so it is never cached.',
         tags: ['System'],
         querystring: {
           type: 'object',
@@ -45,7 +45,7 @@ async function routes(app: FastifyInstance) {
             properties: {
               site: { $ref: 'Site#' },
               flags: { $ref: 'SystemFlags#' },
-              auth: { $ref: 'AuthConfig#' },
+              auth: { $ref: 'AuthAllowances#' },
               user: {
                 type: 'object',
                 description:
@@ -89,7 +89,7 @@ async function routes(app: FastifyInstance) {
           maintenance: maintenanceForRequest(req, site.id)
         },
         flags: WIKI.models.flags.getFlags(),
-        auth: WIKI.models.authentication.getPublicConfig(),
+        auth: WIKI.models.authentication.getPublicConfig(req),
         user: whoAmI(req),
         locales: await WIKI.models.locales.getInstalledLocales()
       }

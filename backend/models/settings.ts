@@ -71,10 +71,10 @@ class Settings {
           rootAdminGroupId: ids.groupAdminId,
           rootAdminUserId: ids.userAdminId,
           guestUserId: ids.userGuestId,
-          allowPasskeys: true,
+          allowPasskeys: { mode: 'ALL', groups: [] },
           passkeyRpId: '',
-          allowProfileEditing: true,
-          allowPersonalTokens: true,
+          allowProfileEditing: { mode: 'ALL', groups: [] },
+          allowPersonalTokens: { mode: 'ALL', groups: [] },
           clearCredentialsOnProviderLink: false
         }
       },

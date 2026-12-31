@@ -356,15 +356,19 @@ async function claimTfaAttempt(token: string): Promise<number | null> {
  * linked to it, plus every registered passkey.
  *
  * A provider that is itself restricted does not count — it is no way in either. Neither is a passkey
- * on an instance where passkeys are turned off, however many the account has registered. The ones
+ * for an account that is not allowed them, however many it has registered. The ones
  * that do count are counted whichever host they were registered against: on a multi-site instance one
  * bound to another site still leaves the account reachable, which is what this guards against.
  */
-function countAlternativeLogins({ auth, passkeys }: UserCredentials, strategyId: string): number {
+function countAlternativeLogins(
+  { auth, passkeys }: UserCredentials,
+  strategyId: string,
+  mayUsePasskeys: boolean
+): number {
   const otherProviders = Object.entries(auth).filter(
     ([id, config]) => id !== strategyId && !config?.restrictLogin
   ).length
-  return otherProviders + (WIKI.models.authentication.arePasskeysAllowed() ? passkeys.length : 0)
+  return otherProviders + (mayUsePasskeys ? passkeys.length : 0)
 }
 
 /** Selection shared by the list / detail queries. Never includes `auth` or `passkeys`. */
@@ -1546,6 +1550,10 @@ class Users {
     */
     const strategies = await WIKI.models.authentication.getActiveStrategies()
     const isTfaRequiredByGroup = await this.isTfaRequiredByGroup(userId)
+    const mayUsePasskeys = WIKI.models.authentication.isAllowed(
+      'allowPasskeys',
+      await this.getUserGroupIds(userId)
+    )
     const methods: UserProfileAuthMethod[] = []
     const credentials: UserCredentials = {
       auth: (user.auth ?? {}) as Record<string, any>,
@@ -1569,7 +1577,8 @@ class Users {
             (strategy?.config as Record<string, any>)?.enforceTfa
           ),
           isPasswordLoginEnabled: !config.restrictLogin,
-          canDisablePasswordLogin: countAlternativeLogins(credentials, strategyId) > 0,
+          canDisablePasswordLogin:
+            countAlternativeLogins(credentials, strategyId, mayUsePasskeys) > 0,
           // -> `!== false` rather than `=== true`, so a module that declares no such prop at all is
           //    not read as forbidding something it has no opinion about
           canChangePassword:
@@ -1681,11 +1690,15 @@ class Users {
       throw new Error('ERR_PASSWORD_LOGIN_NOT_APPLICABLE')
     }
 
+    const mayUsePasskeys = WIKI.models.authentication.isAllowed(
+      'allowPasskeys',
+      await this.getUserGroupIds(userId)
+    )
     const isUpdated = await this.updateCredentials(userId, (current) => {
       if (!current.auth[strategyId]?.password) {
         throw new Error('ERR_PASSWORD_LOGIN_NOT_APPLICABLE')
       }
-      if (!isEnabled && countAlternativeLogins(current, strategyId) < 1) {
+      if (!isEnabled && countAlternativeLogins(current, strategyId, mayUsePasskeys) < 1) {
         throw new Error('ERR_NO_OTHER_LOGIN_METHOD')
       }
       current.auth[strategyId] = { ...current.auth[strategyId], restrictLogin: !isEnabled }

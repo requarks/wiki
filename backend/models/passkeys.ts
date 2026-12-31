@@ -387,7 +387,7 @@ class Passkeys {
    *
    * @param pending The challenge `startLogin()` handed out, off the session
    * @returns The same shape a password login returns, so the client handles both the same way
-   * @throws `ERR_LOGIN_FAILED`, `ERR_INACTIVE_USER` or `ERR_USER_NOT_VERIFIED`
+   * @throws `ERR_LOGIN_FAILED`, `ERR_INACTIVE_USER`, `ERR_USER_NOT_VERIFIED` or `ERR_PK_NOT_ALLOWED`
    */
   async verifyLogin(
     {
@@ -496,6 +496,15 @@ class Passkeys {
     }
     if (!user.isVerified) {
       throw new Error('ERR_USER_NOT_VERIFIED')
+    }
+    // -> The first moment it is known whose passkey this is, and after it has been proven to be
+    //    theirs, so that the answer says nothing about an account to anybody else
+    const groupIds = await WIKI.models.users.getUserGroupIds(user.id)
+    if (!WIKI.models.authentication.isAllowed('allowPasskeys', groupIds)) {
+      WIKI.models.flags.authDebug(
+        `Passkey login rejected: passkeys are turned off for user ${user.id} <${user.email}>`
+      )
+      throw new Error('ERR_PK_NOT_ALLOWED')
     }
 
     WIKI.models.flags.authDebug(
