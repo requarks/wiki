@@ -477,6 +477,21 @@
             :groups="state.groups"
             :loading-groups="state.loadingGroups" />
           <w-separator class="my-2" inset />
+          <w-item>
+            <blueprint-icon class="self-start" icon="timer" />
+            <w-item-section>
+              <w-item-label>{{ t(`admin.auth.sessionTimeout`) }}</w-item-label>
+              <w-item-label caption>{{ t(`admin.auth.sessionTimeoutHint`) }}</w-item-label>
+            </w-item-section>
+            <w-item-section style="flex: 0 0 200px">
+              <w-input
+                v-model="state.config.sessionTimeout"
+                dense
+                :placeholder="t(`admin.auth.sessionTimeoutPlaceholder`)"
+                :aria-label="t(`admin.auth.sessionTimeout`)" />
+            </w-item-section>
+          </w-item>
+          <w-separator class="my-2" inset />
           <w-item tag="label">
             <blueprint-icon class="self-start" icon="password-reset" />
             <w-item-section>
@@ -563,7 +578,8 @@ const state = reactive({
     passkeyRpId: '',
     allowProfileEditing: { mode: 'ALL', groups: [] },
     allowPersonalTokens: { mode: 'ALL', groups: [] },
-    clearCredentialsOnProviderLink: false
+    clearCredentialsOnProviderLink: false,
+    sessionTimeout: ''
   },
   // -> Read only, and only to warn: with the proxy headers untrusted, a redirect strategy's
   //    callback URL carries the proxy's protocol and host rather than the wiki's
@@ -811,7 +827,8 @@ async function save() {
         passkeyRpId: state.config.passkeyRpId,
         allowProfileEditing: state.config.allowProfileEditing,
         allowPersonalTokens: state.config.allowPersonalTokens,
-        clearCredentialsOnProviderLink: state.config.clearCredentialsOnProviderLink
+        clearCredentialsOnProviderLink: state.config.clearCredentialsOnProviderLink,
+        sessionTimeout: state.config.sessionTimeout
       }
     }).json()
     if (!resp?.ok) {

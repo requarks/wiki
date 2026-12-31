@@ -161,6 +161,11 @@ Conventions established during the conversion, worth following in new code:
   `/_icons`, `/_site`, `/favicon.ico`, `/robots.txt`) are served WITHOUT the session, so they keep
   their caching and cost no session row — which means nothing under them may read the session, and a
   route added there sees every requester as a guest.
+- **The session timeout is `auth.sessionTimeout`, read through `sessions.timeoutSeconds()`** and never
+  held: it is an idle timeout, counted from `updatedAt`, which every request with a session moves.
+  `sessions.get` is what applies it and gives a stored session the current lifetime, because
+  @fastify/session otherwise keeps for good the one a session was created with. So a change reaches open
+  sessions at once.
 - **A route a personal access token may call declares `config.scope`** — see
   [Personal access tokens](../.claude/rules/personal-access-tokens.md). Leave it off an admin route or a credential
   route, which is what keeps tokens out of them.

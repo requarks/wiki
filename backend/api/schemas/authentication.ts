@@ -157,6 +157,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         maxLength: 253,
         description:
           'A shared domain to bind passkeys to (the WebAuthn RP ID), such as `example.com`, so that one passkey signs in on every site whose hostname is that domain or a subdomain of it. Empty, the default, binds each passkey to the hostname of the site it was registered on. A site whose hostname is outside the domain keeps using its own hostname. Passkeys already registered stay bound to the RP ID they were created with, so changing this means users register their passkeys again on the affected sites.'
+      },
+      sessionTimeout: {
+        type: 'string',
+        maxLength: 20,
+        description:
+          'How long a session lasts after the last request that used it, as one number and a unit (`m`, `h`, `d`, `w` or `y`), such as `8h` or `30d`. Between 15 minutes and a year, `30d` by default. Every request starts it again, including the ones an open and visible tab sends by itself. A change applies to sessions already open, so shortening it signs out everybody who has not used the wiki within the new timeout.'
       }
     }
   })

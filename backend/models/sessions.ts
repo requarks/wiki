@@ -1,19 +1,42 @@
 import crypto from 'node:crypto'
-import { and, eq, inArray, lt, ne, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
 import type { FastifyRequest } from 'fastify'
 import { sessions as sessionsTable } from '../db/schema.ts'
+import { durationToSeconds } from '../helpers/common.ts'
 import { hasUserSession } from '../helpers/requester.ts'
 
 /**
- * How long a session lives after the request that last used it: the session cookie's `maxAge`
- * (`index.ts`), and the age at which {@link Sessions.purgeExpired} takes the row.
+ * The shortest session timeout that can be set. An editor open on a page sends no request while
+ * somebody types, so a shorter one would sign people out in the middle of their work.
  */
-export const SESSION_MAX_AGE_DAYS = 30
+export const SESSION_TIMEOUT_MIN_SECONDS = 15 * 60
+
+/** The longest session timeout that can be set. Browsers keep no cookie for much longer. */
+export const SESSION_TIMEOUT_MAX_SECONDS = 365 * 86400
+
+/** What an unreadable `auth.sessionTimeout` is taken as: the default in `base.yml`. */
+const SESSION_TIMEOUT_FALLBACK_SECONDS = 30 * 86400
 
 /**
  * Sessions model
  */
 class Sessions {
+  /**
+   * How long a session lasts after the request that last used it, in seconds: `auth.sessionTimeout`,
+   * set under Admin → Authentication → Configuration.
+   *
+   * Read per use rather than at boot, by the session cookie's `maxAge` (`index.ts`), by {@link get} and
+   * by {@link purgeExpired}, so a change applies at once, on every instance and to open sessions.
+   */
+  timeoutSeconds(): number {
+    return durationToSeconds(WIKI.config.auth.sessionTimeout, SESSION_TIMEOUT_FALLBACK_SECONDS)
+  }
+
+  /** The moment before which a session must last have been used to have timed out. */
+  private cutoff() {
+    return sql`now() - make_interval(secs => ${this.timeoutSeconds()})`
+  }
+
   /**
    * Fetch all sessions from a single user
    *
@@ -25,14 +48,29 @@ class Sessions {
   }
 
   /**
-   * Fetch a single session by id
+   * Fetch a single session by id, unless it has timed out.
+   *
+   * @fastify/session stores with each session the lifetime and expiry its cookie was given, and goes by
+   * those from then on, so a changed timeout would only ever reach new sessions. Hence the timeout is
+   * applied here, to when the session was last used, and the stored lifetime replaced by the current
+   * one, which is what the cookie is re-issued with.
    *
    * @param id Session ID
-   * @returns Session data
+   * @returns Session data, or null when there is none or it has timed out
    */
   async get(id: string): Promise<any> {
-    const res = await WIKI.db.select().from(sessionsTable).where(eq(sessionsTable.id, id))
-    return res?.[0]?.data ?? null
+    const res = await WIKI.db
+      .select({ data: sessionsTable.data })
+      .from(sessionsTable)
+      .where(and(eq(sessionsTable.id, id), gt(sessionsTable.updatedAt, this.cutoff())))
+    const data = res[0]?.data as any
+    if (!data) {
+      return null
+    }
+    return {
+      ...data,
+      cookie: { ...data.cookie, originalMaxAge: this.timeoutSeconds() * 1000, expires: null }
+    }
   }
 
   /**
@@ -102,7 +140,7 @@ class Sessions {
   }
 
   /**
-   * Delete the sessions nobody has used for {@link SESSION_MAX_AGE_DAYS}. Run hourly by
+   * Delete the sessions that have timed out ({@link timeoutSeconds}). Run hourly by
    * `tasks/simple/purge-sessions.ts`.
    *
    * Nothing else would: a session is only ever deleted by a logout, and most simply stop being used
@@ -111,17 +149,15 @@ class Sessions {
    *
    * The cookie is re-issued and the row saved on every request (`rolling`) — all but those to the
    * static asset paths, which are served without the session (`isSessionlessUrl` in `index.ts`) — so
-   * `updatedAt` is when the session was last used, and past the cutoff no browser holds a cookie for
-   * it any more. One
-   * presented regardless would be treated as expired by @fastify/session anyway.
+   * `updatedAt` is when the session was last used. Past the cutoff {@link get} no longer answers with
+   * it, so this only clears away what is already out of use.
    *
    * @returns How many sessions were deleted.
    */
   async purgeExpired(): Promise<number> {
-    const cutoff = new Date(
-      Temporal.Now.instant().subtract({ hours: SESSION_MAX_AGE_DAYS * 24 }).epochMilliseconds
-    )
-    const result = await WIKI.db.delete(sessionsTable).where(lt(sessionsTable.updatedAt, cutoff))
+    const result = await WIKI.db
+      .delete(sessionsTable)
+      .where(lte(sessionsTable.updatedAt, this.cutoff()))
     return result.rowCount ?? 0
   }
 

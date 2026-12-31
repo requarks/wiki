@@ -262,6 +262,9 @@ defaults:
       # personal access tokens and sessions. Off, an account somebody created (or registered) under a
       # directory user's address keeps the password it was created with once that person links it.
       clearCredentialsOnProviderLink: false
+      # How long a session lasts after the last request that used it, as a duration (`8h`, `30d`).
+      # See `sessions.timeoutSeconds`.
+      sessionTimeout: 30d
     # The addresses Cloudflare connects from, downloaded daily while `security.proxyTrust.cloudflare` is
     # on. Empty until the first download, and the list in `helpers/cloudflare.ts` is used.
     cloudflare:

@@ -75,7 +75,8 @@ class Settings {
           passkeyRpId: '',
           allowProfileEditing: { mode: 'ALL', groups: [] },
           allowPersonalTokens: { mode: 'ALL', groups: [] },
-          clearCredentialsOnProviderLink: false
+          clearCredentialsOnProviderLink: false,
+          sessionTimeout: '30d'
         }
       },
       {

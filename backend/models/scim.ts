@@ -12,7 +12,7 @@ import type { UserPatch } from './users.ts'
  * The other half of single sign-on. SAML and OIDC answer *who is this person signing in*; SCIM
  * answers *who exists, who is in what group, and who left on Friday*. Without it the wiki learns
  * about a person on their first login and never learns that they are gone — their account stays
- * active and their session cookie stays good for thirty days after the directory disabled them.
+ * active and their session stays good until it times out after the directory disabled them.
  *
  * This model owns the mapping between a SCIM resource and the wiki's rows, the filter grammar, the
  * PATCH interpretation and the data operations. It deliberately owns none of the authorization:

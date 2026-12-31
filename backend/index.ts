@@ -35,7 +35,6 @@ import logger from './core/logger.ts'
 import scheduler from './core/scheduler.ts'
 import { runStartupChecks } from './core/startupChecks.ts'
 import { grantsScope, requiredScope } from './models/personalTokens.ts'
-import { SESSION_MAX_AGE_DAYS } from './models/sessions.ts'
 import { replayedKeyId } from './mcp/inject.ts'
 import {
   legacyPathRedirect,
@@ -533,7 +532,11 @@ async function initHTTPServer() {
     cookieName: SESSION_COOKIE,
     cookie: {
       httpOnly: true,
-      maxAge: SESSION_MAX_AGE_DAYS * 24 * 60 * 60 * 1000,
+      // -> A getter, since the plugin copies these options for every session it makes: a new session
+      //    gets the timeout as it is set now. An existing one gets it from `sessions.get`
+      get maxAge() {
+        return WIKI.models.sessions.timeoutSeconds() * 1000
+      },
       secure: 'auto',
       // -> Said outright rather than left to the browser, whose default for a cookie that names none
       //    is not Lax everywhere. The login flow is built on it — see `AUTH_FLOW_COOKIE`

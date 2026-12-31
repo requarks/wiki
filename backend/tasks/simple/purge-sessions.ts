@@ -1,5 +1,5 @@
 /**
- * Delete the sessions nobody has used for as long as a session cookie lives — see
+ * Delete the sessions nobody has used for as long as the session timeout — see
  * `sessions.purgeExpired`. Only a logout deletes one otherwise, so every session that was simply
  * abandoned would stay in the table for good.
  */

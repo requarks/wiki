@@ -5,9 +5,10 @@ import { asc, eq } from 'drizzle-orm'
 import { uniq } from 'es-toolkit/array'
 import { pick } from 'es-toolkit/object'
 import { hasAudience, isInAudience } from '../helpers/authAudience.ts'
-import { isSensitiveMask, parseModuleProps } from '../helpers/common.ts'
+import { durationToSeconds, isSensitiveMask, parseModuleProps } from '../helpers/common.ts'
 import { authentication as authenticationTable, groups as groupsTable } from '../db/schema.ts'
 import { requestUser } from '../helpers/requester.ts'
+import { SESSION_TIMEOUT_MAX_SECONDS, SESSION_TIMEOUT_MIN_SECONDS } from './sessions.ts'
 import type { FastifyRequest } from 'fastify'
 import type { AuthAudience } from '../helpers/authAudience.ts'
 import type { ModuleProp } from '../helpers/common.ts'
@@ -256,7 +257,8 @@ class Authentication {
       passkeyRpId: WIKI.config.auth?.passkeyRpId ?? '',
       // -> Not one `bootstrap` reports on: it says nothing about what a visitor is offered, only
       //    what happens to an account behind the scenes
-      clearCredentialsOnProviderLink: this.clearsCredentialsOnProviderLink()
+      clearCredentialsOnProviderLink: this.clearsCredentialsOnProviderLink(),
+      sessionTimeout: WIKI.config.auth.sessionTimeout
     }
   }
 
@@ -283,6 +285,9 @@ class Authentication {
       //    what `passkeys.rpIdFor` compares hostnames against
       patch.passkeyRpId = body.passkeyRpId.trim().toLowerCase().replace(/\.$/, '')
     }
+    if (typeof body.sessionTimeout === 'string') {
+      patch.sessionTimeout = body.sessionTimeout.trim()
+    }
     return patch
   }
 
@@ -294,6 +299,12 @@ class Authentication {
   async validate(patch: Record<string, any>): Promise<string | null> {
     if (patch.passkeyRpId && !RP_ID_PATTERN.test(patch.passkeyRpId)) {
       return `"${patch.passkeyRpId}" is not a valid passkey domain. Enter a domain name only, such as example.com, without a protocol, port or path.`
+    }
+    if (patch.sessionTimeout !== undefined) {
+      const seconds = durationToSeconds(patch.sessionTimeout, 0)
+      if (seconds < SESSION_TIMEOUT_MIN_SECONDS || seconds > SESSION_TIMEOUT_MAX_SECONDS) {
+        return 'The session timeout must be a duration such as 30m, 8h or 30d, between 15 minutes and a year.'
+      }
     }
     for (const field of AUTH_AUDIENCE_SETTINGS) {
       const audience: AuthAudience | undefined = patch[field]
