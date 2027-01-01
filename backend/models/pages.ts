@@ -2697,7 +2697,8 @@ class Pages {
       locale,
       siteId,
       authorId: actor.id,
-      metadata: { title: page.title, description: page.description, editor }
+      metadata: { title: page.title, description: page.description, editor },
+      content: page.content ?? ''
     })
     await WIKI.models.notifications.emit('page:create', {
       siteId,
@@ -3051,7 +3052,10 @@ class Pages {
       locale: updated.locale,
       siteId,
       authorId: actor.id,
-      metadata: { title: updated.title, description: updated.description }
+      metadata: { title: updated.title, description: updated.description },
+      // -> The whole source even when this save left it alone. Not `updated.content`, which is not
+      //    read back
+      content: values.content ?? existing.content ?? ''
     })
     // -> Only a save that changed something: re-publishing a page as it stood is not news
     const variants = this.notificationVariants(changedFields, values)
@@ -3906,7 +3910,8 @@ class Pages {
       locale,
       siteId,
       authorId: actor.id,
-      metadata: { title: page.title, description: page.description, editor }
+      metadata: { title: page.title, description: page.description, editor },
+      content: page.content ?? ''
     })
     await WIKI.models.notifications.emit('page:create', {
       siteId,
