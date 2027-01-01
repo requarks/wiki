@@ -760,7 +760,9 @@ export async function makeImageThumbnail(
     return null
   }
   try {
-    return await sharp(data, { raw })
+    // -> Turned the way a viewer shows it: the WebP carries no EXIF, so an orientation left unapplied
+    //    here is one nothing downstream could apply
+    return await sharp(data, { raw, autoOrient: !raw })
       .resize(width, height, {
         fit: 'cover',
         position: raw ? 'top' : 'centre',
@@ -770,6 +772,93 @@ export async function makeImageThumbnail(
       .toBuffer()
   } catch (err: any) {
     WIKI.logger.debug(`Could not generate a thumbnail for an upload: ${err.message}`)
+    return null
+  }
+}
+
+/**
+ * The sizes an image is served at besides its own, in pixels along its SHORTER side.
+ *
+ * The shorter side, so that one copy does for every way of showing it: cropped to fill a square, shown
+ * whole inside one, or as wide as its column, the image is never stretched past its own pixels.
+ *
+ * A fixed list rather than any number, since every size asked for is a resize and a file in the cache.
+ * `blocks/shared/files.js` holds the same list: it is what picks from it.
+ */
+export const RENDITION_SIZES = [480, 960, 1600] as const
+
+export type RenditionSize = (typeof RENDITION_SIZES)[number]
+
+/** The longest side a WebP can have. */
+const MAX_WEBP_SIDE = 16383
+
+/** How long a rendition may take before it is given up on. */
+const RENDITION_TIMEOUT_SECONDS = 20
+
+/**
+ * Whether a PNG is an animated one (APNG), which Sharp would read as its first frame alone: it then
+ * carries an `acTL` chunk, always ahead of the image data.
+ */
+function isAnimatedPng(data: Buffer): boolean {
+  let pos = 8
+  while (pos + 8 <= data.length) {
+    const type = data.subarray(pos + 4, pos + 8).toString('latin1')
+    if (type === 'acTL') {
+      return true
+    }
+    if (type === 'IDAT') {
+      return false
+    }
+    // -> Length, type, data and checksum
+    pos += 12 + data.readUInt32BE(pos)
+  }
+  return false
+}
+
+/**
+ * Shrink an image to one of `RENDITION_SIZES`, whole and as a WebP, using the Sharp extension.
+ *
+ * @returns The smaller copy, or null when the original is what to serve: an image already that small, an
+ *          animated one, which would be reduced to a still, one a WebP does not make any lighter, a
+ *          format other than `imageMimeTypes`, one that is damaged or too large to decode, or Sharp not
+ *          being usable on this system
+ */
+export async function makeImageRendition(
+  data: Buffer,
+  size: RenditionSize
+): Promise<Buffer | null> {
+  const mimeType = detectImageMime(data)
+  if (!mimeType || isAnimatedImage(data) || (mimeType === 'image/png' && isAnimatedPng(data))) {
+    return null
+  }
+  if (!(await isImageEditingAvailable())) {
+    return null
+  }
+  const specifier = 'sharp'
+  // -> Loading Sharp and running it are kept apart, as everywhere else here
+  let sharp: any
+  try {
+    ;({ default: sharp } = await import(specifier))
+  } catch (err: any) {
+    WIKI.models.extensions.noteLoadFailure(specifier)
+    WIKI.logger.warn(`Could not load Sharp to shrink an image: ${err.message}`)
+    return null
+  }
+  try {
+    const input = { autoOrient: true, limitInputPixels: MAX_EDIT_PIXELS }
+    const { width, height } = await sharp(data, input).metadata()
+    const shorter = Math.min(width, height)
+    if (shorter <= size || (Math.max(width, height) * size) / shorter > MAX_WEBP_SIDE) {
+      return null
+    }
+    const rendition = await sharp(data, input)
+      .resize(size, size, { fit: 'outside' })
+      .timeout({ seconds: RENDITION_TIMEOUT_SECONDS })
+      .webp({ quality: 80 })
+      .toBuffer()
+    return rendition.length < data.length ? rendition : null
+  } catch (err: any) {
+    WIKI.logger.debug(`Could not shrink an image: ${err.message}`)
     return null
   }
 }

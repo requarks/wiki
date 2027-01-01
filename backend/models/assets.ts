@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { buffer } from 'node:stream/consumers'
 import { gunzipSync } from 'node:zlib'
+import { Semaphore } from 'es-toolkit'
 import mime from 'mime'
 import { and, asc, desc, eq, gt, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { assets as assetsTable, tree as treeTable } from '../db/schema.ts'
@@ -16,14 +18,21 @@ import {
   countImageFrames,
   editableFormats,
   editImage,
+  imageMimeTypes,
   isImageEditingAvailable,
+  makeImageRendition,
   makeImageThumbnail,
   NEUTRAL_ADJUST,
   readImageDimensions,
   sanitizeSvg
 } from '../helpers/images.ts'
 import { makePdfThumbnail } from '../helpers/pdf.ts'
-import type { ImageAdjust, ImageDimensions, ImageOperation } from '../helpers/images.ts'
+import type {
+  ImageAdjust,
+  ImageDimensions,
+  ImageOperation,
+  RenditionSize
+} from '../helpers/images.ts'
 import type { Readable } from 'node:stream'
 import type { DeletedEntry } from './tree.ts'
 import type { StorageAssetRef } from './storage.ts'
@@ -60,6 +69,15 @@ const SWEEP_TRIGGER_RATIO = 0.25
 
 /** How far under the ceiling a sweep trims, so that the next write does not trigger another. */
 const SWEEP_TARGET_RATIO = 0.8
+
+/**
+ * How many renditions an instance makes at once. A gallery nobody has opened yet asks for all of its
+ * images together, and each one is a decode of a full-size photo.
+ */
+const RENDITION_CONCURRENCY = 2
+
+/** What names an entry of the disk cache: a version of a file, and the smaller copy of it if not all. */
+type ContentCacheKey = { id: string; updatedAt: Date; rendition?: RenditionSize }
 
 /**
  * The policy every asset is served with, PDFs excepted (see `deliveryOf`): nothing it might load or
@@ -414,6 +432,11 @@ class Assets {
 
   /** Bytes written to the disk cache since the last sweep, for `SWEEP_TRIGGER_RATIO`. */
   writtenSinceSweep = 0
+
+  /** Renditions being made, by cache path, so that readers asking for the same one wait for it. */
+  private renditionsInFlight = new Map<string, Promise<Buffer | null>>()
+
+  private renditionSlots = new Semaphore(RENDITION_CONCURRENCY)
 
   /** Whether a sweep is running, so that a burst of writes queues no more than one. */
   sweeping = false
@@ -1768,6 +1791,75 @@ class Assets {
   }
 
   /**
+   * A smaller copy of an image, ready to be sent — from the disk cache, or made and put into it.
+   *
+   * Made the first time somebody asks rather than on upload, so nothing is stored for the sizes no
+   * page shows, and an image that was there before sizes were has them as well. Kept in the disk
+   * cache only, as derived as everything else in it; with that turned off there are no renditions, since
+   * every view would be a resize.
+   *
+   * @returns Null when the original is what to send (see `makeImageRendition`)
+   */
+  async readRendition(
+    asset: AssetAtPath,
+    size: RenditionSize
+  ): Promise<{ body: Readable | Buffer; size: number } | null> {
+    if (
+      this.cacheMaxSize < 1 ||
+      !(imageMimeTypes as readonly string[]).includes(asset.mimeType) ||
+      (asset.width && asset.height && Math.min(asset.width, asset.height) <= size)
+    ) {
+      return null
+    }
+    const key = { id: asset.id, updatedAt: asset.updatedAt, rendition: size }
+    const cached = await this.readContentCache(key)
+    if (cached) {
+      if (cached.size > 0) {
+        return cached
+      }
+      // -> An empty entry is how an image that has no such rendition is remembered
+      ;(cached.body as Readable).destroy()
+      return null
+    }
+
+    const cachePath = this.contentCachePath(key)
+    let making = this.renditionsInFlight.get(cachePath)
+    if (!making) {
+      making = this.makeRendition(key).finally(() => this.renditionsInFlight.delete(cachePath))
+      this.renditionsInFlight.set(cachePath, making)
+    }
+    const rendition = await making
+    return rendition ? { body: rendition, size: rendition.length } : null
+  }
+
+  /** Make a rendition and cache the outcome, one of a few at a time. */
+  private async makeRendition(
+    key: ContentCacheKey & { rendition: RenditionSize }
+  ): Promise<Buffer | null> {
+    await this.renditionSlots.acquire()
+    try {
+      // -> The original is taken from the cache but not put there: a page of thumbnails would
+      //    otherwise fill it with the very files the thumbnails are there to avoid
+      const original = await this.readContentCache({ id: key.id, updatedAt: key.updatedAt })
+      const data = original
+        ? await buffer(original.body as Readable)
+        : (await this.getContent(key.id))?.data
+      if (!data) {
+        return null
+      }
+      const rendition = await makeImageRendition(data, key.rendition)
+      // -> Having none is remembered too, or every view would read and decode the file to find out
+      //    again. Not when it is for want of Sharp, which an administrator may yet install.
+      if (rendition || (await isImageEditingAvailable())) {
+        await this.writeContentCache(key, rendition ?? Buffer.alloc(0))
+      }
+      return rendition
+    } finally {
+      this.renditionSlots.release()
+    }
+  }
+
+  /**
    * Where an asset's bytes sit in the disk cache.
    *
    * Named for the ID and the modification time together, which is what makes an entry immutable:
@@ -1775,11 +1867,11 @@ class Assets {
    * read, only left behind for the sweep. Sharded by the first byte of the ID, to keep a wiki's worth
    * of files out of a single directory.
    */
-  contentCachePath(asset: { id: string; updatedAt: Date }): string {
+  contentCachePath({ id, updatedAt, rendition }: ContentCacheKey): string {
     return path.join(
       this.cachePath,
-      asset.id.slice(0, 2),
-      `${asset.id}-${asset.updatedAt.getTime()}.bin`
+      id.slice(0, 2),
+      `${id}-${updatedAt.getTime()}${rendition ? `-${rendition}` : ''}.bin`
     )
   }
 
@@ -1794,7 +1886,7 @@ class Assets {
    *   container and the state of every entry after a change to the file
    */
   async readContentCache(
-    asset: { id: string; updatedAt: Date },
+    asset: ContentCacheKey,
     selectRange?: ContentRangeSelector
   ): Promise<{ body: Readable | Buffer; size: number; range: ContentRangeSelection } | null> {
     let handle
@@ -1831,7 +1923,7 @@ class Assets {
    * database answers every request the cache cannot. The file is written under a temporary name and
    * renamed, so a concurrent reader sees either nothing or the whole thing.
    */
-  async writeContentCache(asset: { id: string; updatedAt: Date }, data: Buffer): Promise<void> {
+  async writeContentCache(asset: ContentCacheKey, data: Buffer): Promise<void> {
     // -> A file larger than the whole cache would be evicted by the sweep it triggers
     if (this.cacheMaxSize < 1 || data.length > this.cacheMaxSize) {
       return

@@ -6,6 +6,9 @@ paths:
   - "backend/helpers/images.ts"
   - "backend/models/assets.ts"
   - "backend/controllers/thumb.ts"
+  - "backend/controllers/files.ts"
+  - "blocks/shared/files.js"
+  - "blocks/block-gallery/component.js"
   - "backend/tasks/simple/regenerate-thumbnails.ts"
 ---
 
@@ -34,3 +37,22 @@ PDF thumbnail without it either.
 
 A page that comes out all white is no thumbnail. That is what text in a font neither embedded nor built
 into PDFium looks like, Chinese, Japanese and Korean above all.
+
+## Renditions
+
+**A page showing an image smaller than it is asks for `/_files/<path>?size=`, not for the thumbnail.**
+The thumbnail is the File Manager's: 320×200, cropped, and addressed by ID. A rendition is the whole
+image as a WebP, sized by its SHORTER side so that one copy does cropped, shown whole or at the width of
+its column. `imageAddressFor` in `blocks/shared/files.js` picks the size from how large the image is
+drawn; `block-gallery` is the worked example.
+
+- **The sizes are a fixed list** (`RENDITION_SIZES` in `helpers/images.ts`), written again in
+  `blocks/shared/files.js`: change both. Any other `size` is answered with the original.
+- **`size` is a hint, never a promise.** An SVG, an animation (APNG included), an image already that small,
+  one that would not get lighter, and a wiki without Sharp all answer with the original.
+- **Made on the first request and kept in the disk cache only** (`readRendition` in `models/assets.ts`),
+  so nothing is stored, migrated or regenerated. With the cache turned off there are none. An empty cache
+  entry means "has none", so that it is not worked out on every view.
+- **Two at a time per instance**, with a limit on pixels and on time, since any reader can ask for one.
+- **A site that redirects readers to its store still serves renditions itself**, the store holding only
+  originals.

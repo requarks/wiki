@@ -34,3 +34,31 @@ export function resolveFilePath(value) {
   }
   return FILES_PREFIX + address.replace(/^\/+/, '')
 }
+
+/**
+ * The sizes the server keeps of an image besides its own, in pixels along its shorter side. The same
+ * list as `RENDITION_SIZES` in `backend/helpers/images.ts`, which answers any other with the original.
+ */
+const IMAGE_SIZES = [480, 960, 1600]
+
+/**
+ * The address of an image for showing it at a given size, rather than full size.
+ *
+ * The smallest copy the server keeps that is still sharp there, or the image itself when none is large
+ * enough. Only one of the wiki's own files has smaller copies, so any other address is left as it is;
+ * and a file that has none after all -- an SVG, an animation, an image already small -- is answered with
+ * the original, so nothing here has to know which those are.
+ *
+ * @param {string} address As `resolveFilePath` gives it
+ * @param {number} pixels The side of the square it has to cover, in device pixels
+ * @returns {string}
+ */
+export function imageAddressFor(address, pixels) {
+  const size = IMAGE_SIZES.find((size) => size >= pixels)
+  const url = size && URL.parse(address, window.location.origin)
+  if (!url || url.origin !== window.location.origin || !url.pathname.startsWith(FILES_PREFIX)) {
+    return address
+  }
+  url.searchParams.set('size', size)
+  return url.pathname + url.search + url.hash
+}

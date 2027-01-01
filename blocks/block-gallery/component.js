@@ -1,6 +1,6 @@
-import { LitElement, html, css } from 'lit'
+import { LitElement, html, css, nothing } from 'lit'
 
-import { resolveFilePath } from '../shared/files.js'
+import { imageAddressFor, resolveFilePath } from '../shared/files.js'
 import { DarkMode } from '../shared/theme.js'
 
 /**
@@ -61,7 +61,8 @@ function labelFor(address) {
  * Block Gallery
  *
  * A grid of thumbnails from a list of addresses, and a lightbox over the whole site to look at any
- * one of them full size. The list is the block's body, one address per line:
+ * one of them full size. A tile fetches its image at about the size it is drawn, and only the lightbox
+ * fetches the original. The list is the block's body, one address per line:
  *
  *     ::block-gallery
  *     https://example.com/photo-1.jpg
@@ -354,6 +355,8 @@ https://example.com/photo-2.jpg`
 
       // Internal Properties
       _images: { state: true },
+      /** How large a tile is drawn, in device pixels, or 0 until one has been measured. */
+      _tilePixels: { state: true },
       /** Which image the lightbox is showing, or -1 while it is closed. */
       _index: { state: true }
     }
@@ -365,9 +368,13 @@ https://example.com/photo-2.jpg`
     this.fit = 'cover'
     this.unlockAspectRatio = false
     this._images = []
+    this._tilePixels = 0
     this._index = -1
     // -> Puts `dark` on this element for the styles above to key off
     this._darkMode = new DarkMode(this)
+    this._tileObserver = new ResizeObserver(() => this._measureTile())
+    /** The tile being watched, every one of them being as wide as the next. */
+    this._tile = null
     /** What the page was doing before the lightbox held it still. See `_holdPage`. */
     this._held = null
   }
@@ -400,6 +407,33 @@ https://example.com/photo-2.jpg`
     // -> An address written once and drawn twice -- as a link and as the image it points at -- is one
     //    photo, and the order they were written in is the order the gallery shows them in
     this._images = [...new Set(found)]
+  }
+
+  updated() {
+    const tile = this.renderRoot.querySelector('.tile')
+    if (tile !== this._tile) {
+      this._tileObserver.disconnect()
+      this._tile = tile
+      if (tile) {
+        this._tileObserver.observe(tile)
+      }
+    }
+  }
+
+  /**
+   * Note how large the tiles are, which is what decides the size their images are fetched at.
+   *
+   * Measured rather than read off `thumbnailSize`, which is only the smallest a tile may be: a tile
+   * grows to fill its row, up to the width of the page where there is one column. Nothing is fetched
+   * before the first measurement, and a gallery in a tab nobody has opened has none until it is shown.
+   *
+   * Only ever goes up, since an image already fetched for a larger tile does for a smaller one.
+   */
+  _measureTile() {
+    const pixels = Math.ceil((this._tile?.clientWidth ?? 0) * window.devicePixelRatio)
+    if (pixels > this._tilePixels) {
+      this._tilePixels = pixels
+    }
   }
 
   /** Keep the neighbours of what is showing ready, so a chevron is a step rather than a load. */
@@ -594,7 +628,11 @@ https://example.com/photo-2.jpg`
               title="Enlarge Image"
               aria-label="View ${labelFor(address)} full size"
               @click=${() => this._show(index)}>
-              <img src=${address} alt=${labelFor(address)} loading="lazy" decoding="async" />
+              <img
+                loading="lazy"
+                decoding="async"
+                src=${this._tilePixels ? imageAddressFor(address, this._tilePixels) : nothing}
+                alt=${labelFor(address)} />
             </button>
           `
         )}

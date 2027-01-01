@@ -1,5 +1,6 @@
 import { mayReadAsset } from '../helpers/assetAccess.ts'
 import { attachmentDisposition } from '../helpers/common.ts'
+import { RENDITION_SIZES } from '../helpers/images.ts'
 import { deliveryOf, type ContentRangeSelection } from '../models/assets.ts'
 import type { FastifyInstance } from 'fastify'
 
@@ -84,12 +85,16 @@ export function parseRange(header: string, size: number): ContentRangeSelection 
  * addressed by the same rules as the pages they sit among, so every request is judged against
  * `read:assets` for the path it asked for (`mayReadAsset`, which `_thumb` asks too).
  *
+ * `?size=` asks for a smaller copy of an image, one of `RENDITION_SIZES`, for a page showing it smaller
+ * than it is (`blocks/shared/files.js`). It is a hint: where there is no such copy, and for a size not
+ * on the list, the answer is the file itself.
+ *
  * Every image on every page comes through here, so neither half of the lookup normally reaches the
  * database: the path resolves out of memory and the bytes stream off the local disk cache. See the
  * assets model for what that caches and when it lets go of it.
  */
 async function routes(app: FastifyInstance) {
-  app.get<{ Params: { '*': string } }>('/*', async (req, reply) => {
+  app.get<{ Params: { '*': string }; Querystring: { size?: string } }>('/*', async (req, reply) => {
     const site = await WIKI.models.sites.getSiteByHostname({ hostname: req.hostname })
     if (!site) {
       return reply.notFound('Site not found')
@@ -102,6 +107,28 @@ async function routes(app: FastifyInstance) {
     }
 
     const { download, csp } = deliveryOf(asset)
+
+    // -> Before the store below, which holds the original and nothing else
+    const size = RENDITION_SIZES.find((size) => String(size) === req.query.size)
+    if (size) {
+      const etag = `"${asset.id}-${asset.updatedAt.getTime()}-${size}"`
+      // -> Only ever sent with a rendition, so a reader holding it has one
+      const unchanged = req.headers['if-none-match'] === etag
+      const rendition = unchanged ? null : await WIKI.models.assets.readRendition(asset, size)
+      if (unchanged || rendition) {
+        reply.header('ETag', etag)
+        reply.header('Cache-Control', FILE_CACHE)
+        reply.header('X-Content-Type-Options', 'nosniff')
+        if (csp) {
+          reply.header('Content-Security-Policy', csp)
+        }
+        if (!rendition) {
+          return reply.code(304).send()
+        }
+        reply.header('Content-Length', rendition.size)
+        return reply.type('image/webp').send(rendition.body)
+      }
+    }
 
     /*
       Hand the reader straight to the store where the site has said to, which is the whole point of

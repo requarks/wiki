@@ -12,6 +12,8 @@ import { after, before, describe, test } from 'node:test'
 import {
   detectImageMime,
   isImageEditingAvailable,
+  makeImageRendition,
+  makeImageThumbnail,
   resizeImageToSquareJpeg,
   sanitizeIconBody,
   sanitizeSvg
@@ -96,7 +98,7 @@ const sharp: any = await import(specifier).then(
   () => null
 )
 
-describe('resizeImageToSquareJpeg', { skip: !sharp && 'Sharp is not installed' }, () => {
+describe('raster images', { skip: !sharp && 'Sharp is not installed' }, () => {
   let previous: unknown
   const loadFailures = new Set<string>()
 
@@ -137,5 +139,86 @@ describe('resizeImageToSquareJpeg', { skip: !sharp && 'Sharp is not installed' }
     assert.ok(resized)
     const { format, width, height } = await sharp(resized).metadata()
     assert.deepEqual({ format, width, height }, { format: 'jpeg', width: 180, height: 180 })
+  })
+
+  /** A picture with enough in it that shrinking it is worth something. */
+  const photo = (width: number, height: number) =>
+    sharp({
+      create: {
+        width,
+        height,
+        channels: 3,
+        background: 'gray',
+        noise: { type: 'gaussian', mean: 128, sigma: 40 }
+      }
+    })
+
+  test('shrinks an image whole, by its shorter side', async () => {
+    for (const [width, height, expected] of [
+      [1500, 1000, [720, 480]],
+      [1000, 1500, [480, 720]]
+    ] as const) {
+      const rendition = await makeImageRendition(await photo(width, height).jpeg().toBuffer(), 480)
+      assert.ok(rendition)
+      const meta = await sharp(rendition).metadata()
+      assert.equal(meta.format, 'webp')
+      assert.deepEqual([meta.width, meta.height], expected)
+    }
+  })
+
+  test('turns a photo the way its EXIF orientation says', async () => {
+    const sideways = await photo(1500, 1000).withMetadata({ orientation: 6 }).jpeg().toBuffer()
+    const rendition = await sharp(await makeImageRendition(sideways, 480)).metadata()
+    assert.deepEqual([rendition.width, rendition.height], [480, 720])
+
+    // -> Red on the left as stored, so along the top once turned
+    const halves = await sharp({
+      create: { width: 400, height: 400, channels: 3, background: 'blue' }
+    })
+      .composite([
+        {
+          input: { create: { width: 200, height: 400, channels: 3, background: 'red' } },
+          left: 0,
+          top: 0
+        }
+      ])
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer()
+    const { data, info } = await sharp(await makeImageThumbnail(halves, 320, 200))
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const at = (x: number, y: number) => {
+      const start = (y * info.width + x) * info.channels
+      return [...data.subarray(start, start + 3)].map((value) => Math.round(value / 255))
+    }
+    assert.deepEqual(at(20, 10), [1, 0, 0])
+    assert.deepEqual(at(300, 10), [1, 0, 0])
+    assert.deepEqual(at(20, 190), [0, 0, 1])
+  })
+
+  test('leaves alone an image that has no smaller copy worth serving', async () => {
+    const small = await photo(600, 480).jpeg().toBuffer()
+    assert.equal(await makeImageRendition(small, 480), null)
+
+    const frames = await photo(600, 1200).raw().toBuffer()
+    const animated = await sharp(frames, {
+      raw: { width: 600, height: 1200, channels: 3, pageHeight: 600 }
+    })
+      .gif()
+      .toBuffer()
+    assert.equal((await sharp(animated).metadata()).pages, 2)
+    assert.equal(await makeImageRendition(animated, 480), null)
+
+    // -> An `acTL` chunk after the header (8 + 25 bytes) is what makes a PNG an animated one
+    const png = await photo(600, 600).png().toBuffer()
+    assert.ok(await makeImageRendition(png, 480))
+    const acTL = Buffer.concat([Buffer.from([0, 0, 0, 8]), Buffer.from('acTL'), Buffer.alloc(12)])
+    const apng = Buffer.concat([png.subarray(0, 33), acTL, png.subarray(33)])
+    assert.equal(await makeImageRendition(apng, 480), null)
+
+    const malformed = Buffer.from('ffd8ffe000104a464946000101000001', 'hex')
+    assert.equal(await makeImageRendition(malformed, 480), null)
   })
 })
