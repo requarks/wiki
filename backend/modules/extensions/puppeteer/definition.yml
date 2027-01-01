@@ -9,6 +9,7 @@ website: 'https://pptr.dev'
 detect:
   type: module
   value: puppeteer
+  hasBrowser: true
 architectures:
   - x64
   - arm64

@@ -657,14 +657,23 @@ class Rendering {
   }
 
   /**
-   * Whether this instance can render a page at all.
+   * Why this instance cannot render a page, or null when it can.
    *
    * Puppeteer is an extension, and one that is not installed by default: rendering server-side is the
-   * only thing that needs it, and everything else keeps working without it.
+   * only thing that needs it, and everything else keeps working without it. Installed, it still needs
+   * its browser, which is a separate download.
    */
-  async isAvailable(): Promise<boolean> {
+  async unavailableReason(): Promise<string | null> {
     const definition = WIKI.models.extensions.getDefinition('puppeteer')
-    return Boolean(definition) && (await WIKI.models.extensions.isInstalled(definition!))
+    if (!definition || !(await WIKI.models.extensions.isInstalled(definition))) {
+      return 'The Puppeteer extension is not installed.'
+    }
+    return WIKI.models.extensions.getProblem(definition)
+  }
+
+  /** Whether this instance can render a page at all. */
+  async isAvailable(): Promise<boolean> {
+    return (await this.unavailableReason()) === null
   }
 
   /**
@@ -681,10 +690,11 @@ class Rendering {
         `Server-side rendering is not implemented for the ${editor} editor.`
       )
     }
-    if (!(await this.isAvailable())) {
+    const reason = await this.unavailableReason()
+    if (reason) {
       throw new CustomError(
         'renderPuppeteerMissing',
-        'Rendering a page on the server needs the Puppeteer extension, which is not installed.',
+        `This page cannot be rendered on the server. ${reason}`,
         503
       )
     }
@@ -811,11 +821,10 @@ class Rendering {
     if (waiting.length < 1) {
       return
     }
-    if (!(await this.isAvailable())) {
-      WIKI.logger.warn(
-        'Pages are queued for rendering but the Puppeteer extension is not installed. Leaving them queued.'
-      )
-      return
+    const reason = await this.unavailableReason()
+    if (reason) {
+      // -> Thrown rather than logged, so that the job shows as failed and says why under Admin → Scheduler
+      throw new Error(`Pages are queued for rendering and were left queued. ${reason}`)
     }
 
     let renderer: PageRenderer | null = null

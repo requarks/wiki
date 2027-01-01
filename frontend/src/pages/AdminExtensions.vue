@@ -50,6 +50,12 @@
                     ext.website
                   }}</a>
                 </w-item-label>
+                <w-item-label
+                  v-if="ext.problem"
+                  class="text-caption text-negative mt-1 flex items-start">
+                  <w-icon class="mr-1 mt-px" name="la:exclamation-triangle" size="xs" />
+                  <span>{{ ext.problem }}</span>
+                </w-item-label>
               </w-item-section>
               <w-item-section side>
                 <div class="flex flex-wrap">
@@ -59,7 +65,7 @@
                       size="sm"
                       color="positive"
                       padding="xs sm"
-                      v-if="ext.isInstalled">
+                      v-if="ext.isInstalled && !ext.problem">
                       <w-tooltip anchor="center left" self="center right">{{
                         t('admin.extensions.installed')
                       }}</w-tooltip>

@@ -63,7 +63,8 @@ The wiki as a Model Context Protocol server at `/_mcp`, so that an AI assistant 
   drop in silence is refused there instead, and a change that would lose values (a conversion, a choice
   removed) is refused with how many records it touches until `allowDataLoss` is sent. A user is found
   by name only among those the table already names, since no token reaches the wiki's list of users.
-- **Page writes need the Puppeteer extension** (a base does not: its render is the server's own) and answer unavailable without it, and
+- **Page writes need the Puppeteer extension** (a base does not: its render is the server's own) and answer unavailable without it or its browser
+  (`rendering.unavailableReason`), and
   `update_page` refuses a page with an open collaboration room on this instance — an editor's next
   save would silently overwrite the agent's change. A tool that has the server render a page calls
   `limitRenderedWrites` before it writes: the calls an owner may make are far more than the one browser

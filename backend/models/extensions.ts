@@ -24,6 +24,11 @@ export interface ExtensionDetection {
   /** `command` looks for an executable on PATH, `module` for a resolvable npm package. */
   type: 'command' | 'module'
   value: string
+  /**
+   * Whether the module drives a browser it installs beside itself, as Puppeteer does. The package being
+   * there says nothing about the browser, so it is looked for as well — see `getProblem()`.
+   */
+  hasBrowser?: boolean
 }
 
 /** An extension as declared by its `definition.yml`. */
@@ -57,6 +62,8 @@ export interface ExtensionState {
   description: string
   website: string
   isInstalled: boolean
+  /** Why it cannot be used although it is installed, or null when nothing says so. */
+  problem: string | null
   isInstallable: boolean
   isCompatible: boolean
 }
@@ -103,6 +110,26 @@ async function moduleExists(specifier: string): Promise<boolean> {
     return true
   } catch {
     return false
+  }
+}
+
+/**
+ * Why the browser Puppeteer would launch cannot be, or null when it is there to launch.
+ *
+ * Puppeteer only says which file it would run, without looking for it. `PUPPETEER_EXECUTABLE_PATH` is
+ * named when it is what decided, since it outlives what it was set for: a container recreated from a
+ * newer image can carry over the variables of the one before, and point at a browser that image had.
+ *
+ * @param file The executable Puppeteer would launch
+ */
+export async function browserProblem(file: string): Promise<string | null> {
+  try {
+    await fs.access(file, fs.constants.X_OK)
+    return null
+  } catch {
+    return process.env.PUPPETEER_EXECUTABLE_PATH
+      ? `The PUPPETEER_EXECUTABLE_PATH environment variable points to a browser that is not there or cannot be run (${file}). Unset it to use the browser Puppeteer installs for itself, then restart the server.`
+      : `The browser Puppeteer needs is not there or cannot be run (${file}). Reinstall the extension to download it.`
   }
 }
 
@@ -185,6 +212,30 @@ class Extensions {
   }
 
   /**
+   * Why an extension whose package is installed cannot be used, or null when nothing says so — which is
+   * also the answer for one that is not installed, whose absence says enough.
+   *
+   * Only for a module with a browser of its own. Anything else would have to be loaded and tried to
+   * know more than `isInstalled()` does, and is left to whoever uses it.
+   */
+  async getProblem(definition: ExtensionDefinition): Promise<string | null> {
+    if (!definition.detect?.hasBrowser || !(await this.isInstalled(definition))) {
+      return null
+    }
+    const specifier = definition.detect.value
+    let file: string
+    try {
+      const { default: puppeteer } = await import(specifier)
+      // -> The headless shell, which is what the renderer launches
+      file = await puppeteer.executablePath({ headless: 'shell' })
+    } catch (err: any) {
+      this.noteLoadFailure(specifier)
+      return `${definition.title} is installed but could not be loaded: ${err.message}`
+    }
+    return browserProblem(file)
+  }
+
+  /**
    * Every extension with its current state.
    *
    * Detection runs on each call rather than being cached at boot, so that installing a tool and
@@ -202,6 +253,7 @@ class Extensions {
         // -> An incompatible extension cannot be present, and skipping the check keeps a pointless
         //    PATH walk out of the way
         isInstalled: isCompatible ? await this.isInstalled(definition) : false,
+        problem: isCompatible ? await this.getProblem(definition) : null,
         isInstallable: definition.isInstallable === true,
         isCompatible
       })
@@ -247,8 +299,8 @@ class Extensions {
    *   are trusted is still decided by the `allowScripts` policy in `package.json`, and a package
    *   denied there is skipped whatever this flag says.
    *
-   * @throws If the extension cannot be installed this way, if npm fails, or if the module is still
-   *         missing afterwards
+   * @throws If the extension cannot be installed this way, if npm fails, or if the module or the browser
+   *         it needs is still missing afterwards
    */
   async install(definition: ExtensionDefinition): Promise<void> {
     if (definition.detect?.type !== 'module') {
@@ -300,6 +352,12 @@ class Extensions {
         `npm reported success but ${specifier} is still not present in node_modules. Check the server logs.`
       )
     }
+    const problem = await this.getProblem(definition)
+    // -> A module this process failed to load keeps failing until a restart, however good the install:
+    //    the caller says so from `hasLoadFailed()`
+    if (problem && !this.hasLoadFailed(definition)) {
+      throw new Error(problem)
+    }
     WIKI.logger.info(`Extension ${definition.key} is installed. [ OK ]`)
   }
 
@@ -335,6 +393,9 @@ class Extensions {
         WIKI.logger.info(
           `Extension ${extension.key} is not compatible with this system. [ SKIPPED ]`
         )
+      } else if (extension.problem) {
+        WIKI.logger.warn(`Extension ${extension.key} is installed but cannot be used. [ FAILED ]`)
+        WIKI.logger.warn(extension.problem)
       } else if (extension.isInstalled) {
         WIKI.logger.info(`Extension ${extension.key} is installed. [ OK ]`)
       } else {

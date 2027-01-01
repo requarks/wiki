@@ -26,6 +26,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         type: 'boolean',
         description: 'Whether it was found on this system. Always false when incompatible.'
       },
+      problem: {
+        type: 'string',
+        nullable: true,
+        description:
+          'Why it cannot be used although it is installed, e.g. the browser Puppeteer needs is missing. Null when nothing says so.'
+      },
       isInstallable: {
         type: 'boolean',
         description:

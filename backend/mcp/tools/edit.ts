@@ -94,7 +94,7 @@ export function writerOf(ctx: McpContext): PageActor {
 async function assertCanRender(): Promise<void> {
   if (!(await WIKI.models.rendering.isAvailable())) {
     throw new ToolError(
-      'Writing pages is unavailable on this wiki: it has no server-side renderer (the Puppeteer extension). Use suggest_edit instead — a reviewer applies the change and their browser renders it.'
+      'Writing pages is unavailable on this wiki: it has no working server-side renderer (the Puppeteer extension and its browser). Use suggest_edit instead — a reviewer applies the change and their browser renders it.'
     )
   }
 }

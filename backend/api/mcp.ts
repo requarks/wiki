@@ -108,7 +108,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Get what the MCP server depends on',
         description:
-          'The settings elsewhere that decide whether a token can be answered at all: the API switch (every bearer token is refused while it is off) and the personal access token switch. And whether the page renderer extension is installed, without which the tools that write a page answer that they are unavailable.',
+          'The settings elsewhere that decide whether a token can be answered at all: the API switch (every bearer token is refused while it is off) and the personal access token switch. And whether the page renderer extension and its browser are there, without which the tools that write a page answer that they are unavailable.',
         tags: ['System'],
         response: {
           200: {
