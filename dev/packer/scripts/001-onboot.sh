@@ -53,9 +53,9 @@ After signing in for the first time:
     then Authentication -> Change Password.
   - Change the email address to your own: Administration Area -> Users,
     then select the Administrator account.
-  - Turn on "Trust X-Forwarded-* Proxy Headers" under
-    Administration Area -> Security. The wiki sits behind Caddy, and this is
-    what lets it see your visitors' real IP addresses.
+  - Select "Docker, Kubernetes or a Load Balancer" under
+    Administration Area -> Security -> Reverse Proxy. The wiki sits behind
+    Caddy, and this is what lets it see your visitors' real IP addresses.
 
 This file is the only copy of the password. Delete it once you have changed it:
 

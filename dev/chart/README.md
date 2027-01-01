@@ -96,8 +96,9 @@ Both can be on at once, which is useful while moving from one to the other.
   size, which also caps uploads; raise the limit with the controller's own annotation
   (`nginx.ingress.kubernetes.io/proxy-body-size` for ingress-nginx).
 
-Behind either one, turn on **Admin → Security → Trust Proxy**, so the wiki records the visitor's
-address rather than the proxy's.
+Behind either one, go to **Admin → Security → Reverse Proxy** and select **Docker, Kubernetes or a Load
+Balancer**, so the wiki records the visitor's address rather than the proxy's. With another proxy or a
+CDN in front of it as well, select the option that describes the whole chain.
 
 ## Replicas
 

@@ -35,8 +35,8 @@ Sign in as {{ .Values.admin.email | default "admin@example.com" }} with the pass
 {{- end }}
 {{- if or .Values.httpRoute.enabled .Values.ingress.enabled }}
 
-Behind a Gateway or an Ingress, turn on Admin → Security → Trust Proxy, so that the wiki sees the
-visitor's address rather than the proxy's.
+Behind a Gateway or an Ingress, select "Docker, Kubernetes or a Load Balancer" under Admin → Security →
+Reverse Proxy, so that the wiki sees the visitor's address rather than the proxy's.
 {{- end }}
 {{- if and .Values.postgresql.enabled (not .Values.postgresql.auth.existingSecret) (not .Values.postgresql.auth.password) }}
 

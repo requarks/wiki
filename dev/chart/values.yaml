@@ -238,8 +238,8 @@ service:
   externalTrafficPolicy: ''
   sessionAffinity: ''
 
-# Behind either of these, turn on Admin → Security → Trust Proxy so the wiki sees the visitor's
-# address rather than the proxy's.
+# Behind either of these, select "Docker, Kubernetes or a Load Balancer" under Admin → Security →
+# Reverse Proxy, so the wiki sees the visitor's address rather than the proxy's.
 
 # Gateway API. The recommended way in; it needs a Gateway to attach to.
 httpRoute:
