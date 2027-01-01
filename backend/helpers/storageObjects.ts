@@ -15,8 +15,8 @@ import type { StorageModule, StoragePageRef, StorageTarget } from '../models/sto
  * it exactly as they do in a folder. An object store has no directories, so the slashes are just
  * characters in a name, which is why there is nothing here about creating or pruning them.
  *
- * Not under `modules/storage/`, for the reason `storageFiles.ts` gives: a directory there without a
- * `definition.yml` takes every storage module down with it.
+ * Not under `modules/storage/`, for the reason `storageFiles.ts` gives: every directory there is
+ * taken for a module.
  */
 
 /**

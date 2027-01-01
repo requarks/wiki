@@ -1,11 +1,15 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { load } from 'js-yaml'
 import { asc, eq } from 'drizzle-orm'
 import { uniq } from 'es-toolkit/array'
 import { pick } from 'es-toolkit/object'
 import { hasAudience, isInAudience } from '../helpers/authAudience.ts'
-import { durationToSeconds, isSensitiveMask, parseModuleProps } from '../helpers/common.ts'
+import {
+  durationToSeconds,
+  isSensitiveMask,
+  parseModuleProps,
+  readModuleDefinition
+} from '../helpers/common.ts'
 import { authentication as authenticationTable, groups as groupsTable } from '../db/schema.ts'
 import { requestUser } from '../helpers/requester.ts'
 import { SESSION_TIMEOUT_MAX_SECONDS, SESSION_TIMEOUT_MIN_SECONDS } from './sessions.ts'
@@ -625,7 +629,9 @@ class Authentication {
     if (patch.autoEnrollGroups !== undefined) {
       values.autoEnrollGroups = patch.autoEnrollGroups
     }
-    if (patch.config !== undefined) {
+    // -> Left as stored when the module's definition could not be read: with no props to go by, every
+    //    setting would be dropped, and the admin area saves all strategies at once
+    if (patch.config !== undefined && this.getModule(current.module)) {
       values.config = this.buildConfig(current.module, patch.config, current.config)
     }
     if (Object.keys(values).length < 1) {
@@ -674,26 +680,26 @@ class Authentication {
     return true
   }
 
+  /**
+   * Load the authentication module definitions from disk. One that cannot be read is skipped with a
+   * warning, not the rest: the others are how everybody else signs in.
+   */
   async refreshStrategiesFromDisk(): Promise<void> {
+    const modulesPath = path.join(WIKI.SERVERPATH, 'modules/authentication')
+    WIKI.data.authentication = []
     try {
-      // -> Fetch definitions from disk
-      const authenticationDirs = await fs.readdir(
-        path.join(WIKI.SERVERPATH, 'modules/authentication')
-      )
-      WIKI.data.authentication = []
-      for (const dir of authenticationDirs) {
-        const def = await fs.readFile(
-          path.join(WIKI.SERVERPATH, 'modules/authentication', dir, 'definition.yml'),
-          'utf8'
-        )
-        const defParsed = load(def) as Record<string, any>
-        if (!defParsed.isAvailable) {
-          continue
+      for (const dir of await fs.readdir(modulesPath)) {
+        try {
+          const definition = await readModuleDefinition(path.join(modulesPath, dir))
+          if (!definition.isAvailable) {
+            continue
+          }
+          definition.props = parseModuleProps(definition.props)
+          WIKI.data.authentication.push(definition)
+          WIKI.logger.debug(`Loaded authentication module definition ${dir} [ OK ]`)
+        } catch (err: any) {
+          WIKI.logger.warn(`Skipping authentication module ${dir}: ${err.message}`)
         }
-        defParsed.key = dir
-        defParsed.props = parseModuleProps(defParsed.props)
-        WIKI.data.authentication.push(defParsed)
-        WIKI.logger.debug(`Loaded authentication module definition ${dir} [ OK ]`)
       }
 
       WIKI.logger.info(

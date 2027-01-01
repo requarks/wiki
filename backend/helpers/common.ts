@@ -1,6 +1,7 @@
 import { isNil, isPlainObject } from 'es-toolkit/predicate'
 import { startCase } from 'es-toolkit/string'
 import crypto from 'node:crypto'
+import { load } from 'js-yaml'
 import mime from 'mime'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -990,13 +991,39 @@ export function maskSensitiveProps(
   return masked
 }
 
+/**
+ * A module's `definition.yml`, with the directory's name as its `key` and a `title` and `props` it is
+ * certain to have.
+ *
+ * @throws When it is missing, is not YAML, or is not a definition — for the caller to skip the module
+ */
+export async function readModuleDefinition(modulePath: string): Promise<Record<string, any>> {
+  const key = path.basename(modulePath)
+  const parsed = load(await fs.promises.readFile(path.join(modulePath, 'definition.yml'), 'utf8'))
+  if (!isPlainObject(parsed)) {
+    throw new Error('definition.yml does not hold a definition.')
+  }
+  const { title, props } = parsed as Record<string, any>
+  if (!isNil(props) && !isPlainObject(props)) {
+    throw new Error('props in definition.yml must be a map of settings.')
+  }
+  return { ...parsed, key, title: String(title ?? key), props: props ?? {} }
+}
+
+/** @throws When a prop is declared in a way no form could be drawn from */
 export function parseModuleProps(
   props: Record<string, ModulePropDeclaration>
 ): Record<string, ModuleProp> {
   const result: Record<string, ModuleProp> = {}
   for (const [key, value] of Object.entries(props)) {
     const def: Partial<ModulePropDefinition> = isPlainObject(value) ? value : {}
-    const type = def.type || (value as string)
+    const type = def.type || value
+    if (typeof type !== 'string') {
+      throw new Error(`The prop "${key}" has no type.`)
+    }
+    if (def.enum && !(Array.isArray(def.enum) && def.enum.every((e) => typeof e === 'string'))) {
+      throw new Error(`The enum of the prop "${key}" must be a list of strings.`)
+    }
     const defaultValue = !isNil(def.default) ? def.default : getTypeDefaultValue(type)
     result[key] = {
       default: defaultValue,

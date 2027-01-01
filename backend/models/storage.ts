@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { load } from 'js-yaml'
 import { and, asc, desc, eq, getTableColumns, inArray, lt, ne } from 'drizzle-orm'
 import { isEqual } from 'es-toolkit/predicate'
 import {
@@ -12,6 +11,7 @@ import {
   isSensitiveMask,
   modulePropApplies,
   parseModuleProps,
+  readModuleDefinition,
   resolveLocalPath
 } from '../helpers/common.ts'
 import { gitRemoteKind, isValidBranchName } from '../helpers/git.ts'
@@ -639,6 +639,12 @@ class Storage {
   /** Definitions read from disk, refreshed by `refreshFromDisk()`. */
   definitions: StorageDefinition[] = []
 
+  /**
+   * Every module on disk, including those whose definition could not be read. Null when the folder
+   * itself could not be, and so nothing is known.
+   */
+  installedKeys: string[] | null = null
+
   /** Implementations loaded by `ensureModule()`, keyed by module. */
   modules: Record<string, StorageModule> = {}
 
@@ -649,39 +655,23 @@ class Storage {
   actorCache = new Map<string, StorageActor>()
 
   /**
-   * Load the storage module definitions from disk.
+   * Load the storage module definitions from disk. One that cannot be read is skipped with a warning,
+   * not the rest: the others are where the wiki's files are.
    */
   async refreshFromDisk(): Promise<void> {
     const storagePath = path.join(WIKI.SERVERPATH, 'modules/storage')
     const definitions: StorageDefinition[] = []
+    this.installedKeys = null
     try {
-      for (const dir of await fs.readdir(storagePath)) {
-        const raw = await fs.readFile(path.join(storagePath, dir, 'definition.yml'), 'utf8')
-        const parsed = load(raw) as Record<string, any>
-        // -> The directory name is the key, as it is for every other module type
-        parsed.key = dir
-        // -> Props carry a display `order`, applied once here so that every consumer — the admin
-        //    area included — reads them in the order the module meant them to be shown in
-        parsed.props = Object.fromEntries(
-          Object.entries(parseModuleProps(parsed.props ?? {})).sort(
-            ([, a], [, b]) => a.order - b.order
-          )
-        )
-        // -> Declared as a map keyed by handler, which is far more readable in YAML than a list of
-        //    objects, but the handler has to travel with the action for it to be callable
-        parsed.actions = Object.entries(parsed.actions ?? {}).map(([handler, action]) => ({
-          handler,
-          ...(action as Omit<StorageAction, 'handler'>)
-        }))
-        // -> Serving is the ordinary thing for a target to do, so a module has to opt *out* of it;
-        //    handing out direct links is the opposite, something a module has to opt *in* to
-        parsed.assetDelivery = {
-          isDirectAccessSupported: parsed.assetDelivery?.isDirectAccessSupported ?? false,
-          isDeliverySupported: parsed.assetDelivery?.isDeliverySupported ?? true
+      const dirs = await fs.readdir(storagePath)
+      for (const dir of dirs) {
+        try {
+          definitions.push(await this.readDefinition(path.join(storagePath, dir)))
+        } catch (err: any) {
+          WIKI.logger.warn(`Skipping storage module ${dir}: ${err.message}`)
         }
-        parsed.hasImplementation = await this.hasImplementation(dir)
-        definitions.push(parsed as StorageDefinition)
       }
+      this.installedKeys = dirs
       // -> The database target first, then alphabetically: it is the one every site starts with
       this.definitions = definitions.sort((a, b) =>
         a.key === DB_MODULE ? -1 : b.key === DB_MODULE ? 1 : a.title.localeCompare(b.title)
@@ -694,6 +684,42 @@ class Storage {
       )
       WIKI.logger.error(err.message)
     }
+  }
+
+  /**
+   * One module's definition, completed with what it leaves out.
+   *
+   * @throws When it cannot be read, or is not a definition
+   */
+  private async readDefinition(modulePath: string): Promise<StorageDefinition> {
+    const parsed = await readModuleDefinition(modulePath)
+    const defaultTypes = parsed.contentTypes?.defaultTypesEnabled ?? []
+    // -> Copied into every site's row by `syncSite`, where it would outlive the mistake
+    if (!Array.isArray(defaultTypes)) {
+      throw new Error('contentTypes.defaultTypesEnabled in definition.yml must be a list.')
+    }
+    return {
+      ...parsed,
+      contentTypes: { defaultTypesEnabled: defaultTypes },
+      // -> Props carry a display `order`, applied once here so that every consumer — the admin
+      //    area included — reads them in the order the module meant them to be shown in
+      props: Object.fromEntries(
+        Object.entries(parseModuleProps(parsed.props)).sort(([, a], [, b]) => a.order - b.order)
+      ),
+      // -> Declared as a map keyed by handler, which is far more readable in YAML than a list of
+      //    objects, but the handler has to travel with the action for it to be callable
+      actions: Object.entries(parsed.actions ?? {}).map(([handler, action]) => ({
+        handler,
+        ...(action as Omit<StorageAction, 'handler'>)
+      })),
+      // -> Serving is the ordinary thing for a target to do, so a module has to opt *out* of it;
+      //    handing out direct links is the opposite, something a module has to opt *in* to
+      assetDelivery: {
+        isDirectAccessSupported: parsed.assetDelivery?.isDirectAccessSupported ?? false,
+        isDeliverySupported: parsed.assetDelivery?.isDeliverySupported ?? true
+      },
+      hasImplementation: await this.hasImplementation(parsed.key)
+    } as StorageDefinition
   }
 
   /**
@@ -727,7 +753,6 @@ class Storage {
       .from(storageTable)
       .where(eq(storageTable.siteId, siteId))
     const existingKeys = existing.map((t) => t.module)
-    const definedKeys = this.definitions.map((d) => d.key)
 
     for (const definition of this.definitions) {
       if (existingKeys.includes(definition.key)) {
@@ -757,8 +782,11 @@ class Storage {
       })
     }
 
-    // -> A module removed from disk should not linger in the admin list
-    const orphaned = existingKeys.filter((key) => !definedKeys.includes(key))
+    // -> A module removed from disk should not linger in the admin list. One that is there but could
+    //    not be read keeps its row: that holds the site's settings and credentials for it, which have
+    //    to still be there once its definition is fixed.
+    const installedKeys = this.installedKeys
+    const orphaned = installedKeys ? existingKeys.filter((key) => !installedKeys.includes(key)) : []
     if (orphaned.length > 0) {
       await WIKI.db
         .delete(storageTable)

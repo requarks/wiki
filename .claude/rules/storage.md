@@ -61,9 +61,11 @@ local credentials — see **What a target reaches is the operator's to say** bel
 `importAll`, because nothing but the wiki writes into these buckets, which is exactly what makes git
 different.
 
-**Nothing else may live under `modules/storage/`.** `refreshFromDisk` reads every directory there and
-expects a `definition.yml` in it; one without takes *every* storage module down with it, since the
-read is wrapped in a single try/catch that empties `definitions`. This is why the tree logic shared by
+**Nothing else may live under `modules/storage/`.** `refreshFromDisk` takes every directory there for a
+module. One whose `definition.yml` is missing or unusable is skipped with a warning, and the rest load.
+**Its rows are kept**: `syncSite` drops a site's row only for a module whose directory is gone
+(`installedKeys`), since the row holds the settings and credentials it needs again once the definition
+is fixed. This is why the tree logic shared by
 `disk` and `git` — the front matter, the file name a page is filed under, what makes a file a page
 rather than an attachment, and the walk an import does — sits in `helpers/storageFiles.ts` instead.
 

@@ -17,9 +17,8 @@ import type { StoragePageContent, StoragePageRef, StorageTarget } from '../model
  * What does *not* live here is anything about where the root is or what happens after a file is
  * written: the disk target is finished at that point, and git has a commit to make.
  *
- * Not under `modules/storage/` deliberately. `refreshFromDisk` reads every directory there and
- * expects a `definition.yml` in it, and a directory without one takes every storage module down with
- * it.
+ * Not under `modules/storage/` deliberately. `refreshFromDisk` takes every directory there for a
+ * module, and warns about one without a `definition.yml` on every boot.
  */
 
 /** Leading YAML front matter, as `serializePage` writes it. */
