@@ -1,7 +1,7 @@
 import * as monaco from 'monaco-editor'
 import { Selection } from 'monaco-editor'
 
-import { findEditableTables, isCellRow, tableCellMove } from '@/helpers/markdownTable'
+import { isCellRow, tableCellMove } from '@/helpers/markdownTable'
 
 /**
  * Tab and Shift+Tab between the cells of a table, for the Markdown editor. Where they go is
@@ -18,9 +18,11 @@ import { findEditableTables, isCellRow, tableCellMove } from '@/helpers/markdown
  *
  * @param {object} opts
  * @param {() => object} opts.getEditor The Monaco editor, once there is one.
+ * @param {(text: string) => object[]} opts.findTables The tables the lenses are offered over, from
+ *        `findEditableTables`.
  * @param {(line: number) => void} opts.addRow Adds a row to the table at a line and moves into it.
  */
-export function useTableCellNavigation({ getEditor, addRow }) {
+export function useTableCellNavigation({ getEditor, findTables, addRow }) {
   let inCell = null
   let disposables = []
   /** The tables, read once per version of the text rather than once per caret move. */
@@ -68,7 +70,7 @@ export function useTableCellNavigation({ getEditor, addRow }) {
   function tableAt(line) {
     const model = getEditor().getModel()
     if (cache.version !== model.getVersionId()) {
-      cache = { version: model.getVersionId(), tables: findEditableTables(model.getValue()) }
+      cache = { version: model.getVersionId(), tables: findTables(model.getValue()) }
     }
     return cache.tables.find((table) => table.startLine <= line && line <= table.endLine)
   }

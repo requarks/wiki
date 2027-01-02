@@ -9,8 +9,8 @@
  *
  * A table is a grid of one-line strings, an alignment per column -- the only formatting the syntax
  * carries -- and whether it has a header row at all. What a MultiMarkdown table can do beyond that, a
- * multi-line cell or a `^^` rowspan or a second body, has nowhere to go in that model, which is what
- * `findEditableTables` is for: it offers only the tables that survive the round trip.
+ * multi-line cell, a `||` colspan, a `^^` rowspan or a second body, has nowhere to go in that model, which
+ * is what `findEditableTables` is for: it offers only the tables that survive the round trip.
  *
  * A headerless table is MultiMarkdown syntax -- the delimiter row comes first and there is no header
  * above it -- so one renders as a table only while the site has the MultiMarkdown Table option on. It is
@@ -275,10 +275,13 @@ function continuesBelow(lines, last, columns) {
  * Line numbers are 1-based, to be handed straight to the editor.
  *
  * What is deliberately left out: a table inside a fenced block, which is a code sample and not a table,
- * and a table using a multi-line cell, a `^^` rowspan or a second body. The editor's model has no place
- * to keep any of those, so offering to edit one would be offering to throw it away.
+ * and a table using a multi-line cell, a `||` colspan, a `^^` rowspan or a second body. The editor's
+ * model has no place to keep any of those, so offering to edit one would be offering to throw it away.
+ *
+ * `multimdTable` is the site's MultiMarkdown Table option. With it off there are no colspans: `||` is an
+ * empty cell like any other, and the table is offered.
  */
-export function findEditableTables(text) {
+export function findEditableTables(text, { multimdTable = true } = {}) {
   const lines = text.split('\n')
   const tables = []
   let fence = null
@@ -330,11 +333,14 @@ export function findEditableTables(text) {
     index = last
 
     const body = lines.slice(headerless ? start + 1 : start + 2, bodyEnd + 1)
+    const rows = headerless ? body : [lines[start], ...body]
     if (
       // -> A lone delimiter row is not a headerless table, it is a line of dashes and pipes
       (headerless && body.length === 0) ||
       body.some((line) => line.trimEnd().endsWith('\\')) ||
       body.some((line) => splitRow(line).includes('^^')) ||
+      // -> Nothing at all between two pipes merges the cell into the one before; a space is an empty cell
+      (multimdTable && rows.some((line) => rawCells(line).includes(''))) ||
       continuesBelow(lines, last, align.length)
     ) {
       continue

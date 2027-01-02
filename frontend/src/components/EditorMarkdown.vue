@@ -658,6 +658,7 @@ const linkCompletions = useLinkCompletions({
 // -> Tab and Shift+Tab between a table's cells, and Tab past the last one adds a row
 const tableCellNavigation = useTableCellNavigation({
   getEditor: () => editor,
+  findTables: editableTables,
   addRow: (line) => addTableRow(line)
 })
 
@@ -1109,11 +1110,18 @@ function editTable(line) {
   })
 }
 
+/** The tables the table editor can hold, as this site reads them. */
+function editableTables(text) {
+  return findEditableTables(text, {
+    multimdTable: Boolean(editorStore.editors.markdown?.multimdTable)
+  })
+}
+
 /**
  * The table under a lens, found again at the moment of the click -- see `editTable` for why.
  */
 function tableAt(line) {
-  return findEditableTables(editor.getModel().getValue()).find(
+  return editableTables(editor.getModel().getValue()).find(
     (entry) => entry.startLine <= line && line <= entry.endLine
   )
 }
@@ -2224,7 +2232,7 @@ onMounted(async () => {
     A code lens rather than a context-menu action: the offer has to be visible to be found, and a table
     in markdown source is exactly the thing an author does not want to edit by hand. It appears only over
     the tables the overlay can actually hold -- `findEditableTables` says which -- because offering it
-    over a table with a multi-line cell or a rowspan would be offering to flatten it.
+    over a table with a multi-line cell or a merged one would be offering to flatten it.
 
     The command is registered on this editor rather than globally (`monaco.editor.registerCommand`),
     which is what gives `editor.addCommand` an id to hand the lens. The PROVIDER is per-language and
@@ -2243,7 +2251,7 @@ onMounted(async () => {
         is one these could not be trusted to read either.
       */
       const lenses = []
-      for (const table of findEditableTables(model.getValue())) {
+      for (const table of editableTables(model.getValue())) {
         const range = new Range(table.startLine, 1, table.startLine, 1)
         const lens = (id, title) => ({
           range,
