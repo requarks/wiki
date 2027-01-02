@@ -207,6 +207,7 @@ import { loading } from '@/composables/loading'
 import { notify } from '@/composables/notify'
 import { apiErrorMessage } from '@/helpers/apiError'
 import { usePageActions } from '@/composables/pageActions'
+import { savePage } from '@/composables/pageSave'
 import { pageIconColorClass, pageIconColorValue } from '@/helpers/pageIconColors'
 
 import { useBaseStore } from '@/stores/base'
@@ -330,7 +331,11 @@ function saveSettings() {
 async function commitSettings() {
   loading.show()
   try {
-    await pageStore.pageSave()
+    if (!(await savePage(t))) {
+      // -> Back to the panel, where the changes still are
+      openSettings()
+      return
+    }
     notify({ type: 'positive', message: t('bases.settingsUnsaved.saved') })
   } catch (err) {
     notify({

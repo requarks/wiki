@@ -740,7 +740,8 @@ async function routes(app: FastifyInstance) {
           .toTemporalInstant()
           .toString({ smallestUnit: 'millisecond' }),
         authorId: actor.id,
-        authorName: change.page.authorName ?? ''
+        authorName: change.page.authorName ?? '',
+        versionId: change.versionId
       })
       return { id: change.page.id, path: change.page.path }
     }

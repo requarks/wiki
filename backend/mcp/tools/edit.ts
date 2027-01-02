@@ -507,7 +507,8 @@ const updatePage: McpTool<
 
     /*
       Somebody has the page open in the editor. Their next save is their room's text, which does not
-      have this change in it, and would silently replace it — so the page is theirs until they leave.
+      have this change in it: they would be asked whether to replace it, which is a question better not
+      put to them — so the page is theirs until they leave.
       Rooms live per instance: on an HA set this sees the ones on the instance that took the call, so
       it is the common case covered rather than every case. See dev/specs/mcp.md §6.4.
     */

@@ -107,6 +107,16 @@ const NOT_REPORTED_AS_CHANGED = new Set([
   'isSearchableComputed'
 ])
 
+/** A version recorded after the one a save was made against. See `since`. */
+export interface NewerVersion {
+  id: string
+  versionDate: Date
+  /** Null once the account is gone. */
+  authorName: string | null
+  /** Null where anything may have changed. */
+  changedFields: string[] | null
+}
+
 /** Who a version is attributed to. Null once that account is gone; the version stays. */
 export type PageHistoryAuthor = {
   id: string | null
@@ -359,6 +369,57 @@ class PageHistory {
       .orderBy(desc(pageHistoryTable.versionDate), desc(pageHistoryTable.id))
       .limit(1)
     return rows[0]?.id ?? null
+  }
+
+  /**
+   * What was recorded of a page after one of its versions, newest first: what a save made against that
+   * version has not seen. Empty when it is still the newest, and when the page has no history at all.
+   *
+   * @returns `changedFields` is null where it cannot be said what changed: the page was restored from
+   *   the recycle bin, or `versionId` is not there to count from — purged, or never this page's.
+   */
+  async since(siteId: string, pageId: string, versionId: string): Promise<NewerVersion[]> {
+    const ofPage = and(eq(pageHistoryTable.siteId, siteId), eq(pageHistoryTable.pageId, pageId))
+    const columns = {
+      id: pageHistoryTable.id,
+      action: pageHistoryTable.action,
+      changedFields: pageHistoryTable.changedFields,
+      versionDate: pageHistoryTable.versionDate,
+      authorName: usersTable.name
+    }
+    const newestFirst = [desc(pageHistoryTable.versionDate), desc(pageHistoryTable.id)]
+    const rows = await WIKI.db
+      .select(columns)
+      .from(pageHistoryTable)
+      .leftJoin(usersTable, eq(usersTable.id, pageHistoryTable.authorId))
+      .where(
+        and(
+          ofPage,
+          // -> Compared inside postgres, whose timestamps are finer than a `Date` can carry
+          sql`(${pageHistoryTable.versionDate}, ${pageHistoryTable.id}) >= (SELECT b."versionDate", b."id" FROM "pageHistory" b WHERE b."id" = ${versionId} AND b."pageId" = ${pageId})`
+        )
+      )
+      .orderBy(...newestFirst)
+    if (rows.length > 0) {
+      return rows
+        .filter((row) => row.id !== versionId)
+        .map(({ action, changedFields, ...row }) => ({
+          ...row,
+          changedFields: action === 'restored' ? null : (changedFields ?? [])
+        }))
+    }
+    const [newest] = await WIKI.db
+      .select(columns)
+      .from(pageHistoryTable)
+      .leftJoin(usersTable, eq(usersTable.id, pageHistoryTable.authorId))
+      .where(ofPage)
+      .orderBy(...newestFirst)
+      .limit(1)
+    if (!newest) {
+      return []
+    }
+    const { id, versionDate, authorName } = newest
+    return [{ id, versionDate, authorName, changedFields: null }]
   }
 
   /**

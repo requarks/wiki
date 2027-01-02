@@ -1,6 +1,7 @@
 import { validate as uuidValidate } from 'uuid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { Page, PageActor, PageInput, PageLocaleRelation } from '../models/pages.ts'
+import { PageSaveConflict } from '../models/pages.ts'
+import type { Page, PageActor, PageChange, PageInput, PageLocaleRelation } from '../models/pages.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
 import { PAGE_PERMISSIONS } from '../models/groups.ts'
 import {
@@ -1592,7 +1593,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Update a page',
         description:
-          'Accepts any subset of the fields. Sending `render` replaces the stored HTML, its table of contents and its search text; sending `content` without it leaves the previous render in place, which is what a source-only edit means — less any `<iframe>` or `<style>` the caller may not embed in this page.',
+          'Accepts any subset of the fields. Sending `render` replaces the stored HTML, its table of contents and its search text; sending `content` without it leaves the previous render in place, which is what a source-only edit means — less any `<iframe>` or `<style>` the caller may not embed in this page.\n\nSend `baseVersionId` to be refused, with a 409 `pageSaveConflict`, rather than undo what somebody else saved since that version. `conflict` in the answer says who saved it and when, and the `versionId` to send instead to save over it.',
         tags: ['Pages'],
         params: pageIdParam,
         body: { $ref: 'PageInput#' },
@@ -1632,12 +1633,27 @@ async function routes(app: FastifyInstance) {
       if (retagRefused) {
         return reply.forbidden(retagRefused)
       }
-      const change = await WIKI.models.pages.updatePage(
-        req.params.siteId,
-        req.params.pageId,
-        req.body,
-        actor
-      )
+      let change: PageChange | null
+      try {
+        change = await WIKI.models.pages.updatePage(
+          req.params.siteId,
+          req.params.pageId,
+          req.body,
+          actor
+        )
+      } catch (err: any) {
+        if (!(err instanceof PageSaveConflict)) {
+          throw err
+        }
+        // -> Answered here rather than by the error handler, which would drop whose change it was
+        return reply.code(err.statusCode).send({
+          ok: false,
+          error: err.name,
+          statusCode: err.statusCode,
+          message: err.message,
+          conflict: err.conflict
+        })
+      }
       if (!change) {
         return reply.notFound('This page does not exist.')
       }
@@ -1654,14 +1670,15 @@ async function routes(app: FastifyInstance) {
         versionId
       })
       /*
-        Anyone else editing this page right now is looking at the text that was just stored, so their
-        editor should stop calling it unsaved. Told through the collaboration room rather than answered
-        here, since they are on their own requests — and, quite possibly, on another instance.
+        Anyone in the collaboration room this was saved from is looking at the text that was just
+        stored, so their editor should stop calling it unsaved. Told through the room rather than
+        answered here, since they are on their own requests — and, quite possibly, on another instance.
       */
       WIKI.collab.pageSaved(page.id, {
         versionDate: page.updatedAt.toTemporalInstant().toString({ smallestUnit: 'millisecond' }),
         authorId: actor.id,
-        authorName: page.authorName ?? ''
+        authorName: page.authorName ?? '',
+        versionId
       })
       return {
         ok: true,

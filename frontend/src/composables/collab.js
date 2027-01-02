@@ -352,6 +352,7 @@ export function startCollabSession(target) {
       room to tell. Second, so that a genuine edit adopted just above is what gets written back.
     */
     publishProps()
+    adoptBaseVersion()
     refreshParticipants()
   })
 
@@ -772,6 +773,19 @@ function adoptProps({ initial = false } = {}) {
 }
 
 /**
+ * Save against the version the ROOM's text is based on, not the one this browser loaded: the last save
+ * made in the room, or what the room was filled from. The two differ where the page was changed from
+ * outside the room, which the text in front of everybody here does not have.
+ */
+function adoptBaseVersion() {
+  const ymeta = doc.getMap('meta')
+  const versionId = ymeta.get('lastSave')?.versionId ?? ymeta.get('versionId')
+  if (versionId) {
+    usePageStore().$patch({ versionId })
+  }
+}
+
+/**
  * Somebody saved the page. Everyone else is now looking at what is stored, so their editor stops
  * claiming otherwise.
  */
@@ -786,7 +800,9 @@ function applySave(info) {
   pageStore.$patch({
     updatedAt: info.versionDate,
     authorId: info.authorId,
-    authorName: info.authorName
+    authorName: info.authorName,
+    // -> Their save is this text, so the next one from here is made against it
+    versionId: info.versionId ?? pageStore.versionId
   })
   collabStore.lastSave = info
 }

@@ -403,6 +403,7 @@ import { useI18n } from 'vue-i18n'
 import { dialog } from '@/composables/dialog'
 import { loading } from '@/composables/loading'
 import { notify } from '@/composables/notify'
+import { savePage } from '@/composables/pageSave'
 import { useMinWidth } from '@/composables/screen'
 
 import { useCommonStore } from '@/stores/common'
@@ -752,7 +753,9 @@ async function saveChangesCommit(closeAfter = false) {
   loading.show()
   state.isSaving = true
   try {
-    await pageStore.pageSave()
+    if (!(await savePage(t))) {
+      return
+    }
     notify({
       type: 'positive',
       message: 'Page saved successfully.'
@@ -774,8 +777,8 @@ async function saveChangesCommit(closeAfter = false) {
     })
   } finally {
     state.isSaving = false
+    loading.hide()
   }
-  loading.hide()
 }
 
 async function createPage() {

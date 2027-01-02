@@ -325,6 +325,11 @@ export const usePageStore = defineStore('page', {
     },
     updatedAt: '',
     /**
+     * The version this copy of the page is of, which a save names so that the server can refuse one
+     * that would undo what somebody else saved since. See `composables/pageSave.js`.
+     */
+    versionId: null,
+    /**
      * A base's last change while it is open, `{ pageId, at, name }`, kept by `PageBase.vue` from the
      * base store: what the page's top bar dates and credits it by when that is later than `updatedAt`.
      * Here so that the top bar need not load the base store, and the base's code with it, on every page.
@@ -683,6 +688,7 @@ export const usePageStore = defineStore('page', {
           scriptCss: '',
           createdAt: '',
           updatedAt: '',
+          versionId: null,
           publishState: '',
           isLocked: false,
           isEditLocked: false,
@@ -1404,8 +1410,15 @@ export const usePageStore = defineStore('page', {
      * because neither is page content: a save of the page records a version, and they are in no
      * version. Which is also why a save that changed nothing BUT those sends the page not at all -- it
      * would record a version that differs from the one before it in nothing.
+     *
+     * An update goes through `savePage` (`composables/pageSave.js`), which asks before saving over
+     * somebody else's changes.
+     *
+     * @param {object} [options]
+     * @param {string} [options.baseVersionId] The version to save against, in place of the one this
+     *   store loaded: the newest, to save over it.
      */
-    async pageSave() {
+    async pageSave({ baseVersionId = this.versionId } = {}) {
       const editorStore = useEditorStore()
       const isCreate = editorStore.mode === 'create'
       // -> Taken now: settling the editor below empties them
@@ -1415,7 +1428,7 @@ export const usePageStore = defineStore('page', {
       let unsent = { ownership, lifecycleRules }
       try {
         if (isCreate || (!ownership && !lifecycleRules) || editorStore.hasPendingPageChanges) {
-          await this.pageSaveFields()
+          await this.pageSaveFields({ baseVersionId })
         }
 
         /*
@@ -1463,7 +1476,7 @@ export const usePageStore = defineStore('page', {
      * Everything the editor and the properties panel change that is the page itself: one create or
      * update, and so one version.
      */
-    async pageSaveFields() {
+    async pageSaveFields({ baseVersionId }) {
       const editorStore = useEditorStore()
       const siteStore = useSiteStore()
       // -> The render goes up with the content: the markdown pipeline runs here, in the editor, and
@@ -1534,7 +1547,7 @@ export const usePageStore = defineStore('page', {
       } else {
         const resp = unwrap(
           await API_CLIENT.patch(`sites/${siteStore.id}/pages/${this.id}`, {
-            json: body
+            json: { ...body, baseVersionId }
           }).json()
         )
         pageData = resp?.page

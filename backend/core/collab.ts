@@ -345,6 +345,8 @@ interface SaveInfo {
   versionDate: string
   authorId: string
   authorName: string
+  /** The version the save recorded, which the room's text is based on from here on. */
+  versionId: string | null
 }
 
 interface RelayEnvelope {
@@ -552,6 +554,7 @@ function buildSeed(page: {
   title?: string | null
   description?: string | null
   icon?: string | null
+  versionId?: string | null
 }): Uint8Array {
   const seed = new Y.Doc()
   seed.clientID = 0
@@ -563,10 +566,29 @@ function buildSeed(page: {
     props.set('title', page.title ?? '')
     props.set('description', page.description ?? '')
     props.set('icon', page.icon ?? '')
+    // -> What a save from this room is made against, until one is saved: see `lastSave`
+    seed.getMap('meta').set('versionId', page.versionId ?? null)
   })
   const update = Y.encodeStateAsUpdate(seed)
   seed.destroy()
   return update
+}
+
+/**
+ * Tell a room that its page was saved -- when it was saved by somebody in it.
+ *
+ * A save from outside, by somebody whose connection is down or through the API, stored a text that is
+ * not the room's. Announced, it would have everybody's editor call unsaved changes saved, and have the
+ * room's next save count as made against a version it has never seen, and so replace it unasked. Left
+ * out, that next save is refused and its author asked (`assertNothingUndone` in `models/pages.ts`).
+ *
+ * Asked of the awareness states, which cover the members on every instance.
+ */
+function recordSave(room: CollabRoom, info: SaveInfo): void {
+  const states = [...room.awareness.getStates().values()]
+  if (states.some((state) => state?.user?.id === info.authorId)) {
+    room.doc.getMap('meta').set('lastSave', info)
+  }
 }
 
 /**
@@ -1572,13 +1594,15 @@ export default {
    * about the text changes — this only tells the other editors that what they are looking at is now
    * what is stored, and their Save button can go quiet.
    *
+   * Only for a save made from the room: see `recordSave`.
+   *
    * The save does not necessarily land on an instance that has the room, so an instance without one
    * passes the news along instead.
    */
   pageSaved(pageId: string, info: SaveInfo): void {
     const room = this.rooms.get(pageId)
     if (room) {
-      room.doc.getMap('meta').set('lastSave', info)
+      recordSave(room, info)
     } else {
       this.relay({ r: pageId, t: 'saved', p: JSON.stringify(info) })
     }
@@ -1796,7 +1820,7 @@ export default {
       case 'saved': {
         const room = this.rooms.get(envelope.r)
         if (room && envelope.p) {
-          room.doc.getMap('meta').set('lastSave', JSON.parse(envelope.p) as SaveInfo)
+          recordSave(room, JSON.parse(envelope.p) as SaveInfo)
         }
         break
       }

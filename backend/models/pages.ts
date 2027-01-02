@@ -362,6 +362,28 @@ export interface PageLocaleRelationInput {
   path: string
 }
 
+/** What a refused save would have undone. See `assertNothingUndone`. */
+export interface PageSaveConflictInfo {
+  /** The newest version: what to send as `baseVersionId` to save over it. */
+  versionId: string
+  /** Who saved the changes in the way, empty once the account is gone, and when. */
+  authorName: string
+  versionDate: Date
+}
+
+export class PageSaveConflict extends CustomError {
+  conflict: PageSaveConflictInfo
+
+  constructor(conflict: PageSaveConflictInfo) {
+    super(
+      'pageSaveConflict',
+      'This page was changed since the version this save is based on, and saving would undo that change.',
+      409
+    )
+    this.conflict = conflict
+  }
+}
+
 /** A page as the API exposes it: the columns and both blobs, flattened into one object. */
 export interface Page {
   id: string
@@ -446,6 +468,8 @@ export interface Page {
    * AI assistant. Its `pageHistory.via`, which is what the last-edited line marks.
    */
   editedVia: string | null
+  /** The newest version in the page's history, which is the page as it stands. Null without one. */
+  versionId: string | null
   /**
    * The cached rating totals, per scale. Internal: the API answers with `rating`, the summary on the
    * site's current scale — see `pageRatings.summaryFromCache`.
@@ -527,6 +551,12 @@ export interface PageInput {
    * field: it belongs to the version this save produces, and is recorded on the history row.
    */
   reasonForChange?: string
+  /**
+   * For an update, the version this save was made against, as `Page.versionId` named it: refused where
+   * a newer version changed something it would put back (`assertNothingUndone`). Without it the save
+   * goes through regardless of what was saved in between.
+   */
+  baseVersionId?: string | null
   /**
    * For a new base: the base of another page to copy — a template it is created from, or the page it
    * duplicates — with or without its records. The caller has checked that the author may read it.
@@ -1292,6 +1322,7 @@ class Pages {
       authorName: row.authorName ?? '',
       authorHasAvatar: row.authorHasAvatar ?? false,
       editedVia: row.editedVia ?? null,
+      versionId: row.versionId ?? null,
       ratings: row.ratings ?? {},
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -2373,6 +2404,10 @@ class Pages {
         editedVia: sql<
           string | null
         >`(SELECT h."via" FROM "pageHistory" h WHERE h."pageId" = ${pagesTable.id} ORDER BY h."versionDate" DESC, h."id" DESC LIMIT 1)`,
+        // -> In the same statement as the page, so that it names the version this content is of
+        versionId: sql<
+          string | null
+        >`(SELECT h."id" FROM "pageHistory" h WHERE h."pageId" = ${pagesTable.id} ORDER BY h."versionDate" DESC, h."id" DESC LIMIT 1)`,
         navigationId: treeTable.navigationId,
         navigationMode: treeTable.navigationMode
       })
@@ -2406,6 +2441,7 @@ class Pages {
         authorName: row.authorName,
         authorHasAvatar: row.authorHasAvatar,
         editedVia: row.editedVia,
+        versionId: row.versionId,
         navigationId: row.navigationId,
         navigationMode: row.navigationMode,
         // -> A second query only for a page that is part of a set, which is a column read away
@@ -2809,6 +2845,50 @@ class Pages {
   }
 
   /**
+   * Refuse a save that would undo what somebody else saved since the version it was made against.
+   *
+   * Only where it would: the editor sends every field on every save, so what counts is a field a newer
+   * version changed and this save would change again. Somebody retagging the page does not stand in the
+   * way of a save that leaves the tags as they now are, and saving what is already stored undoes nothing.
+   *
+   * A version is recorded just after its save is written, so two saves landing within that moment can
+   * still pass each other.
+   *
+   * @param values The columns the save is about to write
+   * @throws {PageSaveConflict}
+   */
+  async assertNothingUndone(
+    siteId: string,
+    id: string,
+    baseVersionId: string,
+    values: Record<string, any>
+  ): Promise<void> {
+    const newer = await WIKI.models.pageHistory.since(siteId, id, baseVersionId)
+    if (newer.length < 1) {
+      return
+    }
+    // -> Read now rather than taken from the caller, whose copy may be from before the newer save
+    const rows = await WIKI.db.select().from(pagesTable).where(eq(pagesTable.id, id)).limit(1)
+    if (!rows[0]) {
+      return
+    }
+    const changing = WIKI.models.pageHistory.changedFields(rows[0], values)
+    const undone = newer.find((version) =>
+      version.changedFields === null
+        ? changing.length > 0
+        : version.changedFields.some((field) => changing.includes(field))
+    )
+    if (undone) {
+      throw new PageSaveConflict({
+        // -> The newest, which is what saving over it replaces; who and when are of the one undone
+        versionId: newer[0]!.id,
+        authorName: undone.authorName ?? '',
+        versionDate: undone.versionDate
+      })
+    }
+  }
+
+  /**
    * Update a page. Only the fields present in the patch are touched.
    *
    * @param options.renderPermissions What the render may carry, in place of what the actor may put in
@@ -2835,21 +2915,7 @@ class Pages {
     }
     this.assertEditable(existing)
 
-    // -> Ahead of the locale relations, which write: a save refused for its tags must change nothing
     assertValidTags(patch.tags, existing.tags ?? [])
-    /*
-      First, before a single column is written: joining a set can be refused, and a save that is going
-      to fail has to fail before it has changed the page. The two are independent otherwise -- a locale
-      group is not a field of the page it relates.
-    */
-    if (patch.localeRelations !== undefined) {
-      await this.applyLocaleRelations(
-        siteId,
-        { id: existing.id, locale: existing.locale, localeGroupId: existing.localeGroupId },
-        patch.localeRelations,
-        actor
-      )
-    }
 
     const values: Record<string, any> = { updatedAt: sql`now()` }
     let treeTitle: string | null = null
@@ -2975,6 +3041,25 @@ class Pages {
       values.contentUpdatedAt = sql`now()`
     }
 
+    if (patch.baseVersionId) {
+      await this.assertNothingUndone(siteId, id, patch.baseVersionId, values)
+    }
+
+    /*
+      Before a single column is written: joining a set can be refused, and a save that is going to fail
+      has to fail before it has changed the page -- and after everything else that can refuse the save,
+      since this one writes. The two are independent otherwise -- a locale group is not a field of the
+      page it relates.
+    */
+    if (patch.localeRelations !== undefined) {
+      await this.applyLocaleRelations(
+        siteId,
+        { id: existing.id, locale: existing.locale, localeGroupId: existing.localeGroupId },
+        patch.localeRelations,
+        actor
+      )
+    }
+
     await WIKI.db.update(pagesTable).set(values).where(eq(pagesTable.id, id))
 
     const updated = (await this.getPage({ siteId, id })) as Page
@@ -3008,6 +3093,8 @@ class Pages {
       changedFields,
       reason: patch.reasonForChange
     })
+    // -> Read back before this save had a version of its own
+    updated.versionId = versionId ?? updated.versionId
 
     // -> Every save, not only one that renamed or retagged the page: `meta` copies the author, the
     //    description, the editor and the publishing fields too, and a folder listing that read a

@@ -171,6 +171,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         maxLength: 255,
         description:
           "Why this save is being made, as the editor's reason-for-change prompt collected it. Not stored on the page: it is recorded on the history version this save produces."
+      },
+      baseVersionId: {
+        type: ['string', 'null'],
+        format: 'uuid',
+        description:
+          'For an update: the `versionId` of the page this save was made against. The save is refused with a 409 `pageSaveConflict` when a newer version changed a field it would change again. Without it, the save goes through regardless of what was saved in between. Ignored when creating a page.'
       }
     }
   })
@@ -295,6 +301,12 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         type: ['string', 'null'],
         description:
           '`mcp` when the version that stands was written by an AI assistant through the MCP server, on behalf of `authorName`; null otherwise. The last-edited line marks it while the site payload says `showAiBadge`.'
+      },
+      versionId: {
+        type: ['string', 'null'],
+        format: 'uuid',
+        description:
+          'The newest version in the page’s history, which is the page as it stands. Send it back as `baseVersionId` when updating the page, to be refused rather than undo somebody else’s change. Null for a page with no history.'
       },
       createdAt: { type: 'string', format: 'date-time' },
       updatedAt: { type: 'string', format: 'date-time' },
