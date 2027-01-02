@@ -99,12 +99,20 @@ const sampleCommentProperties = {
  * labels `Wiki.js - <instance id>:<purpose>`. Two of those purposes hold a listener rather than
  * doing query work, so they are counted apart.
  *
+ * A management CLI command connects under the same label, as `cli-<pid>` (`boot()` in `cli.ts`), and is
+ * left out: it is not an instance, and is gone when the command ends.
+ *
  * Shared by the list route and the dashboard count, so that the number on the dashboard is the
  * number of rows the instances page shows.
  */
 async function getInstances(): Promise<Record<string, any>[]> {
   const instRaw = await WIKI.db.execute(
-    sql`SELECT usename, client_addr, application_name, backend_start, state_change FROM pg_stat_activity WHERE datname = ${WIKI.dbManager.dbName} AND application_name LIKE 'Wiki.js%'`
+    sql`
+      SELECT usename, client_addr, application_name, backend_start, state_change
+      FROM pg_stat_activity
+      WHERE datname = ${WIKI.dbManager.dbName}
+        AND application_name LIKE 'Wiki.js%'
+        AND application_name !~ '^Wiki[.]js - cli-[0-9]+:'`
   )
   const insts: Record<string, any> = {}
   for (const inst of instRaw.rows as any[]) {
