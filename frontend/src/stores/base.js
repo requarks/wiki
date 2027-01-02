@@ -1,11 +1,12 @@
 import { uniqBy } from 'es-toolkit/array'
+import { delay } from 'es-toolkit/promise'
 import { defineStore } from 'pinia'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
 import { collabUserColor } from '@/composables/collab'
 import { notify } from '@/composables/notify'
-import { apiErrorMessage } from '@/helpers/apiError'
+import { answered, apiErrorMessage, isUndecided } from '@/helpers/apiError'
 import { applyOp, cellKeysOf, inverseOps } from '@/helpers/baseOps'
 
 import { usePageStore } from './page'
@@ -31,6 +32,11 @@ import { useUserStore } from './user'
     after what we had seen, and is about to be committed after theirs. If ours is refused, or turns out
     to have changed nothing, theirs is drawn then.
   - **A refused batch reloads the base**, and whatever is still queued is put back on top of it.
+  - **A batch nobody answered is kept and sent again** (`holdBatch`): the connection is down, or the
+    wiki is restarting. Editing goes on meanwhile, into the queue, which is sent in order once the
+    server answers again. It may have committed the batch before the connection dropped, which cannot
+    be told from here, so each batch says what the base was at when it was first sent (`since`) and
+    the server applies none twice. The queue is in memory only: `PageBase.vue` warns before it is lost.
 
   Records are kept OUT of Vue's reactivity — a table can hold 20,000 of them, and a deep proxy over
   every cell costs more than drawing them. Each table has a revision number instead
@@ -38,8 +44,11 @@ import { useUserStore } from './user'
   reads to know it is stale. The structure, which is small, is ordinary reactive state.
 */
 
-/** Delays before reconnecting the socket, in turn; the last one repeats. */
+/** Delays before reconnecting the socket or sending a batch again, in turn; the last one repeats. */
 const RECONNECT_DELAYS = [500, 1000, 2000, 5000, 10000]
+
+/** The same while signed out: only signing in again, in another tab, ends that, and each try says so. */
+const SIGNED_OUT_DELAY = 60000
 
 /** How long a change that arrived too early waits for the ones before it before they are fetched. */
 const GAP_WAIT = 1500
@@ -62,6 +71,13 @@ const internal = {
   /** Batches waiting to be sent, then the one in flight. */
   queue: [],
   inflight: null,
+  /** Cancels the request in flight, for one known to be lost. */
+  abort: null,
+  /** Waiting to send again what was not answered. Nothing is sent while it runs. */
+  retryTimer: null,
+  retryAttempt: 0,
+  /** What the last refusal said, so that a queue refused batch by batch says it once. */
+  lastRefusal: null,
   /** `recordId:fieldId` -> the newest local batch writing it, while that batch is unanswered. */
   pendingCells: new Map(),
   /** `recordId:fieldId` -> `{ value }` from somebody else, held while our own edit is pending. */
@@ -142,6 +158,8 @@ export const useBaseStore = defineStore('base', {
     loadedTables: [],
     /** Batches queued or in flight, for the saving indicator. */
     pendingCount: 0,
+    /** The last batch sent went unanswered: it and those after it wait here, and are sent again. */
+    unreachable: false,
     undoDepth: 0,
     redoDepth: 0,
     /** userId -> `{ name, hasAvatar, isActive }`, as far as resolved. */
@@ -233,11 +251,16 @@ export const useBaseStore = defineStore('base', {
       this.disconnect()
       clearTimeout(internal.gapTimer)
       clearTimeout(internal.resolveTimer)
+      clearTimeout(internal.retryTimer)
       Object.assign(internal, {
         records: new Map(),
         graveyard: new Map(),
         queue: [],
         inflight: null,
+        abort: null,
+        retryTimer: null,
+        retryAttempt: 0,
+        lastRefusal: null,
         pendingCells: new Map(),
         shadow: new Map(),
         buffer: new Map(),
@@ -383,6 +406,12 @@ export const useBaseStore = defineStore('base', {
       await internal.reloading
     },
 
+    /** A reload that cannot be one already under way, which may have been read before what is missing. */
+    async reloadAnew() {
+      await internal.reloading
+      await this.reload()
+    },
+
     /**
      * Tell the views that tables' records changed. Also where a table inserted by an operation, here
      * or by somebody else, becomes loaded: it starts with no records, and nothing will load it.
@@ -491,41 +520,129 @@ export const useBaseStore = defineStore('base', {
       this.pump()
     },
 
-    /** Send the next batch, if none is in flight. */
+    /** Send the next batch, if none is in flight and none is waiting to be sent again. */
     async pump() {
-      if (internal.inflight || internal.queue.length < 1 || internal.closed) {
+      if (
+        internal.inflight ||
+        internal.retryTimer ||
+        internal.queue.length < 1 ||
+        internal.closed
+      ) {
         return
       }
       const batch = internal.queue.shift()
+      const isRepeat = batch.since !== undefined
+      batch.since ??= this.seq
+      batch.isStranded = false
       internal.inflight = batch
+      internal.abort = new AbortController()
+      let change = null
+      let failure = null
       try {
-        const change = await API_CLIENT.post(`sites/${this.siteId}/bases/${this.pageId}/changes`, {
-          json: { ops: batch.ops, client: { id: internal.clientId, seq: batch.clientSeq } },
-          timeout: false
-        }).json()
-        if (internal.closed) {
-          return
-        }
-        this.settleBatch(batch, change)
-        if (change.ops) {
-          this.receiveChange(change)
-        }
-        this.recordUndo(batch, change)
+        change = await answered(
+          API_CLIENT.post(`sites/${this.siteId}/bases/${this.pageId}/changes`, {
+            json: {
+              ops: batch.ops,
+              client: { id: internal.clientId, seq: batch.clientSeq, since: batch.since }
+            },
+            timeout: false,
+            signal: internal.abort.signal
+          })
+        )
       } catch (err) {
-        if (internal.closed) {
-          return
+        failure = err
+      }
+      // -> The base was closed meanwhile, and perhaps another one opened: the batch went with it
+      if (internal.inflight !== batch) {
+        return
+      }
+      if (failure && isUndecided(failure)) {
+        this.holdBatch(batch, failure)
+        return
+      }
+      if (this.unreachable) {
+        this.unreachable = false
+        // -> The server is back, so there is no point in the socket waiting out its own delay
+        this.reconnectNow()
+      }
+      internal.retryAttempt = 0
+      try {
+        this.settleBatch(batch, change)
+        if (failure) {
+          const message = apiErrorMessage(failure)
+          if (message !== internal.lastRefusal) {
+            notify({ type: 'negative', message })
+            internal.lastRefusal = message
+          }
+          internal.inflight = null
+          await this.reloadAnew()
+        } else if (change.ops) {
+          internal.lastRefusal = null
+          this.receiveChange(change)
+          this.recordUndo(batch, change)
+        } else if (isRepeat) {
+          // -> Committed the first time, most likely, as some change among those missed since: what it
+          //    came to, and what became of it after, is the server's to say
+          internal.inflight = null
+          await this.reloadAnew()
         }
-        notify({ type: 'negative', message: apiErrorMessage(err) })
-        this.settleBatch(batch, null)
-        internal.inflight = null
-        await this.reload()
       } finally {
         if (internal.inflight === batch) {
           internal.inflight = null
         }
         this.pendingCount = internal.queue.length + (internal.inflight ? 1 : 0)
+        if (this.pendingCount < 1) {
+          internal.lastRefusal = null
+        }
         this.pump()
       }
+    },
+
+    /** Put a batch nobody answered back at the head of the queue, and try it again in a while. */
+    holdBatch(batch, err) {
+      internal.inflight = null
+      internal.queue.unshift(batch)
+      this.unreachable = true
+      const wait =
+        err.response?.status === 401
+          ? SIGNED_OUT_DELAY
+          : RECONNECT_DELAYS[Math.min(internal.retryAttempt, RECONNECT_DELAYS.length - 1)]
+      internal.retryAttempt++
+      internal.retryTimer = setTimeout(() => this.sendNow(), wait)
+    },
+
+    /**
+     * Send what is waiting without waiting any longer: its delay is over, or there is a sign that the
+     * server can be reached. A request that was in flight as the connection dropped may hang for
+     * minutes before the browser gives up on it, so it is given up here and sent again.
+     */
+    sendNow() {
+      clearTimeout(internal.retryTimer)
+      internal.retryTimer = null
+      if (internal.inflight?.isStranded) {
+        internal.abort.abort()
+      }
+      this.pump()
+    },
+
+    /** The browser is back on a network: try everything that is waiting for one. */
+    networkReturned() {
+      this.sendNow()
+      if (internal.reconnectTimer) {
+        this.reconnectNow()
+      }
+    },
+
+    /**
+     * Wait for what was changed here to be saved, for a while at most. Answers whether all of it is,
+     * and at once that it is not when the server cannot be reached.
+     */
+    async whenSaved(wait = 3000) {
+      const deadline = Date.now() + wait
+      while (this.pendingCount > 0 && !this.unreachable && Date.now() < deadline) {
+        await delay(50)
+      }
+      return this.pendingCount < 1
     },
 
     /**
@@ -592,7 +709,11 @@ export const useBaseStore = defineStore('base', {
       this.redoDepth = internal.redo.length
     },
 
-    /** Undo the last change made here, leaving alone any cell somebody else has changed since. */
+    /**
+     * Undo the last change made here, leaving alone any cell somebody else has changed since. Not while
+     * changes wait to be sent: a change can be undone once it is answered, so this would undo an
+     * older one than the last.
+     */
     undo() {
       this.step(internal.undo, 'undo')
     },
@@ -610,6 +731,9 @@ export const useBaseStore = defineStore('base', {
     },
 
     step(stack, kind) {
+      if (this.unreachable) {
+        return
+      }
       const entry = stack.pop()
       this.undoDepth = internal.undo.length
       this.redoDepth = internal.redo.length
@@ -790,9 +914,7 @@ export const useBaseStore = defineStore('base', {
           searchParams: { since: this.seq }
         }).json()
         if (!data.complete) {
-          // -> A reload already under way may have been read before what was missed
-          await internal.reloading
-          await this.reload()
+          await this.reloadAnew()
           return
         }
         for (const change of data.changes) {
@@ -827,6 +949,9 @@ export const useBaseStore = defineStore('base', {
           return
         }
         internal.socket = null
+        if (internal.inflight) {
+          internal.inflight.isStranded = true
+        }
         this.forgetPeers()
         if (internal.closed) {
           return
@@ -840,15 +965,22 @@ export const useBaseStore = defineStore('base', {
           return
         }
         this.status = 'offline'
-        const delay =
+        const wait =
           RECONNECT_DELAYS[Math.min(internal.reconnectAttempt, RECONNECT_DELAYS.length - 1)]
         internal.reconnectAttempt++
-        internal.reconnectTimer = setTimeout(() => this.connect(), delay)
+        internal.reconnectTimer = setTimeout(() => this.reconnectNow(), wait)
       })
+    },
+
+    reconnectNow() {
+      clearTimeout(internal.reconnectTimer)
+      internal.reconnectTimer = null
+      this.connect()
     },
 
     disconnect() {
       clearTimeout(internal.reconnectTimer)
+      internal.reconnectTimer = null
       if (internal.awareness) {
         awarenessProtocol.removeAwarenessStates(
           internal.awareness,
@@ -895,6 +1027,7 @@ export const useBaseStore = defineStore('base', {
           internal.reconnectAttempt = 0
           // -> Whatever was committed between the load and the join, or while disconnected
           this.fillGap()
+          this.sendNow()
           this.announcePresence()
           if (internal.hasJoined) {
             this.commentsEpoch++

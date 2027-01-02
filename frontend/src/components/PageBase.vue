@@ -478,7 +478,7 @@ import {
   watch
 } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 
 import {
   applyView,
@@ -652,6 +652,53 @@ watch(
   }
 )
 onBeforeUnmount(() => baseStore.close())
+
+/*
+  Changes the server has not taken yet are only in this tab, and go with it. Leaving for another page
+  waits for them a moment, which is all it takes normally, and asks when they cannot be sent. Closing
+  the tab is asked about by the browser, in its own words.
+*/
+async function guardUnsavedChanges(to, from) {
+  if (to.path === from.path || (await baseStore.whenSaved())) {
+    return true
+  }
+  const count = baseStore.pendingCount
+  return new Promise((resolve) => {
+    confirm({
+      title: t('bases.unsent.title'),
+      message: t('bases.unsent.message', { count }, count),
+      cancel: true,
+      cancelLabel: t('bases.unsent.stay'),
+      okLabel: t('bases.unsent.leave'),
+      color: 'negative'
+    })
+      .onOk(() => resolve(true))
+      .onCancel(() => resolve(false))
+  })
+}
+
+onBeforeRouteLeave(guardUnsavedChanges)
+onBeforeRouteUpdate(guardUnsavedChanges)
+
+function warnBeforeUnload(event) {
+  if (baseStore.pendingCount > 0) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+
+function onNetworkReturned() {
+  baseStore.networkReturned()
+}
+
+onMounted(() => {
+  window.addEventListener('beforeunload', warnBeforeUnload)
+  window.addEventListener('online', onNetworkReturned)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', warnBeforeUnload)
+  window.removeEventListener('online', onNetworkReturned)
+})
 
 /*
   How many comments each record has, counted once the live session is joined, so that nothing posted

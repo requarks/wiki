@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import { pickBy } from 'es-toolkit/object'
 
 import { renderBaseTable } from '../helpers/baseRender.ts'
@@ -171,7 +171,7 @@ export interface BaseChange {
   /**
    * Which client sent it and its own number for the batch, as the client said: echoed on the answer
    * and the broadcast so that a browser can tell its own change when it arrives on the socket before
-   * the answer does. Never stored.
+   * the answer does.
    */
   client?: { id: string; seq: number }
 }
@@ -1359,6 +1359,12 @@ class Bases {
    * structure (`actor.mayEditStructure`); every operation is checked against the base as it stands
    * here, under its row lock. Answers with the change as applied — what every client applies, the
    * sender included — or null when the batch changed nothing.
+   *
+   * **A batch already committed changes nothing.** A browser whose connection dropped cannot tell
+   * whether its batch arrived, so it sends it again; applied twice, it would be refused for ids
+   * already used, or undo what somebody wrote in between. `client.since` is the last change the
+   * browser had when it first sent the batch, so the batch is among the changes after that one or
+   * nowhere. Looked for under the row lock, so a first copy still being committed is waited for.
    */
   async commit({
     baseId,
@@ -1369,7 +1375,7 @@ class Bases {
     baseId: string
     actor: CommitActor
     ops: BaseOp[]
-    client?: { id: string; seq: number }
+    client?: { id: string; seq: number; since?: number }
   }): Promise<BaseChange | null> {
     if (!Array.isArray(ops) || ops.length < 1) {
       return null
@@ -1388,6 +1394,24 @@ class Bases {
         .for('update')
       if (!base || base.deletedAt) {
         throw commitError('baseNotFound', 'This base does not exist.', 404)
+      }
+      if (client?.since !== undefined && client.since < base.seq) {
+        const [committed] = await tx
+          .select({ seq: baseChangesTable.seq })
+          .from(baseChangesTable)
+          .where(
+            and(
+              eq(baseChangesTable.baseId, baseId),
+              gt(baseChangesTable.seq, client.since),
+              eq(baseChangesTable.clientId, client.id),
+              eq(baseChangesTable.clientSeq, client.seq),
+              eq(baseChangesTable.userId, actor.id)
+            )
+          )
+          .limit(1)
+        if (committed) {
+          return null
+        }
       }
       const state = new CommitState(tx, base as BaseRow, actor)
       await state.loadTables()
@@ -1428,7 +1452,9 @@ class Bases {
           userId: actor.id,
           via: actor.via ?? null,
           bulk,
-          ops: applied
+          ops: applied,
+          clientId: client?.id ?? null,
+          clientSeq: client?.seq ?? null
         })
         .returning()
       await tx
@@ -1445,7 +1471,7 @@ class Bases {
     })
     if (change) {
       if (client) {
-        change.client = client
+        change.client = { id: client.id, seq: client.seq }
       }
       WIKI.collab.baseChanged(baseId, change)
     }

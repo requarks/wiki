@@ -511,6 +511,12 @@ export const baseChanges = pgTable(
      */
     bulk: boolean().notNull().default(false),
     ops: jsonb().notNull(),
+    /**
+     * The browser that sent the batch and its own number for it, which is how the same batch sent
+     * again is recognized: one whose answer was lost with the connection. See `bases.commit`.
+     */
+    clientId: varchar({ length: 64 }),
+    clientSeq: bigint({ mode: 'number' }),
     createdAt: timestamp().notNull().defaultNow()
   },
   (table) => [

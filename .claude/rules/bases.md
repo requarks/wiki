@@ -48,8 +48,10 @@ editor. **`dev/specs/bases.md` is the design**; `models/bases.ts`, `api/bases.ts
   route; `write:pages`, plus `manage:pages` for structure while `structureLocked`). The socket at
   `/_collab/:siteId/bases/:pageId` carries `MESSAGE_BASE` frames (JSON: `joined`, `change`, `settings`)
   and awareness, and nothing a client sends of a document; anybody with `read:pages` joins, read-only,
-  and only a signed-in member's awareness is kept. A batch carries `client: { id, seq }`, echoed on the
-  answer and the broadcast, so a browser recognises its own change whichever arrives first.
+  and only a signed-in member's awareness is kept. A batch carries `client: { id, seq, since }`: the
+  first two are echoed on the answer and the broadcast, so a browser recognises its own change whichever
+  arrives first, and stored in `baseChanges`, so a batch sent again after its answer was lost is found
+  among the changes after `since` and not applied twice (`bases.commit`).
 - **One shape per value, decided in `helpers/records/`**, which the frontend imports straight from the
   backend as `@backend/records` (alias and `server.fs.allow` in `vite.config.js`, as
   `@backend/sanitizeRender`). Nothing in that folder may import anything but its siblings — no package
@@ -71,7 +73,10 @@ editor. **`dev/specs/bases.md` is the design**; `models/bases.ts`, `api/bases.ts
   and sent one at a time; incoming changes are applied strictly in `seq` order, buffered when early and
   fetched (`changes?since=`) when a gap does not close. A cell with an unanswered local edit is ours
   until answered — a remote change to it is kept aside (`shadow`) and drawn if ours is refused or changes
-  nothing. A refused batch reloads the base and replays what is still queued. Records are kept outside
+  nothing. A refused batch reloads the base and replays what is still queued. **One nobody answered is
+  kept and sent again** (`isUndecided`, `holdBatch`), with edits queueing behind it: never treat a failed
+  request as a refusal, nor send one again without its `since`. The queue is in memory only, so leaving
+  asks first (`PageBase.vue`). Records are kept outside
   Vue's reactivity (thousands of them), with a revision number per table that views read.
 - **A view is shared**: whoever may change the structure changes it for everybody (`view.update`);
   anybody else's sorts, filters and hidden fields are kept in their browser (`localStorage`, per view)

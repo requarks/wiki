@@ -48,7 +48,11 @@
       </div>
       <div class="base-page-header-status" :class="`is-${statusKey}`">
         <span class="base-page-header-dot" />
-        {{ t(`bases.status.${statusKey}`) }}
+        <template v-if="isHoldingChanges">
+          {{ t('bases.status.unsent', { count: baseStore.pendingCount }, baseStore.pendingCount) }}
+          <w-tooltip>{{ t('bases.status.unsentHint') }}</w-tooltip>
+        </template>
+        <template v-else>{{ t(`bases.status.${statusKey}`) }}</template>
       </div>
       <w-btn
         class="base-page-header-undo"
@@ -58,7 +62,7 @@
         size="14px"
         icon="la:undo"
         color="grey"
-        :disable="!baseStore.undoDepth || !canEdit"
+        :disable="!baseStore.undoDepth || !canEdit || baseStore.unreachable"
         :aria-label="t('bases.undo')"
         @click="baseStore.undo()">
         <w-tooltip>{{ t('bases.undo') }}</w-tooltip>
@@ -71,7 +75,7 @@
         size="14px"
         icon="la:redo"
         color="grey"
-        :disable="!baseStore.redoDepth || !canEdit"
+        :disable="!baseStore.redoDepth || !canEdit || baseStore.unreachable"
         :aria-label="t('bases.redo')"
         @click="baseStore.redo()">
         <w-tooltip>{{ t('bases.redo') }}</w-tooltip>
@@ -247,7 +251,13 @@ const people = computed(() => baseStore.people)
 const mayWritePage = computed(() => userStore.pagePermissions.includes('write:pages'))
 const hasPageEntries = computed(() => mayWritePage.value || canDuplicate.value || canRename.value)
 
+/** Whether changes made here are waiting for the server to be reachable again. */
+const isHoldingChanges = computed(() => baseStore.unreachable && baseStore.pendingCount > 0)
+
 const statusKey = computed(() => {
+  if (isHoldingChanges.value) {
+    return 'offline'
+  }
   if (baseStore.pendingCount > 0) {
     return 'saving'
   }

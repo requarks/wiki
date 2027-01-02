@@ -293,7 +293,7 @@ async function routes(app: FastifyInstance) {
    */
   app.post<{
     Params: { siteId: string; pageId: string }
-    Body: { ops: BaseOp[]; client?: { id: string; seq: number } }
+    Body: { ops: BaseOp[]; client?: { id: string; seq: number; since?: number } }
   }>(
     '/sites/:siteId/bases/:pageId/changes',
     {
@@ -356,10 +356,17 @@ async function routes(app: FastifyInstance) {
               required: ['id', 'seq'],
               properties: {
                 id: { type: 'string', maxLength: 64 },
-                seq: { type: 'integer', minimum: 0 }
+                seq: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+                since: {
+                  type: 'integer',
+                  minimum: 0,
+                  maximum: Number.MAX_SAFE_INTEGER,
+                  description:
+                    'The last change (`seq`) of the base the client had when it first sent this batch. With it, the same batch can safely be sent again when its answer was lost: if it was committed after all, it is not applied a second time, and the answer is the one for a batch that changed nothing.'
+                }
               },
               description:
-                'The sending client and its own number for this batch, echoed on the answer and on the change as everybody receives it, so that a browser recognizes its own change whichever arrives first. Not stored.'
+                'The sending client and its own number for this batch, echoed on the answer and on the change as everybody receives it, so that a browser recognizes its own change whichever arrives first.'
             }
           }
         },
@@ -390,7 +397,9 @@ async function routes(app: FastifyInstance) {
         const current = await WIKI.models.bases.getById(loaded.base.id)
         return {
           seq: current?.seq ?? loaded.base.seq,
-          ...(req.body.client ? { client: req.body.client } : {})
+          ...(req.body.client
+            ? { client: { id: req.body.client.id, seq: req.body.client.seq } }
+            : {})
         }
       }
       return change

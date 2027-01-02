@@ -1,4 +1,10 @@
 /**
+ * The header a refusal by the site's maintenance mode carries, naming the mode (`readonly` or
+ * `restricted`). Set by the maintenance hook in `backend/index.ts`; see `backend/helpers/maintenance.ts`.
+ */
+const MAINTENANCE_HEADER = 'X-Wiki-Maintenance'
+
+/**
  * The message a failed API request should be reported with.
  *
  * The server's own, when it sent one — every `/_api` failure comes back as
@@ -62,4 +68,25 @@ export async function answered(request) {
     throw Object.assign(new Error(resp.message), { data: resp })
   }
   return resp
+}
+
+/** The mode a refusal by the site's maintenance mode names, or null for any other failure. */
+export function maintenanceModeOf(err) {
+  return err?.response?.headers?.get(MAINTENANCE_HEADER) ?? null
+}
+
+/**
+ * Whether a request failed without the wiki deciding anything about it, so that sending the same one
+ * again may well succeed: nothing answered, a proxy answered that the wiki is not there (502 to 504),
+ * or it was asked to wait (429) or to sign in again (401). Anything else is a refusal, maintenance
+ * mode's 503 included: asking again gets the same answer.
+ *
+ * It does NOT say that the request never arrived. An answer lost on its way back looks the same.
+ */
+export function isUndecided(err) {
+  if (err?.data?.ok === false && !err.response) {
+    return false // -> A 400, as `answered` throws it
+  }
+  const status = err?.response?.status
+  return !status || status === 401 || status === 429 || (status >= 502 && !maintenanceModeOf(err))
 }

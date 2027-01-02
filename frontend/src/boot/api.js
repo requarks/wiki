@@ -1,5 +1,7 @@
 import ky from 'ky'
 
+import { maintenanceModeOf } from '@/helpers/apiError'
+
 /** The requests that change something, as opposed to reading it. */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
@@ -7,21 +9,10 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const CONTENT_ROUTE = /^\/_api\/sites\/[^/]+\/(pages|tree)(\/|$)/
 
 /**
- * The header a refusal by the site's maintenance mode carries, naming the mode (`readonly` or
- * `restricted`). Set by the maintenance hook in `backend/index.ts`; see `backend/helpers/maintenance.ts`.
- */
-const MAINTENANCE_HEADER = 'X-Wiki-Maintenance'
-
-/**
  * The one route whose 401 is not about the session: a page password that does not match
  * (`POST …/pages/:pageId/unlock`), which the unlock dialog reports itself.
  */
 const PAGE_UNLOCK_ROUTE = /^\/_api\/sites\/[^/]+\/pages\/[^/]+\/unlock$/
-
-/** The mode a refusal by the site's maintenance mode names, or null for any other failure. */
-function maintenanceModeOf(error) {
-  return error?.response?.headers?.get(MAINTENANCE_HEADER) ?? null
-}
 
 /**
  * The HTTP client every call to the API goes through, exposed as the `API_CLIENT` global.

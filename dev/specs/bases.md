@@ -185,6 +185,7 @@ order and widths, board and gantt settings), `deletedAt`.
 | `userId` | uuid → `users` | set null, as `pageHistory.authorId` does |
 | `via` | varchar(16) | `mcp`, `api`, `import`, or null, as `pageHistory.via` does |
 | `ops` | jsonb | The operations **as applied**, each carrying `before` and `after` ([§6.2](#62-operations)) |
+| `clientId`, `clientSeq` | varchar(64), bigint | The browser that sent the batch and its number for it, by which one sent twice is recognized ([§6.6](#66-reconnecting)). Null for other callers. |
 | `createdAt` | timestamp | |
 
 Index `(baseId, tableId, seq)` for a table's history, and `(baseId, createdAt)` for the timeline.
@@ -312,9 +313,10 @@ one change), and then joins the room and asks for changes since that `seq`.
 
 ### 6.2 Operations
 
-What a client sends: a batch, `{ ops: [...], client: { id, seq } }`. `client` is the browser's own id
-and its number for the batch, echoed on the answer and on the broadcast, so that a browser recognizes
-its own change whichever of the two arrives first; it is never stored. Operations state **intent**:
+What a client sends: a batch, `{ ops: [...], client: { id, seq, since } }`. `client` is the browser's
+own id and its number for the batch, echoed on the answer and on the broadcast, so that a browser
+recognizes its own change whichever of the two arrives first, and stored with the change, so that a
+batch sent twice is applied once ([§6.6](#66-reconnecting)). Operations state **intent**:
 they never carry `before`, which the server fills in.
 
 ```text
@@ -399,10 +401,26 @@ Undo across reloads is what the history panel is for.
 
 ### 6.6 Reconnecting
 
-If the socket drops, the client keeps accepting edits locally into the pending queue, shows
-"reconnecting", and after reconnecting fetches the changes since its confirmed `seq`, rebases its queue
-on them and sends it. The pending queue is in memory only, so a reload during a disconnect loses it.
-The editor warns on `beforeunload` while the queue is not empty. Persisting the queue in IndexedDB is
+If the connection drops, the client keeps accepting edits locally into the pending queue, shows
+"Offline" with how many changes wait, and tries again: the batch nobody answered, with a growing delay,
+and the socket, which fetches the changes since its confirmed `seq` once it has joined. Whichever
+succeeds first hurries the other. The queue is sent in order, and each batch is committed on top of
+whatever was committed meanwhile, so for a cell two people wrote, the one sent last wins.
+
+**No answer is not a refusal.** A request that fails without an answer, one a proxy answers for a wiki
+that is not there (502 to 504), a 429 and a 401 keep the batch; anything else is the wiki's decision, and the
+batch is given up as in [§6.3](#63-optimistic-application-on-the-client).
+
+**A batch sent again is applied once.** The answer may be what was lost, with the batch committed. So a
+batch carries `since`, the `seq` the client was at when it first sent it, and the commit looks among the
+changes after that one for the same client, number and user, under the row lock. If it is there, the
+answer is that nothing changed, and the client reloads. Undoing such a batch is given up.
+
+Undo waits while changes do: a batch can be undone once it is answered, so it would undo an older one.
+
+The pending queue is in memory only, so a reload during a disconnect loses it. The editor warns on
+`beforeunload` while the queue is not empty, and asks before going to another page of the wiki when the
+queue cannot be sent at once. Persisting the queue in IndexedDB is
 possible later, but offline editing is a non-goal.
 
 ### 6.7 Across instances
