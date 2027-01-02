@@ -6,6 +6,7 @@ paths:
   - "backend/api/storage.ts"
   - "backend/helpers/storageFiles.ts"
   - "backend/helpers/storageObjects.ts"
+  - "backend/helpers/storageReach.ts"
   - "backend/helpers/git.ts"
   - "backend/helpers/storageNetwork.ts"
   - "backend/helpers/sshHostKeys.ts"
@@ -125,6 +126,16 @@ questions with two separate answers, and conflating them is the way to get this 
   the existing files anyway. Disabling a target therefore puts delivery back, and `updateTarget`
   clears `servedTypes` as it goes so that re-enabling it later does not silently take the content
   type with it. The database gives the role up only by not holding the type at all.
+
+  **A change can leave files where nothing looks.** Only the enabled targets storing a file's content
+  type are asked for it, so disabling a target, unticking a type or moving `largeThreshold` (which
+  changes the type of files already stored) can make existing files stop loading, with nothing
+  deleted. The admin area asks first: `POST /sites/:siteId/storage/check` (`storage.reachAfter`,
+  counting in `helpers/storageReach.ts`) answers how many files lose every target that may hold them
+  (`unavailable`) and how many keep only a target nobody can vouch for (`unverified`). Only the
+  database's copy is known, from `data`; any other target claiming the type is assumed to hold the
+  file, since nothing records it. A changed location (bucket, folder, path layout) is not checked.
+  `PUT` itself refuses none of this: it is a question for a person, not a rule.
 
 So neither an asset nor a page records where its bytes went — there is no single place — and each
 target derives where its own copy sits from the tree, the same way for both. `resolveTargetFor` and

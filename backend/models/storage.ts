@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { and, asc, desc, eq, getTableColumns, inArray, lt, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, getTableColumns, inArray, lt, ne, sql } from 'drizzle-orm'
 import { isEqual } from 'es-toolkit/predicate'
 import {
   CustomError,
@@ -21,7 +21,9 @@ import {
   sshFingerprint,
   sshHostLabel
 } from '../helpers/sshHostKeys.ts'
+import { storageReach } from '../helpers/storageReach.ts'
 import {
+  assets as assetsTable,
   sites as sitesTable,
   storage as storageTable,
   storageHostKeys as storageHostKeysTable,
@@ -30,6 +32,7 @@ import {
 } from '../db/schema.ts'
 import type { ModuleProp } from '../helpers/common.ts'
 import type { SshEndpoint, SshHostKey, TrustedHostKeys } from '../helpers/sshHostKeys.ts'
+import type { StorageReach } from '../helpers/storageReach.ts'
 import type { AssetKind } from './assets.ts'
 
 /** The kinds of content a target can be asked to hold. */
@@ -1668,6 +1671,65 @@ class Storage {
     // -> A target's content type depends on the threshold, so the resolved list is now stale
     this.invalidateTargets(siteId)
     return updated
+  }
+
+  /**
+   * How many files of a site a change to its storage configuration would put out of reach.
+   *
+   * Reads only, and answers about `isEnabled`, the content types and the threshold alone: those decide
+   * which targets a file is looked for on. See `helpers/storageReach.ts` for what is counted.
+   *
+   * @param patch What the change would be saved with, already through `validateSiteConfig`
+   */
+  async reachAfter(
+    siteId: string,
+    patch: StorageSiteConfigInput & { targets?: StorageTargetInput[] }
+  ): Promise<StorageReach> {
+    const targets = (await this.getSiteTargets(siteId)).filter(
+      (target) => this.getDefinition(target.module)?.hasImplementation
+    )
+    const before = targets.map((target) => ({
+      id: target.id,
+      isDatabase: target.module === DB_MODULE,
+      isEnabled: target.isEnabled,
+      activeTypes: target.contentTypes.activeTypes
+    }))
+    const after = before.map((target) => {
+      const change = patch.targets?.find((t) => t.id === target.id)
+      return {
+        ...target,
+        isEnabled: change?.isEnabled ?? target.isEnabled,
+        activeTypes: change?.contentTypes?.activeTypes ?? target.activeTypes
+      }
+    })
+
+    const current = this.largeThresholdFor(siteId)
+    const isLarge = (threshold: string) =>
+      sql<boolean>`coalesce(${assetsTable.fileSize}, 0) >= ${parseSize(threshold)}::float8`
+    const rows = await WIKI.db
+      .select({
+        kind: assetsTable.kind,
+        largeBefore: isLarge(current),
+        largeAfter: isLarge(patch.largeThreshold ?? current),
+        inDatabase: sql<boolean>`${assetsTable.data} is not null`,
+        count: sql<number>`count(*)::int`
+      })
+      .from(assetsTable)
+      .where(eq(assetsTable.siteId, siteId))
+      // -> By position: a threshold is a parameter, and Postgres does not take the same expression
+      //    with another parameter number for the one that was selected
+      .groupBy(sql`1, 2, 3, 4`)
+
+    return storageReach(
+      rows.map((row) => ({
+        typeBefore: row.largeBefore ? 'large' : CONTENT_TYPE_BY_KIND[row.kind],
+        typeAfter: row.largeAfter ? 'large' : CONTENT_TYPE_BY_KIND[row.kind],
+        inDatabase: row.inDatabase,
+        count: row.count
+      })),
+      before,
+      after
+    )
   }
 
   // == ASSETS =========================

@@ -1247,6 +1247,58 @@ function payloadFor(tgt) {
 }
 
 /**
+ * Ask whether to save a change that leaves existing files where nothing looks for them any more.
+ *
+ * A target disabled, a content type unticked or a threshold moved reads as a choice about what is
+ * uploaded next, and is one about every file already there too. The server counts them, since only it
+ * knows what is in the database. Only what the count depends on is sent, so no credential travels for
+ * it. Resolves true to go on, without asking when no file is concerned.
+ */
+async function confirmFilesOutOfReach() {
+  const { unavailable, unverified } = await API_CLIENT.post(
+    `sites/${adminStore.currentSiteId}/storage/check`,
+    {
+      json: {
+        largeThreshold: state.largeThreshold,
+        targets: state.targets.map((tgt) => ({
+          id: tgt.id,
+          isEnabled: tgt.isEnabled,
+          contentTypes: { activeTypes: tgt.contentTypes.activeTypes }
+        }))
+      }
+    }
+  ).json()
+  if (unavailable < 1 && unverified < 1) {
+    return true
+  }
+  const message = []
+  if (unavailable > 0) {
+    message.push(t('admin.storage.reachUnavailable', { count: unavailable }, unavailable))
+  }
+  if (unverified > 0) {
+    message.push(
+      t('admin.storage.reachUnverified', { count: unverified }, unverified),
+      t('admin.storage.reachUnverifiedHint')
+    )
+  }
+  message.push(t('admin.storage.reachExplain'))
+  return new Promise((resolve) => {
+    confirm({
+      title: t('admin.storage.reachTitle'),
+      icon: 'la:exclamation-triangle',
+      message,
+      cancel: true,
+      persistent: true,
+      color: 'negative',
+      okLabel: t('admin.storage.reachContinue'),
+      cancelLabel: t('admin.storage.reachBack')
+    })
+      .onOk(() => resolve(true))
+      .onCancel(() => resolve(false))
+  })
+}
+
+/**
  * Save the whole storage configuration at once, the way the API takes it — a target is only
  * meaningful next to the others, e.g. which of them holds a given content type, and the site-wide
  * settings decide what each of them is offered.
@@ -1255,6 +1307,23 @@ function payloadFor(tgt) {
  * enabled by a write that never landed.
  */
 async function save() {
+  // -> Before the secrets, whose own question empties fields once it is answered. A check that fails
+  //    stops the save: it is refused for the same reason, or nobody could be told what it does
+  state.loading++
+  try {
+    if (!(await confirmFilesOutOfReach())) {
+      return false
+    }
+  } catch (err) {
+    notify({
+      type: 'negative',
+      message: t('admin.storage.saveFailed'),
+      caption: apiErrorMessage(err)
+    })
+    return false
+  } finally {
+    state.loading--
+  }
   const leftBehind = secretsLeftBehind()
   if (!(await confirmSecretsLeftBehind(leftBehind))) {
     return false

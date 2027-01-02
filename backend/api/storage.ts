@@ -347,6 +347,82 @@ async function routes(app: FastifyInstance) {
   )
 
   /**
+   * CHECK A STORAGE CONFIGURATION CHANGE
+   */
+  app.post<{
+    Params: { siteId: string }
+    Body: Pick<StorageSiteConfigInput, 'largeThreshold'> & { targets?: StorageTargetInput[] }
+  }>(
+    '/sites/:siteId/storage/check',
+    {
+      config: {
+        permissions: ['manage:storage'],
+        // -> A POST for its body only: it changes nothing
+        maintenance: 'read'
+      },
+      schema: {
+        summary: 'Check what a storage configuration change would put out of reach',
+        description:
+          'Takes what would be sent to update the configuration and counts the files that would no longer be found, without changing anything. A file is only looked for on the enabled targets storing its content type, so only `largeThreshold` and, per target, `isEnabled` and `contentTypes` matter here. Anything else is ignored, a changed bucket, folder or path layout included.',
+        tags: ['Storage'],
+        params: {
+          type: 'object',
+          properties: {
+            siteId: {
+              type: 'string',
+              format: 'uuid'
+            }
+          },
+          required: ['siteId']
+        },
+        body: {
+          type: 'object',
+          properties: {
+            largeThreshold: {
+              type: 'string',
+              maxLength: 32,
+              description: 'A size such as `5MB`.'
+            },
+            targets: {
+              type: 'array',
+              items: { $ref: 'StorageTargetInput#' }
+            }
+          }
+        },
+        response: {
+          200: {
+            description: 'Files the change would put out of reach',
+            type: 'object',
+            properties: {
+              unavailable: {
+                type: 'integer',
+                description:
+                  'Files left with none of the targets that may be holding them. They stop loading until the change is undone.'
+              },
+              unverified: {
+                type: 'integer',
+                description:
+                  'Files that lose a target holding them and keep another one that only has them if they were uploaded since it was enabled, or exported to it. The wiki does not record which.'
+              }
+            }
+          }
+        }
+      }
+    },
+    async (req, reply) => {
+      const site = await WIKI.models.sites.getSiteById({ id: req.params.siteId })
+      if (!site) {
+        return reply.notFound('Site does not exist.')
+      }
+      const invalidConfig = WIKI.models.storage.validateSiteConfig(req.body)
+      if (invalidConfig) {
+        return reply.badRequest(invalidConfig)
+      }
+      return WIKI.models.storage.reachAfter(req.params.siteId, req.body)
+    }
+  )
+
+  /**
    * EXECUTE STORAGE TARGET ACTION
    */
   app.post<{ Params: { siteId: string; targetId: string; action: string } }>(
