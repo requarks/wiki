@@ -2012,7 +2012,7 @@ class Tree {
             },
             actor,
             // -> A copy adds no tag: what it carries is the source's, invalid or not
-            { carriedTags: page.tags }
+            { carriedTags: page.tags, isCopy: true }
           )
           break
         }

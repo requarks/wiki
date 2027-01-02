@@ -281,6 +281,23 @@ const sitemapBuilds = new Map<string, Promise<SitemapPage[]>>()
 const reAlias = /^[a-zA-Z0-9-_]*$/
 
 /**
+ * Refuse a `scheduled` page with neither date. Each end left empty is an open one (`liveCondition` in
+ * `helpers/publishing.ts`), so with both empty the page is open to every reader at once, which is the
+ * opposite of what its author asked for.
+ */
+export function assertScheduledDates(
+  start: string | Date | null | undefined,
+  end: string | Date | null | undefined
+): void {
+  if (!start && !end) {
+    throw new CustomError(
+      'pageMissingScheduledDates',
+      'A scheduled page needs a start or an end date.'
+    )
+  }
+}
+
+/**
  * The colors a page icon may be drawn in, by Tailwind palette name. Empty is "unset", which draws it
  * in the site's primary color. Of the greys only `slate` and `gray` are offered.
  */
@@ -2544,12 +2561,14 @@ class Pages {
    * @param options.carriedTags Tags the page is carrying over from one that already has them — a
    *   copy's source — which ask nothing of `assertValidTags`, so that copying a page still bearing a
    *   tag from before the rule existed copies it rather than failing
+   * @param options.isCopy The page is a copy of one that is already stored, whose publishing dates are
+   *   not asked about again, for the same reason
    */
   async createPage(
     siteId: string,
     input: PageInput,
     actor: PageActor,
-    { carriedTags = [] }: { carriedTags?: string[] } = {}
+    { carriedTags = [], isCopy = false }: { carriedTags?: string[]; isCopy?: boolean } = {}
   ): Promise<PageChange> {
     if (!WIKI.sites[siteId]) {
       throw new CustomError('pageInvalidSite', 'This site does not exist.', 404)
@@ -2560,6 +2579,9 @@ class Pages {
     const title = (input.title ?? '').trim()
     if (title.length < 1) {
       throw new CustomError('pageTitleMissing', 'A page needs a title.')
+    }
+    if (!isCopy && input.publishState === 'scheduled') {
+      assertScheduledDates(input.publishStartDate, input.publishEndDate)
     }
     const editor = input.editor || 'markdown'
     const isRedirect = editor === REDIRECT_EDITOR
@@ -2948,14 +2970,10 @@ class Pages {
       values.content = normalizeBodylessContent(existing.editor, patch.content)
     }
     if (patch.publishState !== undefined) {
-      if (
-        patch.publishState === 'scheduled' &&
-        !(patch.publishStartDate ?? existing.publishStartDate) &&
-        !(patch.publishEndDate ?? existing.publishEndDate)
-      ) {
-        throw new CustomError(
-          'pageMissingScheduledDates',
-          'A scheduled page needs a start or an end date.'
+      if (patch.publishState === 'scheduled') {
+        assertScheduledDates(
+          patch.publishStartDate ?? existing.publishStartDate,
+          patch.publishEndDate ?? existing.publishEndDate
         )
       }
       values.publishState = patch.publishState

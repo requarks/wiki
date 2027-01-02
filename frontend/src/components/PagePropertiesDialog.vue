@@ -651,6 +651,7 @@ import { scrollBehavior } from '@/helpers/motion'
 import { confirm } from '@/composables/dialog'
 import { notify } from '@/composables/notify'
 import { PAGE_ICON_COLORS, pageIconColorClass } from '@/helpers/pageIconColors'
+import { publishingDays, publishingInstants } from '@/helpers/publishingWindow'
 
 import { useEditorStore } from '@/stores/editor'
 import { isSavedFieldMutation, usePageStore } from '@/stores/page'
@@ -881,16 +882,18 @@ const selectedIconColorSwatch = computed(
 // -> An `img:` icon is a picture, drawn as it is
 const isColorableIcon = computed(() => !pageStore.icon?.startsWith('img:'))
 
+// -> Picked as days and stored as instants: see `helpers/publishingWindow.js`
 const publishingRange = computed({
   get() {
-    return {
-      from: pageStore.publishStartDate,
-      to: pageStore.publishEndDate
-    }
+    return publishingDays(
+      { start: pageStore.publishStartDate, end: pageStore.publishEndDate },
+      userStore.timezoneId()
+    )
   },
   set(newValue) {
-    pageStore.publishStartDate = newValue?.from
-    pageStore.publishEndDate = newValue?.to
+    const { start, end } = publishingInstants(newValue, userStore.timezoneId())
+    pageStore.publishStartDate = start
+    pageStore.publishEndDate = end
   }
 })
 
