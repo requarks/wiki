@@ -196,6 +196,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { DEFAULT_PAGE_ICON } from '@/stores/page'
 import { useSiteStore } from '@/stores/site'
 
+import { searchTagToken, tagsInQuery, withoutTags } from '@/helpers/searchTags'
 import { isLightInk } from '@/helpers/themeColors'
 
 import { debounce } from 'es-toolkit/function'
@@ -275,7 +276,9 @@ const suggestionQuery = computed(() => {
   if (!state.searchIsFocused) {
     return ''
   }
-  const query = siteStore.search
+  const query = withoutTags(siteStore.search)
+    // -> A quoted tag still being typed, which is not one until its closing quote
+    .replace(/#"[^"]*$/, '')
     .replace(/[",|]/g, ' ')
     .split(/\s+/)
     .filter((word) => word && !/^[#!-]/.test(word))
@@ -330,14 +333,14 @@ watch(
 // METHODS
 
 /*
-  Ctrl+K focuses the field -- unless a full-screen overlay is up, in which case this header is behind
+  Ctrl+K, or Cmd+K, focuses the field -- unless a full-screen overlay is up, in which case this header is behind
   it and the shortcut belongs to whatever is in front. FileManager has a search field of its own and
   claims it; the rest simply have nothing to focus, and pulling focus into a field the user cannot see
   is worse than the key doing nothing.
 */
 function handleKeyPress(ev) {
   if (siteStore.features.search && !siteStore.overlayIsShown) {
-    if (ev.ctrlKey && ev.key === 'k') {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === 'k') {
       ev.preventDefault()
       searchField.value.focus()
     }
@@ -477,8 +480,8 @@ function viewAllTags() {
 }
 
 function addTag(tag) {
-  if (!siteStore.search.includes(`#${tag}`)) {
-    siteStore.search = siteStore.search ? `${siteStore.search} #${tag}` : `#${tag}`
+  if (!tagsInQuery(siteStore.search).includes(tag)) {
+    siteStore.search = `${siteStore.search} ${searchTagToken(tag)}`.trim()
   }
   searchField.value.focus()
 }

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { load } from 'js-yaml'
-import { htmlEscape, parseModuleProps } from '../helpers/common.ts'
+import { htmlEscape, isModulePropEmpty, parseModuleProps } from '../helpers/common.ts'
 import type { ModuleProp } from '../helpers/common.ts'
 import { readDeclaredSources, resolveDeclaredSources } from '../helpers/csp.ts'
 import type { CspDirectives } from '../helpers/csp.ts'
@@ -396,10 +396,9 @@ class Analytics {
    * discovering from a tag that never fires.
    */
   missingRequired(definition: AnalyticsDefinition, config: Record<string, any>): string[] {
-    return definition.requires.filter((key) => {
-      const value = config[key]
-      return value === undefined || value === null || `${value}`.trim().length < 1
-    })
+    return definition.requires.filter((key) =>
+      isModulePropEmpty(definition.props[key], config[key])
+    )
   }
 }
 

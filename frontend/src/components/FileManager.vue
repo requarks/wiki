@@ -3475,7 +3475,7 @@ function forgetTreeBranch(folderId) {
  * open -- the listener's lifetime is the window in which it should win.
  */
 function handleKeyPress(ev) {
-  if (ev.ctrlKey && ev.key === 'k') {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'k') {
     ev.preventDefault()
     searchField.value?.focus()
     return

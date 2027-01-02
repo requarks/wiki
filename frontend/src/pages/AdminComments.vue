@@ -244,6 +244,7 @@ import { useAdminStore } from '@/stores/admin'
 import { useSiteStore } from '@/stores/site'
 
 import { apiErrorMessage } from '@/helpers/apiError'
+import { isPropEmpty } from '@/helpers/moduleProps'
 
 /**
  * Admin > Comments: which provider this site's discussions are handled by.
@@ -316,7 +317,7 @@ const missingLabels = computed(() => {
     return []
   }
   return (provider.requires ?? [])
-    .filter((key) => `${provider.config?.[key]?.value ?? ''}`.trim().length < 1)
+    .filter((key) => isPropEmpty(provider.config?.[key]))
     .map((key) => provider.config?.[key]?.title ?? key)
 })
 
@@ -384,9 +385,7 @@ function providerState(prv) {
   if (state.selected !== prv.key) {
     return { label: t('admin.comments.inactive'), light: 'negative', pulse: false }
   }
-  const missing = (prv.requires ?? []).some(
-    (key) => `${prv.config?.[key]?.value ?? ''}`.trim().length < 1
-  )
+  const missing = (prv.requires ?? []).some((key) => isPropEmpty(prv.config?.[key]))
   if (missing) {
     return { label: t('admin.comments.incomplete'), light: 'warning', pulse: true }
   }

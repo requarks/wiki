@@ -377,7 +377,7 @@ function onKeydown(ev) {
   if (!isSearchCollapsed.value || searchRowIsOpen.value || !siteStore.features.search) {
     return
   }
-  if (ev.ctrlKey && ev.key === 'k' && !siteStore.overlayIsShown) {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'k' && !siteStore.overlayIsShown) {
     ev.preventDefault()
     searchRowIsOpen.value = true
   }

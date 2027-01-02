@@ -11,6 +11,7 @@ import {
 import {
   durationToSeconds,
   htmlEscape,
+  isModulePropEmpty,
   isSensitiveMask,
   parseModuleProps
 } from '../helpers/common.ts'
@@ -663,10 +664,9 @@ class Comments {
    * a widget that draws an error where the discussion should be.
    */
   missingRequired(definition: CommentsDefinition, config: Record<string, any>): string[] {
-    return definition.requires.filter((key) => {
-      const value = config[key]
-      return value === undefined || value === null || `${value}`.trim().length < 1
-    })
+    return definition.requires.filter((key) =>
+      isModulePropEmpty(definition.props[key], config[key])
+    )
   }
 
   /**

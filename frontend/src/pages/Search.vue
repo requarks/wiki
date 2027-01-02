@@ -225,33 +225,7 @@ import FooterNav from '@/components/FooterNav.vue'
 import MainOverlayDialog from '@/components/MainOverlayDialog.vue'
 import { apiErrorMessage } from '@/helpers/apiError'
 import { pageIconColorToken } from '@/helpers/pageIconColors'
-
-/**
- * A `#tag` token in the query, outside of any quoted phrase.
- *
- * The characters are the ones a tag may hold (`helpers/tags.js`) less the space, which is what ends a
- * token. It used to be `a-z`, digits, `-` and CJK only, so `#user_guide` was read as the tag `user`
- * followed by the search term `_guide`, and an uppercase or accented tag could not be filtered by.
- */
-const tagsInQueryRgx = /#([\p{L}\p{M}\p{N}._-]+)(?=(?:[^"]*(?:")[^"]*(?:"))*[^"]*$)/gu
-
-/** The tags named in a query, in the order they appear. */
-function tagsInQuery(query) {
-  return Array.from((query ?? '').matchAll(tagsInQueryRgx)).map((match) => match[1])
-}
-
-/**
- * The query without the `#tag` tokens `drop` says to take out.
- *
- * Token by token rather than `replaceAll('#' + tag)`, which also took the front off every longer tag
- * starting with the same letters -- removing `#api` turned `#api-v2` into the search term `-v2`.
- */
-function withoutTags(query, drop = () => true) {
-  return query
-    .replace(tagsInQueryRgx, (token, tag) => (drop(tag) ? '' : token))
-    .replaceAll(/\s\s+/g, ' ')
-    .trim()
-}
+import { searchTagToken, tagsInQuery, withoutTags } from '@/helpers/searchTags'
 
 /** How many results one search returns. The API caps this at 100, and there is no pager yet. */
 const RESULTS_LIMIT = 100
@@ -394,12 +368,15 @@ const defaultPageIcon = DEFAULT_PAGE_ICON
 
 watch(
   () => route.query,
-  async (newQueryObj) => {
-    if (newQueryObj.q) {
-      siteStore.search = newQueryObj.q.trim()
-      syncTags()
-      performSearch()
+  (newQueryObj) => {
+    // -> Also fires on the way out, with the query of the page being opened
+    if (!route.path.startsWith('/_search')) {
+      return
     }
+    // -> Without a query too, which is what taking the last tag off the filter leaves
+    siteStore.search = (newQueryObj.q ?? '').trim()
+    syncTags()
+    performSearch()
   },
   { immediate: true }
 )
@@ -443,11 +420,12 @@ function syncTags(newSelection) {
     state.selectedTags = queryTags
   } else {
     const removed = new Set(difference(queryTags, newSelection))
-    let newQuery = withoutTags(siteStore.search ?? '', (tag) => removed.has(tag))
+    let newQuery = withoutTags(siteStore.search, (tag) => removed.has(tag))
     for (const tag of difference(newSelection, queryTags)) {
-      newQuery = `${newQuery} #${tag}`
+      newQuery = `${newQuery} ${searchTagToken(tag)}`
     }
-    router.replace({ path: '/_search', query: { q: newQuery.trim() } })
+    newQuery = newQuery.trim()
+    router.replace({ path: '/_search', query: newQuery ? { q: newQuery } : {} })
   }
 }
 

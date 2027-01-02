@@ -1049,6 +1049,16 @@ export function parseModuleProps(
   return result
 }
 
+/**
+ * Whether a prop a module requires still has to be filled in.
+ *
+ * A number of 0 is an empty one: it is what such a field starts at, and what the admin form sends for
+ * one that was cleared. Mirrored by `frontend/src/helpers/moduleProps.js`, which the admin screens ask.
+ */
+export function isModulePropEmpty(prop: ModuleProp | undefined, value: unknown): boolean {
+  return prop?.type === 'number' ? !Number(value) : `${value ?? ''}`.trim().length < 1
+}
+
 export function replyWithFile(reply: FastifyReply, filePath: string): FastifyReply {
   const stream = fs.createReadStream(filePath)
   reply.header('Content-Type', mime.getType(filePath))
