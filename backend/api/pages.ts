@@ -1,7 +1,14 @@
 import { validate as uuidValidate } from 'uuid'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { PageSaveConflict } from '../models/pages.ts'
-import type { Page, PageActor, PageChange, PageInput, PageLocaleRelation } from '../models/pages.ts'
+import type {
+  Page,
+  PageActor,
+  PageChange,
+  PageInput,
+  PageLocaleRelation,
+  RelinkResult
+} from '../models/pages.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
 import { PAGE_PERMISSIONS } from '../models/groups.ts'
 import {
@@ -208,6 +215,77 @@ function mayRecoverPage(
 ): boolean {
   const ref = { siteId, path: deleted.path, locale: deleted.locale, tags: deleted.tags ?? [] }
   return mayOnPage(req, 'delete:pages', ref)
+}
+
+/** What a move made with `updateLinks` answers with about the links: see `relinkedResponse`. */
+export const relinkedSchema = {
+  type: 'object',
+  description: 'Present when `updateLinks` was asked for and something changed address.',
+  properties: {
+    updated: {
+      type: 'integer',
+      description: 'How many linking pages were edited.'
+    },
+    skippedCount: {
+      type: 'integer',
+      description:
+        'How many linking pages were left as they were, including any the caller may not read.'
+    },
+    skipped: {
+      type: 'array',
+      description:
+        'The skipped pages the caller may read. `forbidden`: the caller may not edit it. `locked`: it is locked against edits. `notInSource`: the link could not be found in its source. `failed`: the save was refused.',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          locale: { type: 'string' },
+          path: { type: 'string' },
+          title: { type: 'string' },
+          reason: {
+            type: 'string',
+            enum: ['forbidden', 'locked', 'notInSource', 'failed']
+          }
+        }
+      }
+    },
+    glossary: {
+      type: 'object',
+      description:
+        'The glossary terms documented by a page that moved. `updated`: now pointing at its new path. `cleared`: their documentation page was removed, because the page moved to another locale and a term may only be documented in its own.',
+      properties: {
+        updated: { type: 'integer' },
+        cleared: { type: 'integer' }
+      }
+    }
+  }
+}
+
+/** What became of the links to the pages that moved, as far as this requester may be told. */
+export function relinkedResponse(req: FastifyRequest, relink: RelinkResult) {
+  return {
+    updated: relink.updated.length,
+    skippedCount: relink.skipped.length,
+    // -> Named only where the caller may read the page: a page they may not edit may well be one whose
+    //    title they are not allowed to know either
+    skipped: relink.skipped.filter((skip) => mayOnPage(req, 'read:pages', skip)),
+    // -> Counts only: the terms are in a glossary the mover need not be able to read
+    glossary: {
+      updated: relink.glossary.updated.length,
+      cleared: relink.glossary.cleared.length
+    }
+  }
+}
+
+/** The same, for the audit entry of the move. */
+export function relinkedAudit(relink: RelinkResult | null) {
+  return {
+    // -> Each edited page by id and the version its edit produced, which is the record of it
+    ...(relink ? { relinked: relink.updated } : {}),
+    // -> The glossary terms it rewrote, here rather than as entries of their own (spec §8)
+    ...(relink?.glossary.updated.length ? { glossaryRelinked: relink.glossary.updated } : {}),
+    ...(relink?.glossary.cleared.length ? { glossaryCleared: relink.glossary.cleared } : {})
+  }
 }
 
 /**
@@ -1849,49 +1927,7 @@ async function routes(app: FastifyInstance) {
               ok: { type: 'boolean' },
               message: { type: 'string' },
               page: { $ref: 'Page#' },
-              relinked: {
-                type: 'object',
-                description:
-                  'Present when `updateLinks` was asked for and the page changed address.',
-                properties: {
-                  updated: {
-                    type: 'integer',
-                    description: 'How many linking pages were edited.'
-                  },
-                  skippedCount: {
-                    type: 'integer',
-                    description:
-                      'How many linking pages were left as they were, including any the caller may not read.'
-                  },
-                  skipped: {
-                    type: 'array',
-                    description:
-                      'The skipped pages the caller may read. `forbidden`: the caller may not edit it. `locked`: it is locked against edits. `notInSource`: the link could not be found in its source. `failed`: the save was refused.',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        id: { type: 'string', format: 'uuid' },
-                        locale: { type: 'string' },
-                        path: { type: 'string' },
-                        title: { type: 'string' },
-                        reason: {
-                          type: 'string',
-                          enum: ['forbidden', 'locked', 'notInSource', 'failed']
-                        }
-                      }
-                    }
-                  },
-                  glossary: {
-                    type: 'object',
-                    description:
-                      'The glossary terms documented by the page. `updated`: now pointing at its new path. `cleared`: their documentation page was removed, because the page moved to another locale and a term may only be documented in its own.',
-                    properties: {
-                      updated: { type: 'integer' },
-                      cleared: { type: 'integer' }
-                    }
-                  }
-                }
-              }
+              relinked: relinkedSchema
             }
           }
         }
@@ -1965,11 +2001,7 @@ async function routes(app: FastifyInstance) {
         previousLocale: target.locale,
         previousPath: target.path,
         versionId,
-        // -> Each edited page by id and the version its edit produced, which is the record of it
-        ...(relink ? { relinked: relink.updated } : {}),
-        // -> The glossary terms it rewrote, here rather than as entries of their own (spec §8)
-        ...(relink?.glossary.updated.length ? { glossaryRelinked: relink.glossary.updated } : {}),
-        ...(relink?.glossary.cleared.length ? { glossaryCleared: relink.glossary.cleared } : {})
+        ...relinkedAudit(relink)
       })
 
       return {
@@ -1978,18 +2010,7 @@ async function routes(app: FastifyInstance) {
         page: { ...page, localeRelations: readableCounterparts(req, page) },
         ...(relink
           ? {
-              relinked: {
-                updated: relink.updated.length,
-                skippedCount: relink.skipped.length,
-                // -> Named only where the caller may read the page: a page they may not edit may well
-                //    be one whose title they are not allowed to know either
-                skipped: relink.skipped.filter((skip) => mayOnPage(req, 'read:pages', skip)),
-                // -> Counts only: the terms are in a glossary the mover need not be able to read
-                glossary: {
-                  updated: relink.glossary.updated.length,
-                  cleared: relink.glossary.cleared.length
-                }
-              }
+              relinked: relinkedResponse(req, relink)
             }
           : {})
       }

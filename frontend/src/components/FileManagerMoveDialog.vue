@@ -31,17 +31,17 @@
         </div>
       </w-card-section>
       <!-- -> The same choice, and the same default, the Rename / Move Page dialog offers -->
-      <w-list v-if="hasPages">
+      <w-list v-if="hasLinks">
         <w-item tag="label">
           <blueprint-icon icon="link" />
           <w-item-section>
-            <w-item-label>{{
-              t(items.length > 1 ? `fileman.bulk.updateLinks` : `pageRenameDialog.updateLinks`)
+            <w-item-label>{{ t(updateLinksLabel) }}</w-item-label>
+            <w-item-label caption>{{
+              t(hasFolders ? `fileman.folderUpdateLinksHint` : `pageRenameDialog.updateLinksHint`)
             }}</w-item-label>
-            <w-item-label caption>{{ t(`pageRenameDialog.updateLinksHint`) }}</w-item-label>
           </w-item-section>
           <w-item-section avatar>
-            <w-toggle v-model="state.updateLinks" :aria-label="t(`pageRenameDialog.updateLinks`)" />
+            <w-toggle v-model="state.updateLinks" :aria-label="t(updateLinksLabel)" />
           </w-item-section>
         </w-item>
       </w-list>
@@ -118,12 +118,20 @@ const state = reactive({
 
 // COMPUTED
 
-const hasPages = computed(() => props.items.some((item) => item.type === 'page'))
 const hasFolders = computed(() => props.items.some((item) => item.type === 'folder'))
+
+/** Whether a page may move with this, on its own or inside a folder, and so the links to it break. */
+const hasLinks = computed(() => props.items.some((item) => item.type !== 'asset'))
+
+const updateLinksLabel = computed(() =>
+  props.items.length > 1 || hasFolders.value
+    ? 'fileman.bulk.updateLinks'
+    : 'pageRenameDialog.updateLinks'
+)
 
 // METHODS
 
 function confirm() {
-  onDialogOK(hasPages.value ? { updateLinks: state.updateLinks } : {})
+  onDialogOK(hasLinks.value ? { updateLinks: state.updateLinks } : {})
 }
 </script>

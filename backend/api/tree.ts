@@ -17,8 +17,14 @@ import {
   refuseNoteImagesPath
 } from '../helpers/common.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
+import type { PageActor, RelinkResult } from '../models/pages.ts'
+import type { FolderMove } from '../models/tree.ts'
 import {
   actorFrom,
+  mayOnPage,
+  relinkedAudit,
+  relinkedResponse,
+  relinkedSchema,
   SOURCE_PERMISSIONS,
   unlockedFor,
   unpublishedFor,
@@ -158,6 +164,39 @@ function mayOnFolder(req: SiteRequest, permission: string, path: string, locale:
     path,
     locale
   })
+}
+
+/** The `updateLinks` of the two routes that give everything under a folder a new address. */
+const updateLinksProperty = {
+  type: 'boolean',
+  default: false,
+  description:
+    'Rewrite the links of every page pointing at the old address of a page in this folder so they point at the new one. Links to files are left as they are.'
+}
+
+const UPDATE_LINKS_DESCRIPTION =
+  'With `updateLinks`, every page linking by path to a page that moved is edited to point at its new address — its source and its stored render, as one new version with the move as its reason. Each needs `write:pages` of its own; a page the caller may not edit, or whose link could not be found in its source, is left alone and reported under `relinked.skipped`.'
+
+/**
+ * Point the links to the pages of a folder at where they now are, when the request asked for it.
+ *
+ * After the move rather than part of it, as it is for a single page: the move is complete on its own,
+ * and what follows is a set of ordinary edits to other pages, each needing `write:pages` there.
+ *
+ * @returns Null when it was not asked for, or when nothing under the folder moved.
+ */
+async function relinkFolder(
+  req: SiteRequest,
+  move: FolderMove,
+  actor: PageActor | null
+): Promise<RelinkResult | null> {
+  const { from, to } = move
+  if (!actor || (from.locale === to.locale && from.path === to.path)) {
+    return null
+  }
+  return WIKI.models.pages.relinkMovedFolder(req.params.siteId, move, actor, (linking) =>
+    mayOnPage(req, 'write:pages', linking)
+  )
 }
 
 /** What is being done to a whole branch, which decides what each entry under it is asked for. */
@@ -807,7 +846,10 @@ async function routes(app: FastifyInstance) {
   /**
    * RENAME FOLDER
    */
-  app.patch<{ Params: { siteId: string; folderId: string }; Body: FolderBody }>(
+  app.patch<{
+    Params: { siteId: string; folderId: string }
+    Body: FolderBody & { updateLinks?: boolean }
+  }>(
     '/sites/:siteId/tree/folders/:folderId',
     {
       config: {
@@ -820,11 +862,19 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Rename a folder',
         description:
-          'Everything under the folder moves with it. Sending the current path name back changes only the title, and leaves every descendant untouched.\n\nA new name needs `manage:pages` on the folder under both names, and, since every entry under it moves too, what moving that entry on its own would need — `manage:pages` on each folder and page, `manage:assets` on each file, at its current path and at its new one — as well as being able to see it: `read:pages` (or `read:assets`), and for a page that is not live, `write:pages` or `manage:pages` on it. One entry the caller may not move refuses the whole rename.',
+          'Everything under the folder moves with it. Sending the current path name back changes only the title, and leaves every descendant untouched.\n\nA new name needs `manage:pages` on the folder under both names, and, since every entry under it moves too, what moving that entry on its own would need — `manage:pages` on each folder and page, `manage:assets` on each file, at its current path and at its new one — as well as being able to see it: `read:pages` (or `read:assets`), and for a page that is not live, `write:pages` or `manage:pages` on it. One entry the caller may not move refuses the whole rename.\n\n' +
+          UPDATE_LINKS_DESCRIPTION,
         tags: ['Tree'],
         params: folderIdParam,
         body: {
-          allOf: [{ $ref: 'FolderInput#' }, { type: 'object', required: ['pathName', 'title'] }]
+          allOf: [
+            { $ref: 'FolderInput#' },
+            {
+              type: 'object',
+              required: ['pathName', 'title'],
+              properties: { updateLinks: updateLinksProperty }
+            }
+          ]
         },
         response: {
           200: {
@@ -837,13 +887,19 @@ async function routes(app: FastifyInstance) {
               message: {
                 type: 'string'
               },
-              folder: { $ref: 'Folder#' }
+              folder: { $ref: 'Folder#' },
+              relinked: relinkedSchema
             }
           }
         }
       }
     },
     async (req, reply) => {
+      // -> Each page whose links are rewritten is a version in somebody's name, so there has to be one
+      const actor = actorFrom(req)
+      if (req.body.updateLinks && !actor) {
+        return reply.unauthorized(userRequired(req, 'Updating links'))
+      }
       const existing = await WIKI.models.tree.getFolderById(req.params.folderId)
       if (!existing || existing.siteId !== req.params.siteId) {
         return reply.notFound('This folder does not exist.')
@@ -878,26 +934,30 @@ async function routes(app: FastifyInstance) {
           )
         }
       }
-      const folder = await WIKI.models.tree.renameFolder({
+      const move = await WIKI.models.tree.renameFolder({
         folderId: req.params.folderId,
         pathName: req.body.pathName,
         title: req.body.title,
         actorId: requestUserId(req) ?? undefined,
         adoptPages: WIKI.models.groups.holdsSystemPermission(req)
       })
+      const { folder } = move
+      const relink = req.body.updateLinks ? await relinkFolder(req, move, actor) : null
       await audit(req, 'page', 'updateFolder', {
         folderId: req.params.folderId,
         siteId: req.params.siteId,
         locale: existing.locale,
         path: folderPathOf(folder),
         previousPath: folderPathOf(existing),
-        title: folder.title
+        title: folder.title,
+        ...relinkedAudit(relink)
       })
 
       return {
         ok: true,
         message: 'Folder renamed successfully.',
-        folder: toFolderResponse(folder)
+        folder: toFolderResponse(folder),
+        ...(relink ? { relinked: relinkedResponse(req, relink) } : {})
       }
     }
   )
@@ -907,7 +967,7 @@ async function routes(app: FastifyInstance) {
    */
   app.put<{
     Params: { siteId: string; folderId: string }
-    Body: { folderPath: string; locale?: string }
+    Body: { folderPath: string; locale?: string; updateLinks?: boolean }
   }>(
     '/sites/:siteId/tree/folders/:folderId/path',
     {
@@ -921,7 +981,8 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Move a folder to another parent',
         description:
-          'Everything under the folder moves with it — pages, files, and the folders in between — and every storage target holding a copy follows. Any folder the destination needs is created.\n\nMoving needs `manage:pages` at the destination as well as at the source, since page rules are granted per path and per locale. A folder cannot be moved into its own subtree.\n\nEvery entry under it moves too, so each needs what moving it on its own would — `manage:pages` on each folder and page, `manage:assets` on each file, at its current path and at its new one — and has to be visible to the caller: `read:pages` (or `read:assets`), and for a page that is not live, `write:pages` or `manage:pages` on it. One entry the caller may not move refuses the whole move.',
+          'Everything under the folder moves with it — pages, files, and the folders in between — and every storage target holding a copy follows. Any folder the destination needs is created.\n\nMoving needs `manage:pages` at the destination as well as at the source, since page rules are granted per path and per locale. A folder cannot be moved into its own subtree.\n\nEvery entry under it moves too, so each needs what moving it on its own would — `manage:pages` on each folder and page, `manage:assets` on each file, at its current path and at its new one — and has to be visible to the caller: `read:pages` (or `read:assets`), and for a page that is not live, `write:pages` or `manage:pages` on it. One entry the caller may not move refuses the whole move.\n\n' +
+          UPDATE_LINKS_DESCRIPTION,
         tags: ['Tree'],
         params: folderIdParam,
         body: {
@@ -938,7 +999,8 @@ async function routes(app: FastifyInstance) {
               type: 'string',
               maxLength: 255,
               description: 'The locale to move it to. Stays in its own when absent.'
-            }
+            },
+            updateLinks: updateLinksProperty
           }
         },
         response: {
@@ -952,13 +1014,19 @@ async function routes(app: FastifyInstance) {
               message: {
                 type: 'string'
               },
-              folder: { $ref: 'Folder#' }
+              folder: { $ref: 'Folder#' },
+              relinked: relinkedSchema
             }
           }
         }
       }
     },
     async (req, reply) => {
+      // -> Each page whose links are rewritten is a version in somebody's name, so there has to be one
+      const actor = actorFrom(req)
+      if (req.body.updateLinks && !actor) {
+        return reply.unauthorized(userRequired(req, 'Updating links'))
+      }
       const existing = await WIKI.models.tree.getFolderById(req.params.folderId)
       if (!existing || existing.siteId !== req.params.siteId) {
         return reply.notFound('This folder does not exist.')
@@ -1003,13 +1071,15 @@ async function routes(app: FastifyInstance) {
           'You are not allowed to move this folder there: you may not move everything it contains.'
         )
       }
-      const folder = await WIKI.models.tree.moveFolder({
+      const move = await WIKI.models.tree.moveFolder({
         folderId: req.params.folderId,
         folderPath: destination,
         locale: destinationLocale,
         actorId: requestUserId(req) ?? undefined,
         adoptPages: WIKI.models.groups.holdsSystemPermission(req)
       })
+      const { folder } = move
+      const relink = req.body.updateLinks ? await relinkFolder(req, move, actor) : null
       // -> One entry for a move that took a whole branch with it. The pages underneath moved rather
       //    than changed, so they have no history versions of their own to point at.
       await audit(req, 'page', 'moveFolder', {
@@ -1018,13 +1088,15 @@ async function routes(app: FastifyInstance) {
         locale: destinationLocale,
         path: folderPathOf(folder),
         previousLocale: existing.locale,
-        previousPath: folderPathOf(existing)
+        previousPath: folderPathOf(existing),
+        ...relinkedAudit(relink)
       })
 
       return {
         ok: true,
         message: 'Folder moved successfully.',
-        folder: toFolderResponse(folder)
+        folder: toFolderResponse(folder),
+        ...(relink ? { relinked: relinkedResponse(req, relink) } : {})
       }
     }
   )

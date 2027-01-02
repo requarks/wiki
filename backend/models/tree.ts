@@ -21,7 +21,7 @@ import {
   treeLabelSql
 } from '../helpers/common.ts'
 import type { AccessActor } from './groups.ts'
-import type { PageActor } from './pages.ts'
+import type { MovedPage, PageActor } from './pages.ts'
 
 /** What a tree entry can be. Mirrors the `treeType` enum in the schema. */
 export type TreeItemType = 'folder' | 'page' | 'asset'
@@ -223,6 +223,16 @@ function isFolderPathTaken(err: any): boolean {
 function childPathOf(folder: { folderPath?: string | null; fileName: string }): string {
   const label = encodeTreeLabel(folder.fileName)
   return folder.folderPath ? `${folder.folderPath}.${label}` : label
+}
+
+/** What moving or renaming a folder did: the folder as it now is, and every page that moved with it. */
+export interface FolderMove {
+  folder: TreeRow
+  /** Where the folder was, its own name included. The same as `to` when nothing moved. */
+  from: { locale: string; path: string }
+  to: { locale: string; path: string }
+  /** Empty when nothing moved. What `pages.relinkMovedFolder` takes. */
+  pages: MovedPage[]
 }
 
 /** A folder row, as the navigation automations are told about it. */
@@ -1572,7 +1582,7 @@ class Tree {
     actorId?: string
     /** Whether they hold `manage:system` — see `feedback.guardBoardsInFolder`. */
     adoptPages: boolean
-  }): Promise<TreeRow> {
+  }): Promise<FolderMove> {
     const folder = await this.getFolderById(folderId)
     if (!folder) {
       throw new CustomError('treeInvalidFolder', 'This folder does not exist.', 404)
@@ -1604,7 +1614,8 @@ class Tree {
           title: folder.title
         })
       }
-      return retitled
+      const address = { locale: folder.locale, path: decodeTreePath(childPathOf(folder)) }
+      return { folder: retitled, from: address, to: address, pages: [] }
     }
 
     // -> Only now: a change of title alone moves nothing, and is allowed over a locked page
@@ -1808,7 +1819,17 @@ class Tree {
     await WIKI.models.feedback.reloadBoardsEverywhere()
 
     WIKI.logger.debug(`Renamed folder ${folder.id} successfully.`)
-    return updated[0] as TreeRow
+    return {
+      folder: updated[0] as TreeRow,
+      from: { locale: folder.locale, path: decodeTreePath(oldPath) },
+      to: { locale: folder.locale, path: decodeTreePath(newPath) },
+      pages: movedPages.map((page) => ({
+        id: page.id,
+        locale: page.locale,
+        path: page.path,
+        previous: { locale: page.locale, path: page.previousPath }
+      }))
+    }
   }
 
   /**
@@ -2099,7 +2120,7 @@ class Tree {
     actorId?: string
     /** Whether they hold `manage:system` — see `feedback.guardBoardsInFolder`. */
     adoptPages: boolean
-  }): Promise<TreeRow> {
+  }): Promise<FolderMove> {
     const folder = await this.getFolderById(folderId)
     if (!folder) {
       throw new CustomError('treeInvalidFolder', 'This folder does not exist.', 404)
@@ -2154,7 +2175,8 @@ class Tree {
       : null
     const newParentPath = parent ? childPathOf(parent) : ''
     if (newParentPath === oldParentPath && destinationLocale === folder.locale) {
-      return folder
+      const address = { locale: folder.locale, path: ownPath }
+      return { folder, from: address, to: address, pages: [] }
     }
 
     // -> As on the way in: a page may share the name of the folder holding the pages below it, an
@@ -2374,7 +2396,17 @@ class Tree {
     await WIKI.models.feedback.reloadBoardsEverywhere()
 
     WIKI.logger.debug(`Moved folder ${folder.id} successfully.`)
-    return updated[0] as TreeRow
+    return {
+      folder: updated[0] as TreeRow,
+      from: { locale: folder.locale, path: oldPrefix },
+      to: { locale: destinationLocale, path: newPrefix },
+      pages: movedPages.map((page) => ({
+        id: page.id,
+        locale: destinationLocale,
+        path: page.path,
+        previous: { locale: folder.locale, path: page.previousPath }
+      }))
+    }
   }
 
   /**

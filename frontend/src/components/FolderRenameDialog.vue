@@ -35,6 +35,18 @@
               @keyup:enter="rename" />
           </w-item-section>
         </w-item>
+        <!-- -> As in the Rename / Move Page dialog, shown for a change of title alone too, where it has
+                nothing to do -->
+        <w-item tag="label">
+          <blueprint-icon icon="link" />
+          <w-item-section>
+            <w-item-label>{{ t(`fileman.bulk.updateLinks`) }}</w-item-label>
+            <w-item-label caption>{{ t(`fileman.folderUpdateLinksHint`) }}</w-item-label>
+          </w-item-section>
+          <w-item-section avatar>
+            <w-toggle v-model="state.updateLinks" :aria-label="t(`fileman.bulk.updateLinks`)" />
+          </w-item-section>
+        </w-item>
       </w-form>
       <w-card-actions class="card-actions">
         <w-space />
@@ -67,6 +79,7 @@ import { onMounted, reactive, ref, watch } from 'vue'
 
 import { useSiteStore } from '@/stores/site'
 import { apiErrorMessage } from '@/helpers/apiError'
+import { notifyRelinked } from '@/helpers/pageRelink'
 import { isValidPathSegment, pathSegmentFromTitle, pathSegmentToWrite } from '@/helpers/pagePaths'
 
 // PROPS
@@ -104,6 +117,7 @@ const state = reactive({
   currentPath: null,
   title: '',
   pathDirty: false,
+  updateLinks: true,
   loading: false
 })
 
@@ -153,8 +167,12 @@ async function rename() {
     const resp = await API_CLIENT.patch(`sites/${siteStore.id}/tree/folders/${props.folderId}`, {
       json: {
         pathName: state.path,
-        title: state.title
-      }
+        title: state.title,
+        updateLinks: state.updateLinks
+      },
+      // -> Every page under the folder moves and every page linking to one is saved, so nothing on this
+      //    side gives up on it
+      timeout: false
     }).json()
     // -> The API client does not throw on 400, so a refused name comes back as a parsed error
     if (resp?.ok === false) {
@@ -164,6 +182,7 @@ async function rename() {
       type: 'positive',
       message: t('fileman.renameFolderSuccess')
     })
+    notifyRelinked(resp.relinked, t)
     onDialogOK()
   } catch (err) {
     // -> ky throws above 400 — a name already taken alongside this folder answers 409

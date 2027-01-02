@@ -1,19 +1,20 @@
 import { notify } from '@/composables/notify'
 
 /**
- * Tell the mover what became of the pages linking to a page they just moved.
+ * Tell the mover what became of the pages linking to what they just moved: a page, or the pages of a
+ * folder.
  *
- * Shared by the two places a page is moved from (the page view's action rail and the file manager),
- * which open the same dialog and get the same `relinked` back from `pageStore.pageMove`.
+ * Shared by every place either is moved or renamed from, which all get the same `relinked` back from
+ * the server.
  *
  * A move that fixed everything says so in one line; one that could not fix every page says which,
  * and stays on screen until dismissed, because those pages are now links to nowhere that somebody
  * has to go and repair by hand.
  *
- * The glossary terms the page documented are reported on the same terms: following it is good news,
+ * The glossary terms a moved page documented are reported on the same terms: following it is good news,
  * and losing it (a move to another locale) is something to go and fix, so that one stays.
  *
- * @param {{ updated: number, skippedCount: number, skipped: { title: string }[], glossary?: { updated: number, cleared: number } } | null} relinked
+ * @param {{ updated: number, skippedCount: number, skipped: { title: string }[], glossary?: { updated: number, cleared: number } } | null | undefined} relinked
  * @param {Function} t The caller's `t` from `useI18n`
  */
 export function notifyRelinked(relinked, t) {

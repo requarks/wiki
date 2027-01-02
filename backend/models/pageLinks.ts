@@ -616,43 +616,44 @@ class PageLinks {
   }
 
   /**
-   * The pages that will be left pointing at nothing if these targets move or go.
+   * Every link written as the path of one of these targets, with the page it is written on.
    *
-   * The bulk form of `backlinksFor`, for a folder rename — which moves every page under it at once —
-   * and for anything else that has to warn about a change before making it. One query for the lot,
-   * since a rename can move hundreds of pages and asking per page would be hundreds of round trips.
-   *
-   * Only path-addressed links: the id and alias kinds survive a move, so they are not affected by
-   * one and do not belong in a list of what it breaks.
-   *
-   * @returns The id of every page holding such a link, without repeats
+   * What a move has to rewrite, for one page or for the hundreds under a folder. Only path-addressed
+   * links: the id and alias kinds survive a move, so there is nothing in them to repair.
    */
-  async dependentsOf(
+  async linksTo(
     siteId: string,
     targets: { locale: string; path: string }[]
-  ): Promise<string[]> {
-    if (targets.length < 1) {
-      return []
-    }
-    const rows = await WIKI.db
-      .selectDistinct({ pageId: pageLinksTable.pageId })
-      .from(pageLinksTable)
-      .where(
-        and(
-          eq(pageLinksTable.targetSiteId, siteId),
-          eq(pageLinksTable.kind, 'page'),
-          or(
-            ...targets.map((target) =>
-              and(
-                eq(pageLinksTable.targetLocale, target.locale),
-                eq(pageLinksTable.targetPath, target.path)
-              )
+  ): Promise<{ pageId: string; href: string; targetLocale: string; targetPath: string }[]> {
+    const links: { pageId: string; href: string; targetLocale: string; targetPath: string }[] = []
+    for (let offset = 0; offset < targets.length; offset += TARGETS_PER_QUERY) {
+      const rows = await WIKI.db
+        .select({
+          pageId: pageLinksTable.pageId,
+          href: pageLinksTable.href,
+          targetLocale: pageLinksTable.targetLocale,
+          targetPath: pageLinksTable.targetPath
+        })
+        .from(pageLinksTable)
+        .where(
+          and(
+            eq(pageLinksTable.targetSiteId, siteId),
+            eq(pageLinksTable.kind, 'page'),
+            or(
+              ...targets
+                .slice(offset, offset + TARGETS_PER_QUERY)
+                .map((target) =>
+                  and(
+                    eq(pageLinksTable.targetLocale, target.locale),
+                    eq(pageLinksTable.targetPath, target.path)
+                  )
+                )
             )
           )
         )
-      )
-
-    return rows.map((row: any) => row.pageId as string)
+      links.push(...(rows as typeof links))
+    }
+    return links
   }
 }
 

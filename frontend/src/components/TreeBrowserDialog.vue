@@ -95,17 +95,23 @@
         </div>
       </div>
       <div class="page-save-dialog-path font-robotomono">{{ currentFolderPath }}</div>
-      <!-- -> A selection's pages keep their names as they move, so the links to them are the one
-              thing left to ask about -- and only when there is a page among them -->
-      <w-list class="py-2" v-if="props.mode === `moveItems` && includesPages">
+      <!-- -> What is moved here keeps its name, so the links to its pages are the one thing left to ask
+              about -- and only when there may be a page in it -->
+      <w-list class="py-2" v-if="asksAboutLinks">
         <w-item tag="label">
           <blueprint-icon icon="link" />
           <w-item-section>
             <w-item-label>{{ t(`fileman.bulk.updateLinks`) }}</w-item-label>
-            <w-item-label caption>{{ t(`pageRenameDialog.updateLinksHint`) }}</w-item-label>
+            <w-item-label caption>{{
+              t(
+                props.mode === `moveFolder` || includesFolders
+                  ? `fileman.folderUpdateLinksHint`
+                  : `pageRenameDialog.updateLinksHint`
+              )
+            }}</w-item-label>
           </w-item-section>
           <w-item-section avatar>
-            <w-toggle v-model="state.updateLinks" :aria-label="t(`pageRenameDialog.updateLinks`)" />
+            <w-toggle v-model="state.updateLinks" :aria-label="t(`fileman.bulk.updateLinks`)" />
           </w-item-section>
         </w-item>
       </w-list>
@@ -300,6 +306,12 @@ const props = defineProps({
     type: Boolean,
     required: false,
     default: false
+  },
+  /** The same for a folder, whose pages move with it. */
+  includesFolders: {
+    type: Boolean,
+    required: false,
+    default: false
   }
 })
 
@@ -387,6 +399,13 @@ const isAssetMode = computed(() => props.mode === 'renameAsset')
  */
 const isFolderMode = computed(() => ['moveFolder', 'moveItems'].includes(props.mode))
 
+/** Whether pages may move with what is being moved, which is what asks about the links to them. */
+const asksAboutLinks = computed(
+  () =>
+    props.mode === 'moveFolder' ||
+    (props.mode === 'moveItems' && (props.includesPages || props.includesFolders))
+)
+
 /**
  * Whether a folder is being copied, which asks for a destination AND a name: the copy is a new folder
  * and needs one of its own, defaulted to the source's with `copy` on the end.
@@ -471,9 +490,7 @@ async function save() {
     onDialogOK({
       locale: state.locale,
       folderPath: currentFolderPath.value.slice(1, -1),
-      ...(props.mode === 'moveItems' && props.includesPages
-        ? { updateLinks: state.updateLinks }
-        : {})
+      ...(asksAboutLinks.value ? { updateLinks: state.updateLinks } : {})
     })
     return
   }

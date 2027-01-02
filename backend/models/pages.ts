@@ -1,10 +1,5 @@
 import { and, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm'
-import {
-  pageLinks as pageLinksTable,
-  pages as pagesTable,
-  tree as treeTable,
-  users as usersTable
-} from '../db/schema.ts'
+import { pages as pagesTable, tree as treeTable, users as usersTable } from '../db/schema.ts'
 import {
   CustomError,
   generatePathHash,
@@ -19,6 +14,7 @@ import { liveCondition, maySeeUnpublished } from '../helpers/publishing.ts'
 import { rewriteSourceLinks } from '../helpers/linkRewrite.ts'
 import type { SourceSyntax } from '../helpers/linkRewrite.ts'
 import { relinkHref, rewriteRenderLinks } from '../helpers/pageLinks.ts'
+import type { LinkTarget } from '../helpers/pageLinks.ts'
 import { currentVia } from '../helpers/via.ts'
 import { SYSTEM_PERMISSION, type AccessActor } from './groups.ts'
 import type { RulePageRef } from '../helpers/pageRules.ts'
@@ -707,13 +703,21 @@ export interface RelinkSkip {
   reason: 'forbidden' | 'locked' | 'notInSource' | 'failed'
 }
 
+/** A page that changed address, and where it was. */
+export interface MovedPage {
+  id: string
+  locale: string
+  path: string
+  previous: { locale: string; path: string }
+}
+
 export interface RelinkResult {
   /** Each page whose links were rewritten, with the version recording it. */
   updated: { id: string; versionId: string | null }[]
   skipped: RelinkSkip[]
   /**
-   * The glossary terms documented by the page: `updated` now point at its new path, `cleared` lost it
-   * because the page left their locale. See `glossary.relinkDocumentation`.
+   * The glossary terms documented by a moved page: `updated` now point at its new path, `cleared` lost
+   * it because the page left their locale. See `glossary.relinkDocumentation`.
    */
   glossary: { updated: string[]; cleared: string[] }
 }
@@ -3464,12 +3468,69 @@ class Pages {
   }
 
   /**
-   * Point every page linking to where a page USED to be at where it is now.
+   * Point every page linking to where a page USED to be at where it is now. See `#relink`.
    *
-   * The optional half of a move, asked for from the rename dialog. A move on its own leaves those links
-   * saying the old address on purpose — that is what makes them findable as the ones it broke (see
+   * @param previous Where the page was before the move.
+   */
+  async relinkMovedPage(
+    siteId: string,
+    id: string,
+    previous: { locale: string; path: string },
+    actor: PageActor,
+    mayEdit: (page: RulePageRef) => boolean
+  ): Promise<RelinkResult> {
+    const [moved] = await WIKI.db
+      .select({ locale: pagesTable.locale, path: pagesTable.path })
+      .from(pagesTable)
+      .where(and(eq(pagesTable.id, id), eq(pagesTable.siteId, siteId)))
+      .limit(1)
+    return this.#relink(
+      siteId,
+      moved ? [{ id, ...moved, previous }] : [],
+      {
+        key: 'pageRenameDialog.updateLinksReason',
+        from: previous,
+        to: moved ?? previous
+      },
+      actor,
+      mayEdit
+    )
+  }
+
+  /**
+   * The same for a folder that was moved or renamed, which gave every page under it a new address.
+   *
+   * @param move What `tree.moveFolder` or `tree.renameFolder` answered with.
+   */
+  async relinkMovedFolder(
+    siteId: string,
+    move: {
+      from: { locale: string; path: string }
+      to: { locale: string; path: string }
+      pages: MovedPage[]
+    },
+    actor: PageActor,
+    mayEdit: (page: RulePageRef) => boolean
+  ): Promise<RelinkResult> {
+    return this.#relink(
+      siteId,
+      move.pages,
+      { key: 'fileman.folderUpdateLinksReason', from: move.from, to: move.to },
+      actor,
+      mayEdit
+    )
+  }
+
+  /**
+   * Rewrite the links to pages that moved, wherever they are written.
+   *
+   * The optional half of a move, asked for from the dialog that makes it. A move on its own leaves those
+   * links saying the old address on purpose — that is what makes them findable as the ones it broke (see
    * `movePage`) — and this is the repair. Only links written as a PATH: `/a/<alias>` and `/i/<id>`
    * survive a move by design, and have nothing to repair.
+   *
+   * All the moved pages at once, so that a page linking to several of them is edited, and given a
+   * version, once.
    *
    * Each page is edited the way an author would edit it, through `updatePage`: its source is
    * rewritten (and the stored render with it, so readers see the fix without waiting on a re-render),
@@ -3481,17 +3542,23 @@ class Pages {
    * source in a form that can be rewritten is left as it is and reported, because a fixed render over
    * an unfixed source would break again the next time the page is rendered.
    *
-   * Glossary terms documented by the page follow it too, in the same call (`relinkDocumentation`).
+   * Glossary terms documented by a moved page follow it too, in the same call
+   * (`relinkDocumentation`).
    *
-   * @param previous Where the page was before the move.
+   * @param why What the history of each edited page says: the locale string, and the two addresses it
+   *            names.
    * @param mayEdit Whether the mover may edit a given page. Every page here is somebody else's, so this
    *                is asked of each one, and a page they may not edit is reported rather than changed —
    *                moving a page is not a way to write to pages the mover could not have saved.
    */
-  async relinkMovedPage(
+  async #relink(
     siteId: string,
-    id: string,
-    previous: { locale: string; path: string },
+    pages: MovedPage[],
+    why: {
+      key: string
+      from: { locale: string; path: string }
+      to: { locale: string; path: string }
+    },
     actor: PageActor,
     mayEdit: (page: RulePageRef) => boolean
   ): Promise<RelinkResult> {
@@ -3500,48 +3567,43 @@ class Pages {
       skipped: [],
       glossary: { updated: [], cleared: [] }
     }
-    const [moved] = await WIKI.db
-      .select({ locale: pagesTable.locale, path: pagesTable.path })
-      .from(pagesTable)
-      .where(and(eq(pagesTable.id, id), eq(pagesTable.siteId, siteId)))
-      .limit(1)
-    if (!moved || (moved.locale === previous.locale && moved.path === previous.path)) {
+    const moved = pages.filter(
+      (page) => page.locale !== page.previous.locale || page.path !== page.previous.path
+    )
+    // -> Keyed by the address left behind, which is what a link to it still says
+    const addressKey = (locale: string, path: string) => `${locale}:${path}`
+    const targets = new Map<string, LinkTarget>()
+    for (const page of moved) {
+      targets.set(addressKey(page.previous.locale, page.previous.path), {
+        siteId,
+        locale: page.locale,
+        path: page.path
+      })
+      // -> Ahead of the linking pages, and whether or not there are any: a page can document a term
+      //    without a single page linking to it
+      const terms = await WIKI.models.glossary.relinkDocumentation(siteId, page.previous, page)
+      result.glossary.updated.push(...terms.updated)
+      result.glossary.cleared.push(...terms.cleared)
+    }
+
+    const links = await WIKI.models.pageLinks.linksTo(
+      siteId,
+      moved.map((page) => page.previous)
+    )
+    if (links.length < 1) {
       return result
     }
-    const target = { siteId, locale: moved.locale, path: moved.path }
-
-    // -> Ahead of the linking pages, and whether or not there are any: a page can document a term
-    //    without a single page linking to it
-    result.glossary = await WIKI.models.glossary.relinkDocumentation(siteId, previous, moved)
-
-    const rows = await WIKI.db
-      .select({ pageId: pageLinksTable.pageId, href: pageLinksTable.href })
-      .from(pageLinksTable)
-      .where(
-        and(
-          eq(pageLinksTable.targetSiteId, siteId),
-          eq(pageLinksTable.kind, 'page'),
-          eq(pageLinksTable.targetLocale, previous.locale),
-          eq(pageLinksTable.targetPath, previous.path)
-        )
-      )
-    const hrefsByPage = new Map<string, string[]>()
-    for (const row of rows) {
-      hrefsByPage.set(row.pageId, [...(hrefsByPage.get(row.pageId) ?? []), row.href])
-    }
-    if (hrefsByPage.size < 1) {
-      return result
-    }
+    const linksByPage = Map.groupBy(links, (link) => link.pageId)
 
     // -> In the wiki's own language, since it is read in every linking page's history -- which may be
     //    on several sites, and is not the mover's to choose
     const { t } = await WIKI.models.locales.translator(WIKI.sites[siteId]?.config?.locales?.primary)
-    const reasonForChange = t('pageRenameDialog.updateLinksReason', {
-      from: this.urlFor(siteId, previous.locale, previous.path),
-      to: this.urlFor(siteId, moved.locale, moved.path)
+    const reasonForChange = t(why.key, {
+      from: this.urlFor(siteId, why.from.locale, why.from.path),
+      to: this.urlFor(siteId, why.to.locale, why.to.path)
     })
 
-    for (const [pageId, hrefs] of hrefsByPage) {
+    for (const [pageId, pageLinks] of linksByPage) {
       const [page] = await WIKI.db
         .select({
           id: pagesTable.id,
@@ -3589,11 +3651,12 @@ class Pages {
         continue
       }
 
-      // -> Resolved from where the linking page sits NOW, which for the moved page itself is its new
-      //    address: a relative link is rewritten relative to it
+      // -> Resolved from where the linking page sits NOW, which for a moved page is its new address: a
+      //    relative link is rewritten relative to it
       const replacements = new Map<string, string>()
-      for (const href of hrefs) {
-        const next = relinkHref(href, page, target)
+      for (const { href, targetLocale, targetPath } of pageLinks) {
+        const target = targets.get(addressKey(targetLocale, targetPath))
+        const next = target ? relinkHref(href, page, target) : null
         if (next !== null && next !== href) {
           replacements.set(href, next)
         }

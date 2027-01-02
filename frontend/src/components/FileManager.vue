@@ -2172,12 +2172,14 @@ function moveFolder(folderId) {
     try {
       const resp = await requestFolderMove(folderId, {
         folderPath: opts.folderPath,
-        locale: opts.locale
+        locale: opts.locale,
+        updateLinks: opts.updateLinks
       })
       notify({
         type: 'positive',
         message: resp.message
       })
+      notifyRelinked(resp.relinked, t)
       await goToFolder(resp.folder)
     } catch (err) {
       notify({
@@ -2194,14 +2196,16 @@ function moveFolder(folderId) {
 }
 
 /**
- * The request behind every folder move, answering with the folder where it now is.
+ * The request behind every folder move, answering with the folder where it now is, and with what
+ * became of the links to its pages when that was asked for.
  *
  * @param folderPath The new parent's path, empty for the root.
  * @param locale The locale to move it to; it stays in its own when absent.
+ * @param updateLinks Whether the links to the pages under it are rewritten.
  */
-async function requestFolderMove(folderId, { folderPath, locale }) {
+async function requestFolderMove(folderId, { folderPath, locale, updateLinks = false }) {
   const resp = await API_CLIENT.put(`sites/${siteStore.id}/tree/folders/${folderId}/path`, {
-    json: { folderPath, locale },
+    json: { folderPath, locale, updateLinks },
     // -> Nothing on this side gives up on it, since the server does not either
     timeout: false
   }).json()
@@ -2812,7 +2816,7 @@ function notifyBulkResult({ done, failed }, successKey, failureKey) {
   }
 }
 
-/** The link fixes of several page moves, added up into the one report `notifyRelinked` gives. */
+/** The link fixes of several moves, added up into the one report `notifyRelinked` gives. */
 function mergeRelinked(results) {
   const all = results.filter(Boolean)
   if (all.length < 1) {
@@ -2843,7 +2847,8 @@ function moveSelected() {
       // -> Opened on the folder being listed, which is where whoever is moving them is looking
       folderPath: listedFolderPath.value,
       locale: state.locale,
-      includesPages: items.some((item) => item.type === 'page')
+      includesPages: items.some((item) => item.type === 'page'),
+      includesFolders: items.some((item) => item.type === 'folder')
     }
   }).onOk((opts) => {
     moveItems(items, opts)
@@ -2856,7 +2861,8 @@ function moveSelected() {
  *
  * @param opts.folderPath The destination's path, empty for the root.
  * @param opts.locale The destination's locale.
- * @param opts.updateLinks Whether the links to the pages among them are rewritten.
+ * @param opts.updateLinks Whether the links to the pages among them, and in the folders among them,
+ *        are rewritten.
  */
 async function moveItems(items, { folderPath, locale, updateLinks = false }) {
   if (locale === state.locale) {
@@ -2888,13 +2894,24 @@ async function moveItems(items, { folderPath, locale, updateLinks = false }) {
         return requestAssetMove(item.id, { folderPath, locale })
       }
       case 'folder': {
-        return requestFolderMove(item.id, { folderPath, locale })
+        return requestFolderMove(item.id, { folderPath, locale, updateLinks })
       }
     }
   })
   notifyBulkResult(result, 'fileman.bulk.moveSuccess', 'fileman.bulk.moveFailed')
   notifyRelinked(
-    mergeRelinked(result.done.filter(({ item }) => item.type === 'page').map((d) => d.result)),
+    mergeRelinked(
+      // -> `pageMove` answers with the report itself, a folder's request with the whole response
+      result.done.map(({ item, result: answer }) => {
+        switch (item.type) {
+          case 'page':
+            return answer
+          case 'folder':
+            return answer.relinked
+        }
+        return null
+      })
+    ),
     t
   )
   const movedFolders = result.done.filter(({ item }) => item.type === 'folder')
@@ -3409,11 +3426,12 @@ async function moveItemInto(item, folderId, folderPath, { updateLinks = false } 
           caption: t('fileman.folderMovingHint')
         })
         try {
-          const resp = await requestFolderMove(item.id, { folderPath })
+          const resp = await requestFolderMove(item.id, { folderPath, updateLinks })
           notify({
             type: 'positive',
             message: resp.message
           })
+          notifyRelinked(resp.relinked, t)
           await relocateTreeBranch(item.id, folderId)
         } finally {
           loading.hide()
