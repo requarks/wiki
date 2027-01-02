@@ -1,5 +1,8 @@
+# `data-spa` counts the app's route changes, which load no document. `data-canonical` goes with it: the
+# script reports the canonical link's address by default, and that link is served with the document and
+# stays the first page's for as long as the reader navigates inside the app.
 head: |
-  <script defer data-site="{{attr:siteId}}" src="{{attr:scriptUrl}}"></script>
+  <script defer data-site="{{attr:siteId}}" data-spa="auto" data-canonical="false" src="{{attr:scriptUrl}}"></script>
 # The sources the snippet loads from and reports to, added to the site's Content-Security-Policy
 # while the provider is on. `{{origin:prop}}` is the origin of the URL in that prop.
 csp:

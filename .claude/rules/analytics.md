@@ -54,13 +54,16 @@ document without a tag. Whether the banner offers a choice at all is `hasAnalyti
 payload (`analytics.servesTags`, the same rendering `injectionsFor` does): with nothing served it only
 asks to be acknowledged, and `acknowledged` is asked again once the site does serve a tag.
 
-**The consequence is that a provider sees the initial document load and no more.** This is a single
-page app, so moving between wiki pages is a router transition and not a navigation; a provider that
-reports views on its own (`gtag`'s page_view, Plausible's automatic pageview) will count one per hard
+**The consequence is that the wiki reports the initial document load and no more.** This is a single
+page app, so moving between wiki pages is a router transition and not a navigation. Whether those are
+counted is up to the provider's own script: Plausible and Umami follow the history API by themselves,
+GA4 does where the data stream's enhanced measurement says so, and Fathom does because its `code.yml`
+asks for it (`data-spa`, with `data-canonical="false"`, since the canonical link is served with the
+document and not updated on a route change). Matomo and Yandex Metrica count one view per hard
 navigation. There is no per-provider client-side layer dispatching a view per route change, and
 adding one means writing a dispatch for each provider's own API.
 
-PostHog is the exception, by its own doing: under the `defaults` snapshot its snippet pins, it
+PostHog follows route changes too: under the `defaults` snapshot its snippet pins, it
 records the app's route changes as pageviews itself. That would carry it into `/_admin` after an
 in-app walk there, so its `code.yml` passes a `before_send` that drops every event while the path is
 under `/_admin` — the same prefix as `ADMIN_PATH_PREFIX` in `helpers/appShell.ts`.
