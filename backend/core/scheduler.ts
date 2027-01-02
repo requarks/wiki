@@ -464,7 +464,15 @@ export default {
             })
             .onConflictDoUpdate({
               target: jobHistoryTable.id,
-              set: { state: 'active', executedBy: WIKI.INSTANCE_ID, startedAt: sql`now()` }
+              set: {
+                state: 'active',
+                // -> Every attempt of a job shares one row, and `reapStaleJobs` counts the attempts
+                //    used from here: left at its first value, a job that is interrupted every time
+                //    would be requeued for ever
+                attempt: job.retries + 1,
+                executedBy: WIKI.INSTANCE_ID,
+                startedAt: sql`now()`
+              }
             })
         }
         return claimed
