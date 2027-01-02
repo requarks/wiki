@@ -145,6 +145,8 @@ export interface ReviewableSubmission {
 
 /** A submission opened for review, with everything the diff needs. */
 export interface ReviewableSubmissionDetail extends ReviewableSubmission {
+  /** What format the page is written in, which is what the reviewer's browser renders it by. */
+  contentType: string
   /** What the suggestion proposes the page should say. */
   content: string
   /** What it currently says, i.e. the other side of the diff. */
@@ -825,6 +827,7 @@ class Approvals {
       .select({
         content: submissionsTable.content,
         patch: submissionsTable.patch,
+        contentType: pagesTable.contentType,
         pageContent: pagesTable.content
       })
       .from(submissionsTable)
@@ -838,6 +841,7 @@ class Approvals {
 
     return {
       ...reviewable.find((s) => s.id === submissionId)!,
+      contentType: detail.contentType,
       content: detail.content,
       pageContent: detail.pageContent ?? '',
       patch: detail.patch

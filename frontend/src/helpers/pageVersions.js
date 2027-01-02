@@ -84,11 +84,23 @@ export async function saveVersionSource(version) {
 }
 
 /**
- * A version's source as the HTML a page stores.
+ * A version's source as the HTML a page stores. A version records the source it held and not the
+ * render, so there is nothing stored to use instead.
+ *
+ * @param {object} version A version WITH its `content`.
+ * @param {object} options See `renderPageSource`.
+ * @returns {Promise<string>} See `renderPageSource`, UNSANITIZED included.
+ */
+export function renderVersionSource(version, options) {
+  return renderPageSource(version?.content ?? '', versionContentType(version), options)
+}
+
+/**
+ * A page's source as the HTML the page stores, for a screen that has the source and no editor open on
+ * it: a version being shown or restored, a suggested edit being approved.
  *
  * Produced on this side for the same reason every save produces it here: the markdown pipeline is a
- * frontend one, and the server would otherwise have to drive a headless browser. A version records
- * the source it held and not the render, so there is nothing stored to use instead.
+ * frontend one, and the server would otherwise have to drive a headless browser.
  *
  * The config is passed IN rather than read from `stores/editor` here, because no other helper in this
  * directory reaches for a store and this is not the file to start in. The caller has it already, and
@@ -98,7 +110,8 @@ export async function saveVersionSource(version) {
  * so does drawing an Excalidraw scene, and both are reached through a dynamic import so that a reader
  * looking at the history of a markdown page downloads neither.
  *
- * @param {object} version A version WITH its `content`.
+ * @param {string} content The source.
+ * @param {string} contentType The format it is written in, as the page's `contentType` column says.
  * @param {object} options
  * @param {object} options.markdownConfig `editorStore.editors.markdown` — per-site renderer settings
  *   (line breaks, typographer, …).
@@ -114,12 +127,12 @@ export async function saveVersionSource(version) {
  *   on screen runs it through `sanitizeRender` first (`PageVersion.vue`). Sending it to the server to
  *   save, as a restore does, needs nothing more -- the server sanitizes every render it stores.
  */
-export async function renderVersionSource(
-  version,
+export async function renderPageSource(
+  content,
+  contentType,
   { markdownConfig, asciidocConfig, pagePath, pageExtensions }
 ) {
-  const content = version?.content ?? ''
-  switch (versionContentType(version)) {
+  switch (contentType) {
     case 'markdown':
       return new MarkdownRenderer(markdownConfig ?? {}).render(content, {
         pagePath,

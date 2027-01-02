@@ -122,6 +122,11 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       {
         type: 'object',
         properties: {
+          contentType: {
+            type: 'string',
+            description:
+              'The format the page is written in, e.g. `markdown` or `adoc`. The `render` sent when approving has to be made from that format.'
+          },
           content: {
             type: 'string',
             description: 'What the suggestion proposes the page should say.'

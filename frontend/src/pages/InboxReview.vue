@@ -153,8 +153,6 @@ import { useRoute, useRouter } from 'vue-router'
 
 import * as monaco from 'monaco-editor'
 
-import { MarkdownRenderer } from '@/renderers/markdown'
-
 import { useDark } from '@/composables/dark'
 import { useMeta } from '@/composables/meta'
 import { notify } from '@/composables/notify'
@@ -164,6 +162,7 @@ import { useEditorStore } from '@/stores/editor'
 import { useSiteStore } from '@/stores/site'
 import { useUserStore } from '@/stores/user'
 import { apiErrorMessage } from '@/helpers/apiError'
+import { renderPageSource } from '@/helpers/pageVersions'
 
 // COMPOSABLES
 
@@ -242,7 +241,7 @@ function humanizeDate(val) {
 async function load() {
   state.loading++
   try {
-    // -> The markdown renderer is configured per site (line breaks, typographer, and so on), and that
+    // -> The renderers are configured per site (line breaks, typographer, and so on), and that
     //    configuration comes with the editor configs rather than on its own
     if (!editorStore.configIsLoaded) {
       await editorStore.fetchConfigs()
@@ -400,14 +399,18 @@ function reviewedContent() {
  * every save: the markdown pipeline is a frontend one. Without it the server would have to drive a
  * headless browser, which is an extension most instances do not install.
  *
+ * In the format the page is written in, which the submission names: an AsciiDoc page run through the
+ * markdown pipeline would be published as markup nobody wrote.
+ *
  * @throws When the source will not render, which is worth stopping for -- approving would otherwise
  *         publish a page whose HTML does not match its source.
  */
 function renderReviewed(content) {
-  const md = new MarkdownRenderer(editorStore.editors.markdown ?? {})
-  // -> The page the suggestion is against, so a relative image in it resolves against that page's
-  //    folder -- this HTML is what the page will be published with
-  return md.render(content, {
+  return renderPageSource(content, state.selected?.contentType, {
+    markdownConfig: editorStore.editors.markdown,
+    asciidocConfig: editorStore.editors.asciidoc,
+    // -> The page the suggestion is against, so a relative image in it resolves against that page's
+    //    folder -- this HTML is what the page will be published with
     pagePath: state.selected?.page?.path ?? '',
     pageExtensions: siteStore.pageExtensions
   })
@@ -425,7 +428,7 @@ function approveSubmission() {
       const content = reviewedContent()
       const resp = await API_CLIENT.post(
         `sites/${siteStore.id}/approvals/submissions/${state.selected.id}/approve`,
-        { json: { content, render: renderReviewed(content) } }
+        { json: { content, render: await renderReviewed(content) } }
       ).json()
       if (!resp?.ok) {
         throw new Error(resp?.message || 'An unexpected error occured.')
