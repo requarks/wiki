@@ -180,7 +180,7 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         type: 'string',
         maxLength: 8192,
         description:
-          'Hostnames, one per line or comma-separated, for `HOSTNAMES` mode; a regular expression for `REGEX` mode. Ignored otherwise.'
+          'Hostnames or origins, one per line or comma-separated, for `HOSTNAMES` mode, a hostname alone standing for `https://` only; a regular expression for `REGEX` mode, tested against the full origin. Ignored otherwise.'
       },
       csp: { $ref: 'CspSettings#' },
       framing: { $ref: 'FramingSettings#' },

@@ -6,7 +6,7 @@ import { CustomError, durationToSeconds } from '../helpers/common.ts'
 import { parseIpRange } from '../helpers/network.ts'
 import { RATE_LIMITS, RATE_LIMIT_MAX_SECONDS, RATE_LIMIT_NAMES } from '../helpers/rateLimit.ts'
 import { proxyTrustRefusal } from '../helpers/requestTrust.ts'
-import { CORS_MODES } from '../helpers/security.ts'
+import { CORS_MODES, corsWhitelistEntries, corsWhitelistOrigin } from '../helpers/security.ts'
 import {
   CSP_MODES,
   CSP_REPORT_PATH,
@@ -274,12 +274,18 @@ class Security {
       }
     }
     if (merged.corsMode === 'HOSTNAMES') {
-      const hostnames = (merged.corsConfig ?? '')
-        .split(/[\n,]/)
-        .map((entry: string) => entry.trim())
-        .filter(Boolean)
-      if (hostnames.length < 1) {
+      const entries = corsWhitelistEntries(merged.corsConfig)
+      if (entries.length < 1) {
         return 'The hostname whitelist mode needs at least one hostname.'
+      }
+      // -> Only a whitelist being changed, as for the policy below: an entry saved before this was
+      //    checked is no reason to refuse an unrelated setting
+      const current = this.getConfig()
+      if (merged.corsMode !== current.corsMode || merged.corsConfig !== current.corsConfig) {
+        const badEntry = entries.find((entry) => !corsWhitelistOrigin(entry))
+        if (badEntry) {
+          return `'${badEntry}' is not a hostname such as app.example.com or an origin such as https://app.example.com. Paths and wildcards are not supported.`
+        }
       }
     }
 

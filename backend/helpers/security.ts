@@ -41,6 +41,47 @@ export const CORS_MODES = ['OFF', 'REFLECT', 'HOSTNAMES', 'REGEX'] as const
 export type CorsMode = (typeof CORS_MODES)[number]
 
 /**
+ * The origin one entry of the CORS whitelist stands for, as a browser writes it in `Origin`, or null
+ * when the entry can never be one.
+ *
+ * `@fastify/cors` compares a string with the whole header, scheme included, so a hostname on its own
+ * has to be made into an origin first. It stands for `https://` only: the plain HTTP version of the
+ * same host is one anybody on the network path can answer for, and is allowed by writing `http://`.
+ */
+export function corsWhitelistOrigin(entry: string): string | null {
+  // -> Any origin, and the one a browser sends for a sandboxed frame or a local file
+  if (entry === '*' || entry === 'null') {
+    return entry
+  }
+  // -> An app's or an extension's own scheme (`capacitor://localhost`), for which URL has no origin
+  if (/^(?!https?:)[a-z][a-z0-9+.-]*:\/\/[^/?#*\s]+$/i.test(entry)) {
+    return entry
+  }
+  const url = URL.parse(entry.includes('://') ? entry : `https://${entry}`)
+  if (
+    !url ||
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.hostname.includes('*') ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    return null
+  }
+  return url.origin
+}
+
+/** The entries of the CORS whitelist, which are separated by lines or commas. */
+export function corsWhitelistEntries(corsConfig: string | undefined): string[] {
+  return (corsConfig ?? '')
+    .split(/[\n,]/)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
+/**
  * The `origin` option for `@fastify/cors`, from the configured mode.
  *
  * `false` means no CORS headers at all, i.e. same-origin only, which is both the `OFF` mode and what
@@ -55,10 +96,13 @@ export function corsOrigin(security: {
     case 'REFLECT':
       return true
     case 'HOSTNAMES':
-      return (security.corsConfig ?? '')
-        .split(/[\n,]/)
-        .map((entry) => entry.trim())
-        .filter(Boolean)
+      return corsWhitelistEntries(security.corsConfig).flatMap((entry) => {
+        const origin = corsWhitelistOrigin(entry)
+        if (!origin) {
+          WIKI.logger.warn(`The CORS whitelist entry "${entry}" is not a hostname — ignoring it.`)
+        }
+        return origin ?? []
+      })
     case 'REGEX':
       try {
         return new RegExp(security.corsConfig ?? '')
