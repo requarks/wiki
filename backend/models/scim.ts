@@ -1153,9 +1153,9 @@ export class Scim {
   /**
    * Create a wiki group from a SCIM resource.
    *
-   * It is born holding the same starting permissions any group created in the admin area holds, and
-   * nothing more: a group named by a directory is a set of people, not a decision about what they
-   * may do. Whoever runs the wiki grants it what it should have.
+   * It is born holding no permissions and no page rules, not even the default rule a group created in
+   * the admin area starts with: a group named by a directory is a set of people, not a decision about
+   * what they may do. Whoever runs the wiki grants it what it should have.
    */
   async createGroup(resource: ScimResource): Promise<string> {
     if (!this.getConfig().allowGroupCreate) {
@@ -1177,7 +1177,7 @@ export class Scim {
       throw new ScimError(409, 'A group with this externalId already exists.', 'uniqueness')
     }
 
-    const id = await WIKI.models.groups.createGroup(displayName)
+    const id = await WIKI.models.groups.createGroup(displayName, { withDefaultRule: false })
     await WIKI.models.groups.updateGroup(id, { isProvisioned: true, externalId } as GroupPatch)
     return id
   }

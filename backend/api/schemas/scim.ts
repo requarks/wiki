@@ -29,7 +29,7 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       allowGroupCreate: {
         type: 'boolean',
         description:
-          'Whether `POST /Groups` may create a wiki group. A group created this way holds the same starting permissions as one created in the admin area and grants nothing beyond them. Off, a directory may only manage the membership of groups that already exist here.'
+          'Whether `POST /Groups` may create a wiki group. A group created this way holds no permissions and no page rules, so it grants nothing until an administrator fills it in. Off, a directory may only manage the membership of groups that already exist here.'
       },
       rateLimitEnabled: {
         type: 'boolean',

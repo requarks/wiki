@@ -721,7 +721,17 @@ class Groups {
     return clash.length > 0 ? `There is already a group named "${clash[0].name}".` : null
   }
 
-  async createGroup(name: string): Promise<string> {
+  /**
+   * Create a group, holding no global permissions.
+   *
+   * @param withDefaultRule Whether it starts with the page rule the Users group does, which lets its
+   *   members read every page. Off for a group an administrator did not ask for, which is to grant
+   *   nothing until one fills it in
+   */
+  async createGroup(
+    name: string,
+    { withDefaultRule = true }: { withDefaultRule?: boolean } = {}
+  ): Promise<string> {
     // -> What the Users group starts with, for the same reasons: see `init()`
     const startingRoles = [
       'read:pages',
@@ -739,19 +749,21 @@ class Groups {
         //    compared and no route can store a name that would not have passed
         name: name.trim(),
         permissions: [],
-        rules: [
-          {
-            id: uuid(),
-            name: 'Default Rule',
-            roles: startingRoles,
-            match: 'START',
-            mode: 'ALLOW',
-            path: '',
-            tags: [],
-            locales: [],
-            sites: []
-          }
-        ],
+        rules: withDefaultRule
+          ? [
+              {
+                id: uuid(),
+                name: 'Default Rule',
+                roles: startingRoles,
+                match: 'START',
+                mode: 'ALLOW',
+                path: '',
+                tags: [],
+                locales: [],
+                sites: []
+              }
+            ]
+          : [],
         isSystem: false
       })
       .returning({ id: groupsTable.id })

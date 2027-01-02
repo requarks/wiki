@@ -1477,7 +1477,7 @@
   "admin.scim.access": "Access",
   "admin.scim.accessHint": "Who may reach /_scim/v2, and how hard they may hit it. Both apply before the bearer token is even looked at.",
   "admin.scim.allowGroupCreate": "Let the directory create groups",
-  "admin.scim.allowGroupCreateHint": "A group created this way starts with the same permissions as one created here, and no page rules — so it grants nothing until you fill it in. Off, the directory can only manage the membership of groups that already exist.",
+  "admin.scim.allowGroupCreateHint": "A group created this way starts with no permissions and no page rules, so it grants nothing until you fill it in. Off, the directory can only manage the membership of groups that already exist.",
   "admin.scim.auth": "Authentication",
   "admin.scim.authApiDisabled": "The REST API is switched off, and every API key is refused while it is — so no connector can authenticate yet. Turn it on under System → API.",
   "admin.scim.authApiKey": "For an API key, the identity provider sends it in the {headerName} header as a {tokenType} token:",
