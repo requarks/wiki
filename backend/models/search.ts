@@ -34,8 +34,11 @@ export const DEFAULT_DICTIONARIES: Record<string, string> = {
   id: 'indonesian',
   it: 'italian',
   lt: 'lithuanian',
+  // -> Bokmål and Nynorsk, which are the locales there are; `no` covers both for one installed by hand
+  nb: 'norwegian',
   ne: 'nepali',
   nl: 'dutch',
+  nn: 'norwegian',
   no: 'norwegian',
   pt: 'portuguese',
   ro: 'romanian',
