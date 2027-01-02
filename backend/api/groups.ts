@@ -156,7 +156,8 @@ async function routes(app: FastifyInstance) {
 
         The global half: `manage:sites` because an approval rule names the groups that may suggest an
         edit and the groups that review one; `read:users` and `manage:users` because the user editor
-        shows which groups an account belongs to; the group permissions themselves.
+        shows which groups an account belongs to; `write:users` because an account is created into a
+        group; the group permissions themselves.
 
         The page-rule half: `manage:navigation`, because a menu item can be limited to groups and the
         navigation editor has to offer them. Asked as "anywhere" rather than against a path, since
@@ -174,6 +175,7 @@ async function routes(app: FastifyInstance) {
           'manage:groups',
           'manage:sites',
           'read:users',
+          'write:users',
           'manage:users'
         ].some((permission) => actor.permissions.includes(permission)) ||
         WIKI.models.groups.grantsAnywhere(actor, 'manage:navigation')

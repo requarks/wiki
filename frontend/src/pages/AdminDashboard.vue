@@ -91,7 +91,7 @@
               :color="actionColor"
               icon="la:plus-circle"
               :label="t(`common.actions.new`)"
-              :disable="!userStore.can(`manage:groups`)"
+              :disable="!mayCreateGroups"
               @click="newGroup" />
             <w-separator vertical />
             <w-btn
@@ -122,7 +122,7 @@
               :color="actionColor"
               icon="la:user-plus"
               :label="t(`common.actions.new`)"
-              :disable="!userStore.can(`manage:users`)"
+              :disable="!mayCreateUsers"
               @click="newUser" />
             <w-separator vertical />
             <w-btn
@@ -371,7 +371,7 @@
               :color="actionColor"
               icon="la:bolt"
               :label="t(`common.actions.manage`)"
-              :disable="!userStore.can(`manage:system`)"
+              :disable="!webhooksAreVisible"
               to="/_admin/webhooks" />
           </w-card-actions>
         </w-card>
@@ -389,15 +389,15 @@
           <w-separator />
           <w-list separator>
             <!--
-                Rows link only where the user list is reachable, the same condition the Users card puts on
-                its Manage button: the panel itself is `access:admin`, and reading one account is
-                `read:users`, so for a reader without it a link would land on a refusal.
+                Rows link only where an account can be opened: the panel itself is `access:admin`, and
+                reading one account is `read:users`, so for a reader without it a link would land on a
+                refusal.
               -->
             <w-item
               v-for="lastLogin of state.lastLogins"
               :key="lastLogin.id"
-              :clickable="usersAreVisible"
-              :to="usersAreVisible ? `/_admin/users/` + lastLogin.id : null">
+              :clickable="accountsAreVisible"
+              :to="accountsAreVisible ? `/_admin/users/` + lastLogin.id : null">
               <w-item-section side>
                 <w-icon name="la:user" :color="actionColor" />
               </w-item-section>
@@ -431,8 +431,8 @@
             <w-item
               v-for="newestUser of state.newestUsers"
               :key="newestUser.id"
-              :clickable="usersAreVisible"
-              :to="usersAreVisible ? `/_admin/users/` + newestUser.id : null">
+              :clickable="accountsAreVisible"
+              :to="accountsAreVisible ? `/_admin/users/` + newestUser.id : null">
               <w-item-section side>
                 <w-icon name="la:user-plus" :color="actionColor" />
               </w-item-section>
@@ -601,13 +601,22 @@ const dark = useDark()
 const actionColor = computed(() => (dark.isActive ? 'primary-light' : 'primary'))
 
 /*
-  Manage only opens the list, which `read:*` is enough for -- the same rule the nav entries in
-  `AdminLayout` use. Creating one is what needs `manage:*`.
+  Manage only opens the screen, on the same rule as the nav entries in `AdminLayout`. Creating one is
+  what needs `write:*` or `manage:*`.
 */
-const groupsAreVisible = computed(
-  () => userStore.can('read:groups') || userStore.can('manage:groups')
+const mayCreateGroups = computed(
+  () => userStore.can('write:groups') || userStore.can('manage:groups')
 )
-const usersAreVisible = computed(() => userStore.can('read:users') || userStore.can('manage:users'))
+const mayCreateUsers = computed(() => userStore.can('write:users') || userStore.can('manage:users'))
+const groupsAreVisible = computed(() => userStore.can('read:groups') || mayCreateGroups.value)
+const usersAreVisible = computed(() => userStore.can('read:users') || mayCreateUsers.value)
+const webhooksAreVisible = computed(
+  () => userStore.can('read:webhooks') || userStore.can('manage:webhooks')
+)
+// -> Not `write:users`, which creates accounts without being shown any: see `AdminUsers`
+const accountsAreVisible = computed(
+  () => userStore.can('read:users') || userStore.can('manage:users')
+)
 
 // ROUTER
 
