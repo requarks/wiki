@@ -1336,7 +1336,7 @@
   "admin.metrics.previewEmpty": "Nothing to show — no group of metrics is included.",
   "admin.metrics.previewHint": "What a scrape is answered with, for the options as they are ticked right now.",
   "admin.metrics.previewSize": "{lines} lines, {bytes} bytes",
-  "admin.metrics.proxyWarning": "If this wiki sits behind a reverse proxy, every request looks like it comes from the proxy rather than from the client, so these classes will not mean what they say. Set it up under Security → Reverse Proxy to fix that.",
+  "admin.metrics.proxyWarning": "If this wiki is behind a reverse proxy, anyone may be able to read the metrics without credentials: every request appears to come from the proxy, which usually has a local or private address. Select your setup under Security → Reverse Proxy first.",
   "admin.metrics.reference": "Reference",
   "admin.metrics.refreshSuccess": "Metrics endpoint configuration has been refreshed.",
   "admin.metrics.saveFailed": "Failed to save the metrics endpoint configuration.",
