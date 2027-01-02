@@ -19,7 +19,7 @@
           flat
           color="grey"
           :aria-label="t(`common.actions.viewDocs`)"
-          :href="siteStore.docsBase + `/system/extensions`"
+          :href="siteStore.docsBase + `/admin/extensions`"
           target="_blank">
           <w-tooltip>{{ t(`common.actions.viewDocs`) }}</w-tooltip>
         </w-btn>
@@ -93,7 +93,7 @@
                       icon="la:info-circle"
                       color="indigo"
                       outline
-                      :href="`https://docs.js.wiki/admin/extensions/` + ext.key"
+                      :href="siteStore.docsBase + `/admin/extensions#` + ext.key"
                       target="_blank"
                       no-caps>
                       <w-tooltip anchor="center left" self="center right">{{

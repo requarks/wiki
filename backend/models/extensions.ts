@@ -133,6 +133,121 @@ export async function browserProblem(file: string): Promise<string | null> {
   }
 }
 
+/** The folders of an installed extension, moved out of npm's sight for the length of a reinstall. */
+interface SetAside {
+  /**
+   * Whether what was moved came back. npm does not fail over an optional package it could not fetch, so
+   * it can report success having brought back Sharp without the binary it runs on.
+   */
+  isReplaced(): Promise<boolean>
+  /** Put the previous copy back, over whatever the install left in its place. */
+  restore(): Promise<void>
+  /** Delete the previous copy, once it has been replaced. */
+  discard(): Promise<void>
+}
+
+/**
+ * Move an installed npm package out of the way, so that npm fetches it again.
+ *
+ * npm takes a package whose folder is there as installed, without looking inside: asked for one that is
+ * missing a file it answers `up to date`, `--force` or not. Moved rather than deleted, since a reinstall
+ * that fails -- no network, no space -- would otherwise take away what was there.
+ *
+ * Its `optionalDependencies` go with it. Those are the binaries published per platform, which is the
+ * part of Sharp that breaks. Ordinary dependencies stay, as the server may be using them itself.
+ *
+ * @returns Null when there is nothing to move, or when it could not be: Windows refuses while the server
+ *          has a file of it loaded. The install then goes ahead on what is there.
+ */
+async function setAside(specifier: string): Promise<SetAside | null> {
+  const modulesPath = path.join(WIKI.SERVERPATH, 'node_modules')
+  // -> In `node_modules` so that moving is a rename, and hidden, which npm leaves alone
+  const asidePath = path.join(modulesPath, `.reinstall-${specifier.replaceAll('/', '-')}`)
+  const moved: string[] = []
+
+  const restore = async () => {
+    try {
+      for (const name of moved) {
+        await fs.rm(path.join(modulesPath, name), { recursive: true, force: true })
+        await fs.mkdir(path.dirname(path.join(modulesPath, name)), { recursive: true })
+        await fs.rename(path.join(asidePath, name), path.join(modulesPath, name))
+      }
+      await fs.rm(asidePath, { recursive: true, force: true })
+    } catch (err: any) {
+      // -> Logged rather than thrown, so that the failure that led here is the one reported
+      WIKI.logger.warn(
+        `Could not put the previous copy of ${specifier} back from ${asidePath}: ${err.message}`
+      )
+    }
+  }
+
+  let names = [specifier]
+  try {
+    const manifest = JSON.parse(
+      await fs.readFile(path.join(modulesPath, specifier, 'package.json'), 'utf8')
+    )
+    names = [specifier, ...Object.keys(manifest.optionalDependencies ?? {})]
+  } catch {
+    // -> Not installed, or so damaged that it does not say what comes with it
+  }
+
+  try {
+    // -> Left by a server that went down halfway through a reinstall
+    await fs.rm(asidePath, { recursive: true, force: true })
+    for (const name of names) {
+      await fs.mkdir(path.dirname(path.join(asidePath, name)), { recursive: true })
+      try {
+        await fs.rename(path.join(modulesPath, name), path.join(asidePath, name))
+        moved.push(name)
+      } catch (err: any) {
+        // -> Every platform is listed, and only this one's is installed
+        if (err.code !== 'ENOENT') {
+          throw err
+        }
+      }
+    }
+  } catch (err: any) {
+    WIKI.logger.warn(`Could not move the installed copy of ${specifier} aside: ${err.message}`)
+    await restore()
+    return null
+  }
+
+  if (moved.length < 1) {
+    await fs.rm(asidePath, { recursive: true, force: true })
+    return null
+  }
+  return {
+    restore,
+    async isReplaced() {
+      if (!(await moduleExists(specifier))) {
+        return false
+      }
+      // -> One is enough: the platform it was moved from may not be this one, which is a reason to
+      //    reinstall, and then it is another that comes
+      const hadBinaries = moved.some((name) => name !== specifier)
+      const present = await Promise.all(names.slice(1).map(moduleExists))
+      return !hadBinaries || present.includes(true)
+    },
+    async discard() {
+      try {
+        await fs.rm(asidePath, { recursive: true, force: true })
+      } catch (err: any) {
+        // -> Only taking space: the next reinstall clears it first
+        WIKI.logger.warn(`Could not delete the previous copy of ${specifier}: ${err.message}`)
+      }
+    }
+  }
+}
+
+/**
+ * The folder holding the one browser build this file belongs to, or null when the file is not laid out
+ * the way Puppeteer's own downloads are: `<cache>/chrome-headless-shell/<platform>-<build>/<name>/<file>`.
+ */
+export function browserBuildFolder(file: string): string | null {
+  const folder = path.dirname(path.dirname(file))
+  return path.basename(path.dirname(folder)) === 'chrome-headless-shell' ? folder : null
+}
+
 /**
  * Extensions model
  *
@@ -225,14 +340,42 @@ class Extensions {
     const specifier = definition.detect.value
     let file: string
     try {
-      const { default: puppeteer } = await import(specifier)
-      // -> The headless shell, which is what the renderer launches
-      file = await puppeteer.executablePath({ headless: 'shell' })
+      file = await this.browserPath(specifier)
     } catch (err: any) {
       this.noteLoadFailure(specifier)
       return `${definition.title} is installed but could not be loaded: ${err.message}`
     }
     return browserProblem(file)
+  }
+
+  /** The browser a module launches: the headless shell, which is what the renderer asks for. */
+  async browserPath(specifier: string): Promise<string> {
+    const { default: puppeteer } = await import(specifier)
+    return puppeteer.executablePath({ headless: 'shell' })
+  }
+
+  /**
+   * Delete what is left of a browser that cannot be launched, ahead of reinstalling the module it
+   * belongs to.
+   *
+   * The module downloads its browser as it is installed, but refuses to when the folder is there without
+   * the executable in it, which is what an interrupted download leaves. Only ever a build Puppeteer
+   * downloaded, never one the operator pointed it at.
+   */
+  private async clearBrokenBrowser(definition: ExtensionDefinition): Promise<void> {
+    if (!definition.detect.hasBrowser || process.env.PUPPETEER_EXECUTABLE_PATH) {
+      return
+    }
+    try {
+      const file = await this.browserPath(definition.detect.value)
+      const folder = browserBuildFolder(file)
+      if (folder && (await browserProblem(file))) {
+        await fs.rm(folder, { recursive: true, force: true })
+      }
+    } catch (err: any) {
+      // -> Nothing to clear if the module cannot even say where its browser is
+      WIKI.logger.debug(`Could not look for the browser of ${definition.key}: ${err.message}`)
+    }
   }
 
   /**
@@ -259,6 +402,32 @@ class Extensions {
       })
     }
     return results
+  }
+
+  /**
+   * What npm is asked for to install an extension: the extension itself, and every other one it would
+   * otherwise delete.
+   *
+   * npm prunes whatever neither the manifest nor the command names each time it installs something, and
+   * an extension with an `installVersion` is one the manifest does not declare. Asked for Sharp alone,
+   * it takes Puppeteer away.
+   */
+  async npmRequestsFor(definition: ExtensionDefinition): Promise<string[]> {
+    const request = ({ detect, installVersion }: ExtensionDefinition) =>
+      installVersion ? `${detect.value}@${installVersion}` : detect.value
+
+    const requests = [request(definition)]
+    for (const other of this.definitions) {
+      if (
+        other.key !== definition.key &&
+        other.detect?.type === 'module' &&
+        other.installVersion &&
+        (await this.isInstalled(other))
+      ) {
+        requests.push(request(other))
+      }
+    }
+    return requests
   }
 
   /**
@@ -289,7 +458,8 @@ class Extensions {
    *
    * - `--no-save` because the manifest already declares the package, and an HTTP request has no
    *   business rewriting the manifests the release was built from.
-   * - `--force` so npm refetches rather than deciding an already-present but unusable copy is fine.
+   * - `--force` so that npm goes ahead where it would rather not, over a peer dependency or an engine
+   *   version. It does not make npm replace a copy that is already there: `setAside` is for that.
    * - `--include=optional` because the per-platform binaries are themselves optional dependencies of
    *   the package, and omitting them is the usual cause of the failure being repaired here.
    * - `--no-ignore-scripts` because the browser IS Puppeteer's postinstall. An operator who has set
@@ -306,14 +476,32 @@ class Extensions {
     if (definition.detect?.type !== 'module') {
       throw new Error(`${definition.title} is not an npm package, so it cannot be installed here.`)
     }
+    // -> Two at once would have npm working on the same folder, and each other's packages half moved
+    if (this.installing) {
+      throw new Error('An extension is already being installed. Try again once it is done.')
+    }
+    this.installing = true
+    try {
+      await this.runInstall(definition)
+    } finally {
+      this.installing = false
+    }
+  }
+
+  private installing = false
+
+  private async runInstall(definition: ExtensionDefinition): Promise<void> {
     const specifier = definition.detect.value
     // -> What npm is asked for, which carries the pin; what is checked for afterwards is the package
     //    name on its own, since that is what lands in `node_modules`
-    const request = definition.installVersion
-      ? `${specifier}@${definition.installVersion}`
-      : specifier
+    const requests = await this.npmRequestsFor(definition)
+    const request = requests.join(' ')
 
     WIKI.logger.info(`Installing extension ${definition.key} (npm package ${request})...`)
+    if (await this.isInstalled(definition)) {
+      await this.clearBrokenBrowser(definition)
+    }
+    const previous = await setAside(specifier)
     try {
       const { stdout } = await execFileAsync(
         process.platform === 'win32' ? 'npm.cmd' : 'npm',
@@ -325,7 +513,7 @@ class Extensions {
           '--no-ignore-scripts',
           '--no-audit',
           '--no-fund',
-          request
+          ...requests
         ],
         {
           cwd: WIKI.SERVERPATH,
@@ -342,16 +530,20 @@ class Extensions {
       const detail: string = (err.stderr || err.stdout || err.message || '').toString().trim()
       WIKI.logger.warn(`Failed to install extension ${definition.key}:`)
       WIKI.logger.warn(detail || err)
+      await previous?.restore()
       throw new Error(
         `npm could not install ${request}: ${detail.slice(-installErrorLength) || 'no output'}`
       )
     }
 
-    if (!(await this.isInstalled(definition))) {
+    const isReplaced = previous ? await previous.isReplaced() : await this.isInstalled(definition)
+    if (!isReplaced) {
+      await previous?.restore()
       throw new Error(
-        `npm reported success but ${specifier} is still not present in node_modules. Check the server logs.`
+        `npm reported success but ${specifier} is not complete in node_modules. Check the server logs.`
       )
     }
+    await previous?.discard()
     const problem = await this.getProblem(definition)
     // -> A module this process failed to load keeps failing until a restart, however good the install:
     //    the caller says so from `hasLoadFailed()`
