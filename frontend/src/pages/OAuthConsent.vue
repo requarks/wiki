@@ -17,24 +17,26 @@
       <!-- -> Nothing to answer: a request this wiki will not take, said plainly -->
       <w-card-section v-else-if="state.failure">
         <div class="text-body2">{{ state.failure }}</div>
-        <div v-if="state.failureRedirect" class="mt-4 flex justify-end">
-          <w-btn
-            unelevated
-            color="primary"
-            :label="t('oauth.consent.returnToApp')"
-            @click="go(state.failureRedirect)" />
-        </div>
+        <!-- -> Named before it is offered: anybody can register a client, with any address -->
+        <template v-if="state.failureRedirect">
+          <div class="text-caption text-grey mt-2">
+            {{ t('oauth.consent.redirectHost', { host: state.failureRedirectHost }) }}
+          </div>
+          <div class="mt-4 flex justify-end">
+            <w-btn
+              unelevated
+              color="primary"
+              :label="t('oauth.consent.returnToApp')"
+              @click="go(state.failureRedirect)" />
+          </div>
+        </template>
       </w-card-section>
 
       <template v-else>
         <w-card-section>
           <i18n-t tag="div" class="text-body1" keypath="oauth.consent.request" scope="global">
-            <template #client
-              ><strong>{{ state.info.client.name }}</strong></template
-            >
-            <template #site
-              ><strong>{{ siteStore.title }}</strong></template
-            >
+            <template #client><strong>{{ state.info.client.name }}</strong></template>
+            <template #site><strong>{{ siteStore.title }}</strong></template>
           </i18n-t>
           <div class="text-caption text-grey mt-2">
             {{ t('oauth.consent.redirectHost', { host: state.info.redirectHost }) }}
@@ -158,6 +160,7 @@ const state = reactive({
   loading: true,
   failure: '',
   failureRedirect: '',
+  failureRedirectHost: '',
   submitting: '',
   info: { client: { name: '' }, redirectHost: '', mayUse: false, isAdministrator: false },
   scopes: Object.fromEntries(TOKEN_SCOPE_CATEGORIES.map((cat) => [cat.key, 'none'])),
@@ -194,6 +197,7 @@ async function load() {
     if (info.redirect) {
       state.failure = info.message
       state.failureRedirect = info.redirect
+      state.failureRedirectHost = info.redirectHost
       return
     }
     state.info = info

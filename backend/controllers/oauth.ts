@@ -123,30 +123,17 @@ async function routes(app: FastifyInstance) {
   // ----------------------------------------
 
   app.get<{ Querystring: Record<string, any> }>('/_oauth/authorize', async (req, reply) => {
-    const origin = originOf(req)
     try {
-      await WIKI.models.oauth.checkAuthorization(req.query, origin)
+      await WIKI.models.oauth.checkAuthorization(req.query, originOf(req))
     } catch (err: any) {
       if (!(err instanceof OAuthError)) {
         throw err
       }
-      if (!err.redirectable) {
+      if (!err.redirectUri) {
         return sendAuthorizeError(reply, err)
       }
-      // -> The client and its address are real: tell it, the way RFC 6749 §4.1.2.1 says
-      const client = await WIKI.models.oauth.getClient(String(req.query.client_id))
-      const redirectUri =
-        typeof req.query.redirect_uri === 'string' && req.query.redirect_uri
-          ? req.query.redirect_uri
-          : client!.redirectUris[0]!
-      return reply.redirect(
-        WIKI.models.oauth.redirectWith(
-          redirectUri,
-          { error: err.error, error_description: err.message, state: req.query.state },
-          origin
-        ),
-        302
-      )
+      // -> Anything else goes on to the consent screen as well, which says what is wrong and lets the
+      //    person decide whether to go back to the client. Never straight to it: see `OAuthError`
     }
     // -> The consent screen, carrying the request: it asks the API to check it again before showing it
     const query = req.raw.url!.split('?')[1] ?? ''

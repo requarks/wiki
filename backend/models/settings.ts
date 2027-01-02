@@ -171,7 +171,6 @@ class Settings {
           corsConfig: '',
           corsMode: 'OFF',
           csp: { mode: 'OFF', directives: {} },
-          disallowOpenRedirect: true,
           enforceHsts: false,
           enforceSameOriginReferrerPolicy: true,
           forceAssetDownload: true,
@@ -181,7 +180,6 @@ class Settings {
           refuseUnknownHostnames: true,
           trustForwardedHost: false,
           uploadMaxFileSize: 10485760,
-          uploadMaxFiles: 20,
           uploadScanSVG: true
         }
       },

@@ -31,7 +31,6 @@ export const SECURITY_FIELDS = [
   'corsConfig',
   'corsMode',
   'csp',
-  'disallowOpenRedirect',
   'enforceHsts',
   'enforceSameOriginReferrerPolicy',
   'forceAssetDownload',
@@ -48,7 +47,6 @@ export const SECURITY_FIELDS = [
   'storageAllowPrivateNetworks',
   'trustForwardedHost',
   'uploadMaxFileSize',
-  'uploadMaxFiles',
   'uploadScanSVG',
   'webhookAllowLoopback',
   'webhookAllowPrivateNetworks'

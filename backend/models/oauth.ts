@@ -17,19 +17,25 @@ import type { TokenScope } from './personalTokens.ts'
 /**
  * A refusal in the OAuth flow, with the error code RFC 6749 gives it.
  *
- * `redirectable` says whether the client may be told through its redirect URI. It may not when the
- * client or the redirect URI is what is wrong: sending the browser to an address the request itself
- * named, for a client that does not exist, is how an authorization server becomes an open redirect.
+ * `redirectUri` is where the client may be told of it, and null when it may not: when the client or
+ * the redirect URI is what is wrong, the address is one the request itself named. Even where there is
+ * one it is for a person to follow, never for the server to redirect to: registration is open, so a
+ * registered address is no more trusted than any other, and an automatic redirect to it makes an open
+ * redirect of this wiki (RFC 9700 §4.11.2).
  */
 export class OAuthError extends Error {
   error: string
   status: number
-  redirectable: boolean
-  constructor(error: string, message: string, { status = 400, redirectable = false } = {}) {
+  redirectUri: string | null
+  constructor(
+    error: string,
+    message: string,
+    { status = 400, redirectUri = null }: { status?: number; redirectUri?: string | null } = {}
+  ) {
     super(message)
     this.error = error
     this.status = status
-    this.redirectable = redirectable
+    this.redirectUri = redirectUri
   }
 }
 
@@ -276,8 +282,7 @@ class OAuth {
     }
     const state = typeof params.state === 'string' ? params.state : null
     // -> From here the client is real and the address is its own, so it may be told what is wrong
-    const fail = (error: string, message: string) =>
-      new OAuthError(error, message, { redirectable: true })
+    const fail = (error: string, message: string) => new OAuthError(error, message, { redirectUri })
     if (params.response_type !== 'code') {
       throw fail('unsupported_response_type', 'Only the authorization code flow is supported.')
     }

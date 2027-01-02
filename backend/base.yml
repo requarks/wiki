@@ -293,10 +293,8 @@ defaults:
       enforceHsts: false
       hstsDuration: 0
       uploadScanSVG: true
-      uploadMaxFiles: 20
       uploadMaxFileSize: 10485760
       forceAssetDownload: true
-      disallowOpenRedirect: true
       enforceSameOriginReferrerPolicy: true
       # How often something may be done: `max` times within `window`, and once over it, not at all for
       # `ban`. Each can be turned off on its own. `helpers/rateLimit.ts` applies them.

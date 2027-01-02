@@ -29,6 +29,11 @@ function mayUseMcp(req: FastifyRequest): boolean {
   )
 }
 
+/** Where the browser would be sent, as the screen names it: a native app's own scheme has no host. */
+function redirectHostOf(redirectUri: string): string {
+  return new URL(redirectUri).host || redirectUri
+}
+
 /** The answer for a request that cannot go on, as the screen needs it. */
 function refusal(
   reply: FastifyReply,
@@ -36,14 +41,15 @@ function refusal(
   params: Record<string, any>,
   origin: string
 ) {
-  if (!err.redirectable) {
+  if (!err.redirectUri) {
     return reply.badRequest(err.message)
   }
   return {
     error: err.error,
     message: err.message,
+    redirectHost: redirectHostOf(err.redirectUri),
     redirect: WIKI.models.oauth.redirectWith(
-      String(params.redirect_uri),
+      err.redirectUri,
       { error: err.error, error_description: err.message, state: params.state },
       origin
     )
@@ -84,7 +90,7 @@ async function routes(app: FastifyInstance) {
         const permissions = req.session.permissions ?? []
         return {
           client: { id: request.client.id, name: request.client.name },
-          redirectHost: new URL(request.redirectUri).host || request.redirectUri,
+          redirectHost: redirectHostOf(request.redirectUri),
           scopes: request.scopes,
           mayUse: mayUseMcp(req),
           isAdministrator: permissions.includes('manage:system'),

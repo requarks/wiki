@@ -413,9 +413,11 @@ adds:
   run or read from disk — with no fragment, at most ten.
 - **Authorization** at `/_oauth/authorize`: authorization code with PKCE, `S256` only, and an exact
   match on a registered redirect URI. What is wrong with the client or its redirect URI is answered
-  to the person in the browser, never by redirecting to an address the request named; anything else
-  is told to the client through its redirect URI, as RFC 6749 §4.1.2.1 says. A request that checks
-  out goes on to the **consent screen**, a frontend page at `/_authorize` (under `_`, so not a page
+  to the person in the browser, never by redirecting to an address the request named. Anything else
+  that is wrong is shown on the consent screen, with the address it would go back to and a button to
+  do so, rather than by redirecting to the client at once: registration is open, so that redirect
+  would take anybody's link on this wiki to any address (RFC 9700 §4.11.2). A request that checks
+  out goes on to the **consent screen** too, a frontend page at `/_authorize` (under `_`, so not a page
   path, and not under `_oauth`, which is the server's), which asks the API to check the request again
   before it shows it — what the screen shows and what a code is made from are then the same request.
   No session sends the person through the wiki's own login first and back. The screen names the

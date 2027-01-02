@@ -196,10 +196,6 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
         type: 'boolean',
         description: '`Referrer-Policy: same-origin` when on, `no-referrer` when off.'
       },
-      disallowOpenRedirect: {
-        type: 'boolean',
-        description: 'Stored, but nothing redirects on user input yet.'
-      },
       forceAssetDownload: {
         type: 'boolean',
         description:
@@ -261,12 +257,7 @@ export async function registerSchemas(app: FastifyInstance): Promise<void> {
       uploadMaxFileSize: {
         type: 'integer',
         minimum: 1,
-        description: 'Bytes. Stored, but there is no upload endpoint yet.'
-      },
-      uploadMaxFiles: {
-        type: 'integer',
-        minimum: 1,
-        description: 'Stored, but there is no upload endpoint yet.'
+        description: 'The largest file that may be uploaded, in bytes. Applies after a restart.'
       },
       uploadScanSVG: {
         type: 'boolean',
