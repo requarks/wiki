@@ -1934,7 +1934,7 @@ async function routes(app: FastifyInstance) {
       schema: {
         summary: 'Update a user',
         description:
-          'Updates any subset of the user fields. Omitted fields are left unchanged. Passing `groups` replaces the group membership entirely — except for system users (the guest account), whose membership is fixed.',
+          'Updates any subset of the user fields. Omitted fields are left unchanged. Passing `groups` replaces the group membership entirely — except for system users (the guest account), whose membership is fixed. The account the caller is signed in as cannot be deactivated.',
         tags: ['Users'],
         params: {
           type: 'object',
@@ -2051,6 +2051,12 @@ async function routes(app: FastifyInstance) {
         throw new CustomError('userUpdateEmpty', 'No user fields provided to update.')
       }
 
+      // -> Only a name that changes: one a provider or an import supplied may hold these already, and
+      //    the user editor sends it back along with everything else on every save
+      if (patch.name !== undefined && patch.name !== user.name && !/^[^<>"]+$/.test(patch.name)) {
+        throw new CustomError('userUpdateInvalidName', 'Invalid User Name')
+      }
+
       /*
         The changes that hand an account over or shut it out: its email (where a reset link lands,
         and what a provider login is matched on), whether it may sign in at all, and its local login
@@ -2069,6 +2075,12 @@ async function routes(app: FastifyInstance) {
         if (patch[key] === user[key]) {
           delete patch[key]
         }
+      }
+
+      // -> Nor your own account, for the same reason it cannot be deleted: it would end the session
+      //    making the request, with nothing left to undo it with
+      if (patch.isActive === false && user.id === sessionUserId(req)) {
+        return reply.conflict('You cannot deactivate your own account. Another administrator can.')
       }
       const localAuth = ((user.auth ?? {}) as Record<string, any>)[
         WIKI.data.systemIds.localAuthId

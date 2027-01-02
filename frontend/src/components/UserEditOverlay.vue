@@ -96,9 +96,7 @@
                       v-model="state.user.name"
                       :disable="!canManage"
                       dense
-                      :rules="[
-                        (val) => invalidCharsRegex.test(val) || t('admin.users.nameInvalidChars')
-                      ]"
+                      :rules="nameValidation"
                       hide-bottom-space
                       :aria-label="t(`admin.users.name`)" />
                   </w-item-section>
@@ -392,9 +390,7 @@
                   <blueprint-icon icon="person" :hue-rotate="-45" />
                   <w-item-section>
                     <w-item-label>{{ t(`common.field.id`) }}</w-item-label>
-                    <w-item-label
-                      ><strong>{{ state.user.id }}</strong></w-item-label
-                    >
+                    <w-item-label><strong>{{ state.user.id }}</strong></w-item-label>
                   </w-item-section>
                 </w-item>
                 <w-separator class="my-2" inset />
@@ -627,9 +623,7 @@
                   <w-separator class="my-2" inset v-if="idx > 0" />
                   <w-item>
                     <blueprint-icon icon="team" :hue-rotate="-45" />
-                    <w-item-section
-                      ><w-item-label>{{ grp.name }}</w-item-label></w-item-section
-                    >
+                    <w-item-section><w-item-label>{{ grp.name }}</w-item-label></w-item-section>
                     <w-item-section side>
                       <!--
                         Not offered for a group that administers the wiki: moving somebody in or out
@@ -785,7 +779,11 @@
                       state.user.isActive ? t(`admin.users.ban`) : t(`admin.users.unban`)
                     }}</w-item-label>
                     <w-item-label caption>{{
-                      state.user.isActive ? t(`admin.users.banHint`) : t(`admin.users.unbanHint`)
+                      isSelf
+                        ? t(`admin.users.banDeleteSelfForbidden`)
+                        : state.user.isActive
+                          ? t(`admin.users.banHint`)
+                          : t(`admin.users.unbanHint`)
                     }}</w-item-label>
                     <w-item-label caption>
                       <strong :class="state.user.isActive ? `text-positive` : `text-negative`">{{
@@ -799,7 +797,7 @@
                       flat
                       icon="la:arrow-circle-right"
                       color="primary"
-                      v-if="canManage"
+                      v-if="canManage && !isSelf"
                       @click="toggleBan"
                       :label="t(`common.actions.proceed`)" />
                   </w-item-section>
@@ -810,7 +808,9 @@
                   <blueprint-icon icon="denied" :hue-rotate="140" />
                   <w-item-section>
                     <w-item-label>{{ t(`admin.users.delete`) }}</w-item-label>
-                    <w-item-label caption>{{ t(`admin.users.deleteHint`) }}</w-item-label>
+                    <w-item-label caption>{{
+                      isSelf ? t(`admin.users.banDeleteSelfForbidden`) : t(`admin.users.deleteHint`)
+                    }}</w-item-label>
                   </w-item-section>
                   <w-item-section side>
                     <w-btn
@@ -818,7 +818,7 @@
                       flat
                       icon="la:arrow-circle-right"
                       color="negative"
-                      v-if="canManage"
+                      v-if="canManage && !isSelf"
                       @click="deleteUser"
                       :label="t(`common.actions.proceed`)" />
                   </w-item-section>
@@ -853,6 +853,7 @@ import { timezoneOptions } from '@/helpers/timezones'
 
 import PersonalTokenList from './PersonalTokenList.vue'
 import UserChangePwdDialog from './UserChangePwdDialog.vue'
+import UserDeleteDialog from './UserDeleteDialog.vue'
 import UtilCodeEditor from './UtilCodeEditor.vue'
 
 // COMPOSABLES
@@ -878,7 +879,6 @@ const { t, te } = useI18n()
 // DATA
 
 const state = reactive({
-  invalidCharsRegex: /^[^<>"]+$/,
   user: {
     meta: {},
     prefs: {},
@@ -911,6 +911,10 @@ const sections = computed(() => [
 
 const timezones = computed(() => timezoneOptions(t))
 
+// VALIDATION RULES
+
+const nameValidation = [(val) => /^[^<>"]+$/.test(val) || t('admin.users.nameInvalidChars')]
+
 // COMPUTED
 
 /*
@@ -919,6 +923,9 @@ const timezones = computed(() => timezoneOptions(t))
   The fields stay as they are -- without Save there is nowhere for a typed change to go.
 */
 const canManage = computed(() => userStore.can('manage:users'))
+
+/** Your own account, which is not yours to ban or delete: the endpoint refuses both. */
+const isSelf = computed(() => state.user.id === userStore.id)
 
 /*
   Every INSTALLED locale, not one site's active ones: this screen is not opened on behalf of a site,
@@ -1264,7 +1271,15 @@ function toggleBan() {
   )
 }
 
-async function deleteUser() {}
+/** Closing is what reloads the list behind, see the overlay watcher in `AdminUsers.vue`. */
+function deleteUser() {
+  dialog({
+    component: UserDeleteDialog,
+    componentProps: {
+      user: state.user
+    }
+  }).onOk(close)
+}
 
 // MOUNTED
 
