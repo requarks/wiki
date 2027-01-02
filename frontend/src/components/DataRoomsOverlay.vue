@@ -2,7 +2,7 @@
   <w-layout view="hHh lpR fFf" container>
     <w-header class="card-header">
       <div class="flex flex-1 items-center px-4 py-2">
-        <w-icon name="img:/_assets/icons/ultraviolet-lock.svg" left size="md" />
+        <w-icon name="img:/_assets/icons/ultraviolet-safe.svg" left size="md" />
         <div>
           <span>{{ t('admin.utilities.dataRooms.title') }}</span>
           <div class="text-caption">{{ t('admin.utilities.dataRooms.subtitle') }}</div>

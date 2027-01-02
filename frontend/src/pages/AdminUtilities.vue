@@ -300,7 +300,7 @@
             </w-item-section>
           </w-item>
           <w-item>
-            <blueprint-icon icon="lock" :hue-rotate="45" />
+            <blueprint-icon icon="safe" :hue-rotate="45" />
             <w-item-section>
               <w-item-label>{{ t(`admin.utilities.dataRooms.title`) }}</w-item-label>
               <w-item-label caption>{{ t(`admin.utilities.dataRooms.hint`) }}</w-item-label>

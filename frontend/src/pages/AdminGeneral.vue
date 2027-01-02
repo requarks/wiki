@@ -228,7 +228,7 @@
             and only once there can be one: none of it means anything before that.
           -->
           <w-item tag="label">
-            <blueprint-icon icon="lock" />
+            <blueprint-icon icon="safe" />
             <w-item-section>
               <w-item-label>{{ t(`admin.general.allowDataRooms`) }}</w-item-label>
               <w-item-label caption>{{ t(`admin.general.allowDataRoomsHint`) }}</w-item-label>

@@ -20,7 +20,7 @@
         </div>
         <template v-else>
           <div class="layout-rooms-head">
-            <img src="/_assets/icons/fluent-security-lock.svg" alt="" width="48" height="48" />
+            <img src="/_assets/icons/fluent-safe.svg" alt="" width="48" height="48" />
             <div class="min-w-0 flex-1">
               <h1 class="text-h6 m-0">{{ t('dataRoom.list.title') }}</h1>
               <div class="text-body2 opacity-60">{{ t('dataRoom.list.hint') }}</div>
@@ -38,14 +38,14 @@
             <w-spinner color="primary" size="40px" />
           </div>
           <div v-else-if="state.rooms.length < 1" class="layout-rooms-empty">
-            <img src="/_assets/icons/ultraviolet-lock.svg" alt="" width="80" height="80" />
+            <img src="/_assets/icons/ultraviolet-safe.svg" alt="" width="80" height="80" />
             <div class="text-h6 mt-4">{{ t('dataRoom.list.none') }}</div>
             <div class="text-body2 mt-1 max-w-lg opacity-60">{{ t('dataRoom.list.noneHint') }}</div>
           </div>
           <w-list v-else separator class="pb-2">
             <!-- -> A link, and one the guard turns into a page load: see `isDataRoomPath` -->
             <w-item v-for="room of state.rooms" :key="room.key" clickable :to="`/p/${room.key}`">
-              <blueprint-icon icon="lock" />
+              <blueprint-icon icon="safe" />
               <w-item-section>
                 <w-item-label>{{ room.name ?? t('dataRoom.list.unreadable') }}</w-item-label>
                 <w-item-label caption>{{

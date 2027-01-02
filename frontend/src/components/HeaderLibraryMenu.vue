@@ -28,7 +28,7 @@
       <w-separator v-if="canUseDataRooms || liveNoteStore.canRead" class="my-2" inset />
       <!-- -> The data rooms this account is in, for any account: who may create one is another matter -->
       <w-item v-if="canUseDataRooms" clickable to="/_rooms" @click="emit('navigate')">
-        <blueprint-icon icon="lock" />
+        <blueprint-icon icon="safe" />
         <w-item-section class="pr-2">{{ t('dataRoom.list.title') }}</w-item-section>
       </w-item>
       <!--

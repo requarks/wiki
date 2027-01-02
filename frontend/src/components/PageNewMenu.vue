@@ -19,7 +19,7 @@
         </w-item>
         <!-- -> Nor is a data room, which is a place of its own rather than a page -->
         <w-item v-else-if="editor === DATA_ROOM" clickable @click="newDataRoom">
-          <blueprint-icon icon="lock" />
+          <blueprint-icon icon="safe" />
           <w-item-section class="pr-2">{{ t('common.createPage.dataRoom') }}</w-item-section>
         </w-item>
         <w-item v-else clickable @click="create(editor)">

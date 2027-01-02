@@ -2,14 +2,14 @@
   <w-dialog v-model="dialogVisible" @hide="onDialogHide">
     <w-card style="width: 520px; max-width: calc(100vw - 32px)">
       <w-card-section class="card-header">
-        <w-icon name="img:/_assets/icons/fluent-security-lock.svg" size="sm" class="mr-2" />
+        <w-icon name="img:/_assets/icons/fluent-safe.svg" size="sm" class="mr-2" />
         <span>{{ t('common.createPage.dataRoom') }}</span>
       </w-card-section>
       <!-- -> What a room is and is not, before anything is put in one -->
       <w-card-section class="text-body2 pb-0">{{ t('dataRoom.create.promise') }}</w-card-section>
       <w-form ref="form" class="py-2" @submit="create">
         <w-item>
-          <blueprint-icon icon="lock" />
+          <blueprint-icon icon="safe" />
           <w-item-section>
             <w-input
               ref="field"
